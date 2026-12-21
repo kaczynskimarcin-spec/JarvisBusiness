@@ -1,4 +1,16 @@
-# Jednorazowy test API — czeka na zgodę
+# Płatne wykonanie — aktualny plan
+
+Aktualny plan pierwszego eksperymentu to ograniczona kampania researchowa:
+100 → 10 → do 3 hipotez produktowych, maksymalnie 23 odpowiedzi i **10 PLN łącznie**.
+Zakres, nowa wycena z buforem rozliczeniowym, konfiguracja klucza i blokady są w
+[raporcie gotowości](first-real-cycle.md). Nie ma zgody na płatne wykonanie.
+
+## Historyczny plan pojedynczego testu diagnostycznego
+
+Poniższe skrypty zachowano dla kompatybilności. Nie uruchamiamy ich dodatkowo ani
+w ramach aktualnej kampanii. Ich osobny plan również wymaga zgody. Nie należy łączyć
+obu uruchomień pod jednym zatwierdzonym limitem. Aktualny limit USD i bufor opisuje
+raport gotowości powyżej; poniższa wycena dotyczy starszego zakresu diagnostycznego.
 
 Limit proponowany: **10 PLN łącznie**, nie miesięcznie i nie jako autoryzacja całego
 pilotażu 500 PLN. Aktualnie nie ma zgody i nie wykonano płatnych wywołań.

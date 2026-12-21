@@ -1,0 +1,12 @@
+# Dashboard/API preparation mode. No key injection, positive budget or paid dispatch.
+services:
+  api:
+    environment:
+      JARVIS_MODE: APPROVAL_REQUIRED
+      JARVIS_API_BUDGET: "0"
+      JARVIS_PAID_CALLS_ENABLED: "false"
+  worker:
+    environment:
+      JARVIS_MODE: APPROVAL_REQUIRED
+      JARVIS_API_BUDGET: "0"
+      JARVIS_PAID_CALLS_ENABLED: "false"

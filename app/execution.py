@@ -77,14 +77,16 @@ def enqueue_agent(session, request: AgentJobCreate, key, settings, *, evaluation
             and "tools:invoke" in agent.permissions
             and "memory.read" in agent.allowed_tools
         ):
-            memories = session.scalars(
-                select(AgentMemory)
-                .where(
-                    AgentMemory.agent_id == agent.id,
-                    AgentMemory.content["evaluation"].as_boolean().is_distinct_from(True),
+            memory_query = select(AgentMemory).where(
+                AgentMemory.agent_id == agent.id,
+                AgentMemory.content["evaluation"].as_boolean().is_distinct_from(True),
+            )
+            if request.provider != "mock":
+                memory_query = memory_query.where(
+                    AgentMemory.content["result"]["simulation"].as_boolean().is_(False)
                 )
-                .order_by(AgentMemory.created_at.desc(), AgentMemory.id.desc())
-                .limit(2)
+            memories = session.scalars(
+                memory_query.order_by(AgentMemory.created_at.desc(), AgentMemory.id.desc()).limit(2)
             ).all()
             context["agent_memory"] = [
                 {
@@ -274,7 +276,7 @@ def settle_run(session, job, run, outcome):
     if billing == "known":
         try:
             actual = usage_cost(job.execution_snapshot, usage)
-        except (KeyError, ValueError, DomainError):
+        except (KeyError, TypeError, ValueError, DomainError):
             actual = None
     breached = settle(session, reservation, actual)
     run.usage = usage

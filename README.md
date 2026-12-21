@@ -63,6 +63,12 @@ i rzeczywistych testów formatu.
 
 ## Pierwszy eksperyment
 
+Pierwsza rzeczywista kampania 100 → 10 → do 3 hipotez jest przygotowana w
+`config/campaigns/pilot-001.json`. Zebrano publiczne źródła i uruchomiono dashboard;
+płatne wykonanie wymaga lokalnego klucza i osobnej zgody 10 PLN.
+[Raport gotowości i instrukcja](docs/first-real-cycle.md) opisują wycenę, zakres i blokady.
+Opis poniżej dotyczy istniejącego, domyślnie symulowanego przepływu produktów.
+
 W dashboardzie otwórz **Przepływy pracy**, podaj temat i kilka nisz. Domyślnie użyte
 zostaną zapisane źródła i mock. Źródła publiczne można zebrać wcześniej w widoku
 **Research i źródła** jako właściciel. Założenia finansowe są opcjonalne: ich brak
@@ -139,6 +145,7 @@ Szczegóły w [planie testu](docs/live-test-plan.md). Nie włączaj LIVE dla ca�
 - [Silnik i bezpieczeństwo](docs/stage2-engine.md)
 - [Zespół i kontrakty współpracy](docs/team-workflow.md)
 - [Status integracji](docs/integrations.md)
+- [Gotowość pierwszego rzeczywistego cyklu](docs/first-real-cycle.md)
 - [Raport odbioru](docs/acceptance-stage2-and-team.md)
 - [Specyfikacja źródłowa](docs/JARVIS_AGENT_SPEC_v0.1.md)
 - [Runbook i backup](docs/runbook.md)

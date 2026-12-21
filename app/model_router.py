@@ -43,7 +43,7 @@ def choose_route(session, agent, request, prompt, output_schema):
             continue
         upper = money(
             (
-                route.max_input_tokens * route.input_per_million
+                route.max_input_tokens * route.input_per_million * Decimal("1.25")
                 + output_limit * route.output_per_million
             )
             / Decimal(1000000)
@@ -67,6 +67,9 @@ def choose_route(session, agent, request, prompt, output_schema):
         "input_per_million": str(route.input_per_million),
         "cached_input_per_million": str(route.cached_input_per_million),
         "output_per_million": str(route.output_per_million),
+        "cache_write_30m_per_million": str(route.input_per_million * Decimal("1.25")),
+        "cache_write_12h_per_million": str(route.input_per_million * Decimal("2.5")),
+        "prompt_cache_options": metadata.get("prompt_cache_options"),
         "max_input_tokens": route.max_input_tokens,
         "max_output_tokens": output_limit,
         "price_valid_until": route.price_valid_until.isoformat(),

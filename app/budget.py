@@ -82,15 +82,34 @@ def settle(session, reservation, actual):
 
 def usage_cost(snapshot, usage):
     route = snapshot["route"]
-    incoming = int(usage["input_tokens"])
-    outgoing = int(usage["output_tokens"])
-    cached = int(usage.get("cached_input_tokens", 0))
-    if min(incoming, outgoing, cached) < 0 or cached > incoming:
+
+    def count(name, default=0):
+        value = usage.get(name, default)
+        if type(value) is not int or value < 0:
+            raise DomainError("invalid_usage")
+        return value
+
+    incoming = count("input_tokens", None)
+    outgoing = count("output_tokens", None)
+    cached = count("cached_input_tokens")
+    writes = count("cache_write_tokens")
+    writes_30m = count("cache_write_30m_tokens")
+    writes_12h = count("cache_write_12h_tokens")
+    if (
+        cached + writes > incoming
+        or writes_30m + writes_12h != writes
+        or count("reasoning_tokens") > outgoing
+    ):
         raise DomainError("invalid_usage")
+    input_rate = Decimal(route["input_per_million"])
     return money(
         (
-            (incoming - cached) * Decimal(route["input_per_million"])
+            (incoming - cached - writes) * input_rate
             + cached * Decimal(route["cached_input_per_million"])
+            + writes_30m
+            * Decimal(route.get("cache_write_30m_per_million", input_rate * Decimal("1.25")))
+            + writes_12h
+            * Decimal(route.get("cache_write_12h_per_million", input_rate * Decimal("2.5")))
             + outgoing * Decimal(route["output_per_million"])
         )
         / Decimal(1000000)

@@ -5,7 +5,7 @@ import uuid
 import zipfile
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, Header, Response
+from fastapi import APIRouter, Depends, Header, Query, Response
 from sqlalchemy import func, inspect, select
 
 from app.agent_schemas import (
@@ -37,6 +37,7 @@ from app.models import (
     LearningProposal,
     ModelRoute,
     PromptVersion,
+    Run,
     Schedule,
     SourceObservation,
     Workflow,
@@ -63,14 +64,26 @@ def router(factory, settings, authorize, owner):
             tokens = {
                 name: s.scalar(
                     select(func.coalesce(func.sum(CostEntry.usage[name].as_integer()), 0))
+                    .select_from(CostEntry)
+                    .join(Run, Run.id == CostEntry.run_id)
+                    .where(Run.provider == "openai")
                 )
-                for name in ("input_tokens", "output_tokens", "reasoning_tokens")
+                for name in (
+                    "input_tokens",
+                    "output_tokens",
+                    "reasoning_tokens",
+                    "cached_input_tokens",
+                    "cache_write_tokens",
+                    "cache_write_30m_tokens",
+                    "cache_write_12h_tokens",
+                )
             }
             uncertain_runs = s.scalar(
                 select(func.count()).select_from(CostEntry).where(CostEntry.state == "uncertain")
             )
         return {
             "tokens": tokens,
+            "token_usage_scope": "openai_only",
             "token_usage_unknown_runs": uncertain_runs,
             "mode": settings.mode,
             "paid_calls_enabled": settings.paid_calls_enabled,
@@ -82,6 +95,7 @@ def router(factory, settings, authorize, owner):
                 if settings.openai_api_key
                 else "requires_key_and_approval",
                 "public_hn": "available_public_discussion_only",
+                "public_stackexchange": "available_via_campaign_collector_discussion_only",
                 "brave_search": "requires_key_and_budget",
                 "images": "adapter_prepared_requires_verified_quote_and_approval",
                 "ollama": "optional_not_configured",
@@ -341,16 +355,77 @@ def router(factory, settings, authorize, owner):
             ]
 
     @api.get("/research")
-    def research():
+    def research(
+        niche: str | None = None,
+        offset: int = Query(default=0, ge=0),
+        limit: int = Query(default=100, ge=1, le=500),
+    ):
         with factory() as s:
+            query = select(SourceObservation)
+            if niche:
+                query = query.where(SourceObservation.niche == normalize(niche))
             return [
                 source_view(row)
                 for row in s.scalars(
-                    select(SourceObservation)
-                    .order_by(SourceObservation.retrieved_at.desc())
-                    .limit(100)
+                    query.order_by(SourceObservation.retrieved_at.desc(), SourceObservation.id)
+                    .offset(offset)
+                    .limit(limit)
                 )
             ]
+
+    @api.get("/research/campaign")
+    def research_campaign():
+        from app.campaign import load_campaign
+
+        campaign, candidates = load_campaign()
+        with factory() as s:
+            query = select(Job).where(
+                Job.execution_snapshot["stage"].as_string().startswith(campaign["id"] + ":"),
+                Job.execution_snapshot["route"]["provider"].as_string() == "openai",
+                Job.idempotency_key.startswith("campaign:"),
+            )
+            latest = s.scalar(query.order_by(Job.created_at.desc(), Job.id.desc()).limit(1))
+            jobs = []
+            if latest:
+                prefix = latest.idempotency_key.rsplit(":", 2)[0]
+                jobs = s.scalars(
+                    query.where(Job.idempotency_key.startswith(prefix + ":"))
+                    .order_by(Job.created_at, Job.id)
+                    .limit(23)
+                ).all()
+            decisions = {
+                role: next(
+                    (
+                        j
+                        for j in jobs
+                        if j.execution_snapshot["stage"] == f"{campaign['id']}:{role}:0"
+                    ),
+                    None,
+                )
+                for role in ("manager", "reviewer")
+            }
+            return {
+                "id": campaign["id"],
+                "scope": campaign["scope"],
+                "hypotheses": len(candidates),
+                "jobs": [
+                    {
+                        "id": j.id,
+                        "stage": j.execution_snapshot["stage"],
+                        "agent_id": j.agent_id,
+                        "status": j.status,
+                        "result": j.result,
+                        "error_code": j.error_code,
+                    }
+                    for j in jobs
+                ],
+                "independent_first_inputs_equal": (
+                    decisions["manager"].payload == decisions["reviewer"].payload
+                    if all(decisions.values())
+                    else None
+                ),
+                **{role: job.result if job else None for role, job in decisions.items()},
+            }
 
     @api.post("/research/collect", dependencies=owner_only)
     def collect(request: ResearchRequest):

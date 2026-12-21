@@ -38,6 +38,8 @@ class OpenAIProvider:
         options = {}
         if snapshot["route"].get("reasoning_effort"):
             options["reasoning"] = {"effort": snapshot["route"]["reasoning_effort"]}
+        if snapshot["route"].get("prompt_cache_options"):
+            options["prompt_cache_options"] = snapshot["route"]["prompt_cache_options"]
         content = [{"type": "input_text", "text": text}]
         if images:
             if not snapshot["route"].get("vision_quote_verified"):
@@ -108,15 +110,19 @@ class OpenAIProvider:
             }
         usage = {}
         if response.usage:
+            details = response.usage.input_tokens_details
+            write_details = getattr(details, "cache_write_tokens_details", None)
             usage = {
                 "input_tokens": response.usage.input_tokens,
                 "output_tokens": response.usage.output_tokens,
-                "cached_input_tokens": getattr(
-                    response.usage.input_tokens_details, "cached_tokens", 0
-                ),
+                "cached_input_tokens": getattr(details, "cached_tokens", 0) or 0,
+                "cache_write_tokens": getattr(details, "cache_write_tokens", 0) or 0,
+                "cache_write_30m_tokens": getattr(write_details, "ttl_30m_tokens", 0) or 0,
+                "cache_write_12h_tokens": getattr(write_details, "ttl_12h_tokens", 0) or 0,
                 "reasoning_tokens": getattr(
                     response.usage.output_tokens_details, "reasoning_tokens", 0
-                ),
+                )
+                or 0,
             }
         outcome = {
             "status": "failed",

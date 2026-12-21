@@ -1,0 +1,23 @@
+# Explicit one-time operator profile. Never started by start.cmd or normal Compose up.
+services:
+  live-campaign:
+    extends:
+      file: compose.yaml
+      service: worker
+    profiles: [live-campaign]
+    restart: "no"
+    healthcheck:
+      disable: true
+    networks: [private, local]
+    environment:
+      JARVIS_MODE: LIVE
+      JARVIS_PAID_CALLS_ENABLED: "true"
+      JARVIS_API_BUDGET: ${JARVIS_CAMPAIGN_USD_CAP:-0}
+      JARVIS_OPENAI_API_KEY: ${JARVIS_OPENAI_API_KEY:-}
+      JARVIS_USD_PLN_RATE: ${JARVIS_USD_PLN_RATE:-0}
+      JARVIS_FX_VALID_UNTIL: ${JARVIS_FX_VALID_UNTIL:-}
+    volumes:
+      - ./app:/app/app:ro
+      - ./config:/app/config:ro
+      - ./artifacts/pilot-001:/reports
+    command: [python, -m, app.campaign_runner]

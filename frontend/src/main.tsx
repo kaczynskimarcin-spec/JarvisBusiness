@@ -13,6 +13,7 @@ type Data = {
   approvals: Row[];
   routes: Row[];
   research: Row[];
+  campaign: Row;
   learning: Row[];
   schedules: Row[];
   audit: Row[];
@@ -40,6 +41,7 @@ const empty: Data = {
   approvals: [],
   routes: [],
   research: [],
+  campaign: {},
   learning: [],
   schedules: [],
   audit: [],
@@ -52,6 +54,11 @@ function Badge({ value }: { value: string }) {
 }
 function Json({ value }: { value: unknown }) {
   return <pre>{JSON.stringify(value, null, 2)}</pre>;
+}
+function mergeSources(rows: Row[]): Row[] {
+  return Array.from(
+    new Map(rows.map((row) => [row.id, row] as const)).values(),
+  );
 }
 
 function App() {
@@ -111,13 +118,24 @@ function App() {
       "approvals",
       "routes",
       "research",
+      "campaign",
       "learning",
       "schedules",
       "audit",
       "artifacts",
     ];
-    const values = await Promise.all(keys.map((key) => request(key)));
-    setData(Object.fromEntries(keys.map((key, i) => [key, values[i]])) as Data);
+    const values = await Promise.all(
+      keys.map((key) =>
+        request(key === "campaign" ? "research/campaign" : key),
+      ),
+    );
+    const refreshed = Object.fromEntries(
+      keys.map((key, i) => [key, values[i]]),
+    ) as Data;
+    setData((current) => ({
+      ...refreshed,
+      research: mergeSources([...refreshed.research, ...current.research]),
+    }));
   }
   async function action(fn: () => Promise<unknown>) {
     setBusy(true);
@@ -309,12 +327,16 @@ function App() {
             <strong>
               {data.system.mode === "LIVE"
                 ? "Kontrolowane wykonania LIVE"
-                : "Tryb MOCK — wyniki agentów są symulacją"}
+                : data.system.mode === "APPROVAL_REQUIRED"
+                  ? "Przygotowanie rzeczywistego eksperymentu — czeka na zgodę"
+                  : "Tryb MOCK — wyniki agentów są symulacją"}
             </strong>
             <p>
               {data.system.mode === "LIVE"
                 ? "Każde płatne zadanie wymaga własnej akceptacji i rezerwacji budżetu."
-                : "Obliczenia i pliki są rzeczywiste. Symulacja nie stanowi dowodu sprzedaży ani jakości modelu."}
+                : data.system.mode === "APPROVAL_REQUIRED"
+                  ? "Źródła publiczne są rzeczywiste. Zapytania do modeli wymagają klucza, akceptacji i budżetu. Status wykonania jest zapisany przy każdym wyniku."
+                  : "Obliczenia i pliki są rzeczywiste. Symulacja nie stanowi dowodu sprzedaży ani jakości modelu."}
             </p>
           </div>
           <span className="banner-cost">
@@ -711,6 +733,46 @@ function App() {
         {page === "research" && (
           <>
             <section className="panel">
+              <span className="eyebrow">PIERWSZA KAMPANIA · RESEARCH</span>
+              <h2>100 → 10 → 3: niezależne oceny</h2>
+              <p className="subtle">
+                {data.campaign.jobs?.length
+                  ? `${data.campaign.jobs.length}/23 zadań w ostatnim uruchomieniu.`
+                  : "Kampania przygotowana. Płatne wykonanie oczekuje na klucz i osobną zgodę właściciela."}{" "}
+                Bieżący etap przygotowuje hipotezy produktowe. Publikacja wymaga
+                zgody.
+              </p>
+              <div className="comparison">
+                {["manager", "reviewer"].map((role) => (
+                  <article key={role}>
+                    <h3>
+                      {role === "manager" ? "Manager" : "Independent Reviewer"}
+                    </h3>
+                    {data.campaign[role] ? (
+                      <Json value={data.campaign[role]} />
+                    ) : (
+                      <p>Oczekiwanie na rzeczywistą ocenę</p>
+                    )}
+                  </article>
+                ))}
+              </div>
+              {data.campaign.independent_first_inputs_equal !== null &&
+                data.campaign.independent_first_inputs_equal !== undefined && (
+                  <p>
+                    Zgodność wejść pierwszych ocen:{" "}
+                    {data.campaign.independent_first_inputs_equal
+                      ? "potwierdzona"
+                      : "wymaga sprawdzenia"}
+                  </p>
+                )}
+              {!!data.campaign.jobs?.length && (
+                <details>
+                  <summary>Wyniki i stan zadań kampanii</summary>
+                  <Json value={data.campaign.jobs} />
+                </details>
+              )}
+            </section>
+            <section className="panel">
               <span className="eyebrow">AUTORYZOWANE ŹRÓDŁA</span>
               <h2>Zacznij od obserwacji</h2>
               <p className="subtle">
@@ -790,6 +852,26 @@ function App() {
             </div>
             {!data.research.length && (
               <Empty text="Brak zapisanych obserwacji. Nie zastępujemy ich wymyślonymi danymi." />
+            )}
+            {!!data.research.length && (
+              <button
+                onClick={async () => {
+                  try {
+                    const more = await request(
+                      "research?offset=" + data.research.length + "&limit=100",
+                    );
+                    setData((current) => ({
+                      ...current,
+                      research: mergeSources([...current.research, ...more]),
+                    }));
+                    if (!more.length) setNotice("Wczytano wszystkie źródła.");
+                  } catch (error) {
+                    setError(String(error));
+                  }
+                }}
+              >
+                Pokaż więcej źródeł ({data.research.length} wczytanych)
+              </button>
             )}
           </>
         )}

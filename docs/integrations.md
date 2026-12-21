@@ -6,7 +6,7 @@
 | Structured outputs | Oddzielne schematy ról, odmowy, incomplete, usage, błędy API i wyłączone retry SDK |
 | OpenAI images generate/edit | Rzeczywiste metody SDK i test kontraktu transportu; odłączone od automatycznej ścieżki, wymagają osobnej wyceny i zgody |
 | Vision | Adapter przyjmuje ograniczone inline obrazy dopiero z osobną wyceną; produkcyjny wizualny QA nie został wykonany |
-| HN/Algolia | Rzeczywisty publiczny search, 8 zapisanych obserwacji w smoke; to dyskusje, nie dane o sprzedaży |
+| HN/Algolia i Stack Exchange | Rzeczywiste publiczne API; kampania zebrała 574 obserwacje, filtr tytułu/kontekstu dopuszcza 234; to dyskusje, nie dane sprzedaży. Cache, backoff, quota i pochodzenie w collectorze |
 | Dane właściciela | Import z pochodzeniem; jakość i prawa deklarowane przez właściciela, nie automatycznie potwierdzane |
 | Płatny szeroki search / marketplace API | Nieaktywny; wymaga autoryzowanego dostawcy, klucza/warunków i wyceny; nie obchodzimy ograniczeń Etsy |
 | Ollama | Opcjonalny adapter lokalnego structured output przetestowany na fake HTTP; daemon i produkcyjny routing nieskonfigurowane |
@@ -25,7 +25,9 @@ Modele z oficjalnego katalogu (weryfikacja 2026-12-21; dostęp konta wymaga spra
 
 Realne trasy są domyślnie disabled. Nie ma fallbacku do droższego modelu ani
 automatycznej zamiany ID. Ceny dotyczą krótkiego kontekstu i standardowego tier;
-cache ma osobną stawkę. Wycena jest ważna do 28 grudnia i nie obejmuje narzędzi,
+cache reads i writes mają osobne stawki. Rezerwacja uwzględnia zapis 30m; rozliczenie
+rozróżnia zapis 30m/12h i nie dubluje reasoning tokens. Cennik jest ważny do 28 grudnia;
+konkretny plan kampanii wygasa po maksymalnie 6 godzinach. Cennik nie obejmuje narzędzi,
 obrazów, specjalnych regionów ani opłat bankowych. Nowy model/cennik wprowadza właściciel
 przez rejestr i konfigurację, po weryfikacji dokumentacji.
 
@@ -39,3 +41,7 @@ przez rejestr i konfigurację, po weryfikacji dokumentacji.
 Dokumentacja nie gwarantuje uprawnień konkretnego konta do każdego modelu.
 Nie wykonano generacji, aby to sprawdzić. Integracja obrazów i wizualne testy nie są
 przedstawiane jako zaliczony eksperyment produktowy.
+
+Aktualny [raport gotowości pierwszego cyklu](first-real-cycle.md) opisuje 27 sprawdzonych
+tras, brakujący klucz i osobną akceptację 10 PLN. Publiczne źródła są dostępne do przeglądu.
+Role poza research/finanse/Manager/Reviewer nie wykonują płatnej pracy w tym etapie kampanii.

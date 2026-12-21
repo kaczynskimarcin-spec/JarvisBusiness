@@ -67,6 +67,8 @@ jobs:
         run: |
           python scripts/init_env.py
           docker compose config --quiet
+          docker compose -f compose.yaml -f compose.prepare.yaml config --quiet
+          docker compose -f compose.yaml -f compose.campaign.yaml --profile live-campaign config --quiet
       - name: Build runtime image
         run: docker build --target runtime -t jarvisbusiness-app:ci .
       - name: Real isolated backup and restore
@@ -82,4 +84,5 @@ jobs:
             artifacts/pytest.xml
             artifacts/backup-restore.json
             artifacts/dashboard-*.png
+            artifacts/pilot-001/dashboard-*.png
           retention-days: 7
