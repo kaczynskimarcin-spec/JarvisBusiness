@@ -4,13 +4,19 @@ import argparse
 import json
 import time
 from datetime import UTC, datetime
-from decimal import Decimal
 from html import escape
 
 import httpx2
 import openai
 
-from app.campaign import ROOT, digest, load_campaign, quote_campaign, review_sources
+from app.campaign import (
+    ROOT,
+    digest,
+    load_campaign,
+    quote_campaign,
+    review_sources,
+    route_matches_catalog,
+)
 from app.local_client import LocalAPI
 from app.public_research import PublicResearch
 
@@ -59,14 +65,7 @@ def main():
                 else spec["model"]
             )
             expected = catalog["models"][tier]
-            valid = route["model"] == expected["id"] and all(
-                Decimal(route[key]) == Decimal(expected[name])
-                for key, name in [
-                    ("input_per_million", "input"),
-                    ("output_per_million", "output"),
-                    ("cached_input_per_million", "cached"),
-                ]
-            )
+            valid = route_matches_catalog(route, expected)
             routing.append(
                 {
                     "agent_id": spec["id"],

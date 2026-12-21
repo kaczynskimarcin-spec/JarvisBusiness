@@ -19,6 +19,7 @@ from app.campaign import (
     load_campaign,
     quote_campaign,
     review_sources,
+    route_matches_catalog,
 )
 from app.campaign_runner import validate_approval
 from app.errors import DomainError
@@ -50,6 +51,18 @@ def test_cache_read_write_and_reasoning_are_not_double_charged():
         }
     }
     assert usage_cost(snapshot, usage()) == Decimal("0.01575000")
+
+
+def test_route_price_comparison_accepts_api_json_numbers_and_rejects_price_changes():
+    expected = {"id": "configured-model", "input": "8.00", "cached": "0.40", "output": "40.00"}
+    route = {
+        "model": "configured-model",
+        "input_per_million": 8.0,
+        "cached_input_per_million": 0.4,
+        "output_per_million": 40.0,
+    }
+    assert route_matches_catalog(route, expected)
+    assert not route_matches_catalog({**route, "cached_input_per_million": 0.41}, expected)
 
 
 @pytest.mark.parametrize(

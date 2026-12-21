@@ -36,6 +36,18 @@ def digest(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest()
 
 
+def route_matches_catalog(route, expected):
+    # API JSON encodes numeric DB prices as numbers; avoid binary float Decimal conversion.
+    return route["model"] == expected["id"] and all(
+        Decimal(str(route[key])) == Decimal(expected[name])
+        for key, name in (
+            ("input_per_million", "input"),
+            ("output_per_million", "output"),
+            ("cached_input_per_million", "cached"),
+        )
+    )
+
+
 def quote_campaign(campaign, catalog):
     tiers = {
         "market-research": "analysis",
