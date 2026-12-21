@@ -1,0 +1,18 @@
+[project]
+name = "jarvis-business"
+version = "0.1.0"
+description = "Local, mock-only infrastructure for JARVIS Business"
+requires-python = ">=3.12,<3.14"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["integration: requires isolated PostgreSQL jarvis_test database"]
+addopts = "-ra --strict-markers"
+pythonpath = ["."]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
