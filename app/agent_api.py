@@ -56,6 +56,9 @@ def view(row):
 
 def router(factory, settings, authorize, owner):
     api = APIRouter(prefix="/v1", dependencies=[Depends(authorize)])
+    from app.command_center import router as command_router
+
+    api.include_router(command_router(factory, settings))
     owner_only = [Depends(owner)]
 
     @api.get("/system")

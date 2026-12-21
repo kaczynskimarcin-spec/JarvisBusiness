@@ -155,8 +155,12 @@ def advance_one(session, workflow, settings):
             stage=stage,
             timeout_seconds=120,
         )
-        job, _ = enqueue_agent(session, request, f"workflow:{workflow.id}:{stage}", settings)
+        job, created = enqueue_agent(session, request, f"workflow:{workflow.id}:{stage}", settings)
         session.add(WorkflowStage(workflow_id=workflow.id, stage=stage, job_id=job.id))
+        if created:
+            from app.telemetry import stage_handoffs
+
+            stage_handoffs(session, workflow, stage, job, jobs)
         jobs[stage] = job
 
     if workflow.brief.get("purpose") == "strategy":

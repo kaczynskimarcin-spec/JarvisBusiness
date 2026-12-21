@@ -2,6 +2,8 @@ import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 import "./layout.css";
+import CommandCenter from "./CommandCenter";
+import "./command.css";
 
 type Row = Record<string, any>;
 type Data = {
@@ -357,115 +359,18 @@ function App() {
           </div>
         )}
         {page === "overview" && (
-          <>
-            <section className="stats">
-              <article>
-                <span>Zespół agentów</span>
-                <strong>
-                  {data.agents.length}
-                  <small>ról</small>
-                </strong>
-                <p>{active.length} w trakcie pracy</p>
-              </article>
-              <article>
-                <span>Przepływy pracy</span>
-                <strong>
-                  {data.workflows.length}
-                  <small>łącznie</small>
-                </strong>
-                <p>
-                  {
-                    data.workflows.filter((w) => w.status === "completed")
-                      .length
-                  }{" "}
-                  zakończonych
-                </p>
-              </article>
-              <article>
-                <span>Decyzje do podjęcia</span>
-                <strong>
-                  {pending.length}
-                  <small>oczekuje</small>
-                </strong>
-                <p>Kontrola pozostaje u właściciela</p>
-              </article>
-              <article>
-                <span>Rozliczony koszt API</span>
-                <strong>${money(system?.spent_usd)}</strong>
-                <p>
-                  ${money(system?.held_usd)} zarezerwowane ·{" "}
-                  {data.system.tokens?.input_tokens || 0} in /{" "}
-                  {data.system.tokens?.output_tokens || 0} out tokenów
-                  zraportowanych
-                </p>
-              </article>
-            </section>
-            <div className="two-columns">
-              <section className="panel">
-                <div className="section-title">
-                  <div>
-                    <span className="eyebrow">ZESPÓŁ</span>
-                    <h2>Dziewięć ról. Wspólny cel.</h2>
-                  </div>
-                  <button onClick={() => setPage("agents")}>
-                    Zobacz zespół ↗
-                  </button>
-                </div>
-                <div className="agent-mini-grid">
-                  {data.agents.map((a, i) => (
-                    <div key={a.id} className="agent-mini">
-                      <span className={"agent-icon c" + i}>
-                        {a.name.slice(0, 1)}
-                      </span>
-                      <div>
-                        <strong>{a.name}</strong>
-                        <small>
-                          {active.some((j) => j.agent_id === a.id)
-                            ? "Pracuje"
-                            : "Gotowy do zadania"}
-                        </small>
-                      </div>
-                      <span className="status-dot" />
-                    </div>
-                  ))}
-                </div>
-              </section>
-              <section className="panel journey">
-                <span className="eyebrow">JAK PRACUJEMY</span>
-                <h2>
-                  Najpierw dowody.
-                  <br />
-                  Potem decyzje.
-                </h2>
-                {[
-                  "Research wielu nisz",
-                  "Obliczenia finansowe",
-                  "Manager + niezależny Reviewer",
-                  "Twoja akceptacja",
-                  "Produkt, QA i szkic marketingu",
-                  "Wyniki i kontrolowane uczenie",
-                ].map((name, i) => (
-                  <div className="journey-step" key={name}>
-                    <span>{String(i + 1).padStart(2, "0")}</span>
-                    {name}
-                  </div>
-                ))}
-                <button
-                  className="primary"
-                  onClick={() => setPage("workflows")}
-                >
-                  Rozpocznij eksperyment →
-                </button>
-              </section>
-            </div>
-            <section className="panel">
-              <div className="section-title">
-                <h2>Ostatnie wykonania</h2>
-                <span className="subtle">Aktualizacja co 5 sekund</span>
-              </div>
-              <JobTable rows={data.jobs.slice(0, 8)} />
-            </section>
-          </>
+          <CommandCenter
+            request={request}
+            owner={!!owner}
+            approvals={data.approvals}
+            onChanged={refresh}
+            navigate={(target, id) => {
+              if (id) setAgentId(id);
+              setPage(target);
+              setSelected(null);
+              setJsonInput("");
+            }}
+          />
         )}
         {page === "agents" && (
           <div className="agent-grid">
@@ -636,7 +541,9 @@ function App() {
                       Szczegóły ↗
                     </button>
                     <button
-                      disabled={ownerWrite}
+                      disabled={
+                        ownerWrite || !["running", "paused"].includes(w.status)
+                      }
                       onClick={() =>
                         action(() =>
                           request("workflows/" + w.id + "/control", {
@@ -649,7 +556,10 @@ function App() {
                     </button>
                     <button
                       className="danger"
-                      disabled={ownerWrite}
+                      disabled={
+                        ownerWrite ||
+                        ["completed", "stopped", "failed"].includes(w.status)
+                      }
                       onClick={() =>
                         action(() =>
                           request("workflows/" + w.id + "/control", {

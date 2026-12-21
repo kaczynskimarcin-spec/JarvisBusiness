@@ -84,5 +84,6 @@ jobs:
             artifacts/pytest.xml
             artifacts/backup-restore.json
             artifacts/dashboard-*.png
+            artifacts/command-*.png
             artifacts/pilot-001/dashboard-*.png
           retention-days: 7

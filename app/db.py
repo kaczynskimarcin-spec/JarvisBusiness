@@ -22,6 +22,6 @@ def session_factory(engine):
 def check_ready(engine) -> None:
     with engine.connect() as conn:
         revision = conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        if revision != "0002":
+        if revision != "0003":
             raise RuntimeError("Database migration required")
         conn.execute(text("SELECT id FROM jobs LIMIT 0"))

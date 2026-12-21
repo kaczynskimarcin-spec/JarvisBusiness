@@ -121,8 +121,15 @@ def main():
     for signum in (signal.SIGINT, signal.SIGTERM):
         signal.signal(signum, stop)
 
-    def heartbeat():
+    last_beat = [0.0, None]
+
+    def heartbeat(job_id=None, *, stopped=False):
         HEARTBEAT.touch()
+        if stopped or job_id != last_beat[1] or time.monotonic() - last_beat[0] >= 5:
+            from app.telemetry import worker_heartbeat
+
+            worker_heartbeat(factory, worker_id, settings.mode, job_id, stopped=stopped)
+            last_beat[:] = [time.monotonic(), job_id]
 
     try:
         while not stopping:
@@ -142,7 +149,7 @@ def main():
                     settings,
                     include_paid=settings.mode == "LIVE",
                 )
-                heartbeat()
+                heartbeat(claim.job_id if claim else None)
                 if claim:
                     from app.errors import DomainError
                     from app.execution import dispatch
@@ -155,7 +162,7 @@ def main():
                         last_check = [0.0]
 
                         def progress(current_claim=claim, check_state=last_check):
-                            heartbeat()
+                            heartbeat(current_claim.job_id)
                             if time.monotonic() - check_state[0] < 1:
                                 return False
                             check_state[0] = time.monotonic()
@@ -192,6 +199,10 @@ def main():
                     raise SystemExit(1) from None
                 time.sleep(settings.poll_seconds)
     finally:
+        try:
+            heartbeat(stopped=True)
+        except Exception:
+            pass  # A stopped worker is also detected by heartbeat expiry when DB is unavailable.
         HEARTBEAT.unlink(missing_ok=True)
         engine.dispose()
 

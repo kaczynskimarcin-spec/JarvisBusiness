@@ -142,12 +142,12 @@ def main():
                 },
             )
 
-        def execute(phase, number, context):
+        def execute(phase, number, context, source_ids=()):
             if time.monotonic() >= deadline or len(job_ids) >= quote["maximum_model_requests"]:
                 raise ValueError("Campaign deadline or request limit")
             step = next(s for s in quote["steps"] if s["phase"] == phase)
             with factory.begin() as s:
-                job, _ = enqueue_agent(
+                job, created = enqueue_agent(
                     s,
                     AgentJobCreate(
                         agent_id=step["agent_id"],
@@ -163,6 +163,10 @@ def main():
                     f"{prefix}:{phase}:{number}",
                     settings,
                 )
+                if created:
+                    from app.telemetry import campaign_handoffs
+
+                    campaign_handoffs(s, plan["campaign"]["id"], job, source_ids)
                 job_id = job.id
                 pinned = next(a for a in plan["agents"] if a["id"] == step["agent_id"])
                 if (
@@ -200,6 +204,7 @@ def main():
 
         candidates = plan["candidates"]
         screening = []
+        screening_jobs = {}
         for start in range(0, 100, 10):
             batch = candidates[start : start + 10]
             names = [c["niche"] for c in batch]
@@ -218,24 +223,31 @@ def main():
                 },
             )
             screening += result["findings"]
+            for finding in result["findings"]:
+                screening_jobs[normalize(finding["niche"])] = job_ids[-1]
         shortlist = choose_shortlist(screening, candidates)
         if len(shortlist) < 10:
             raise ValueError(
                 "Fewer than 10 supported hypotheses; collect evidence before continuing"
             )
         deep = []
+        deep_jobs = []
         for index, finding in enumerate(shortlist):
             niche_sources = [r for r in sources if r["niche"] == finding["niche"]][:3]
             result = execute(
                 "deep",
                 index,
                 deep_context(finding, niche_sources),
+                source_ids=[screening_jobs[finding["niche"]]],
             )
+            count_before = len(deep)
             deep += [
                 {**f, "niche": finding["niche"]}
                 for f in result["findings"]
                 if normalize(f["niche"]) == finding["niche"]
             ][:1]
+            if len(deep) > count_before:
+                deep_jobs.append(job_ids[-1])
         compact = [
             {
                 "niche": f["niche"],
@@ -257,11 +269,13 @@ def main():
             "finance",
             0,
             financial_context(plan["campaign"]["id"], compact, shared_sources),
+            source_ids=deep_jobs,
         )
+        finance_job = job_ids[-1]
         shared = independent_context(plan["campaign"]["id"], compact, shared_sources, financial)
-        manager = execute("manager", 0, shared)
+        manager = execute("manager", 0, shared, source_ids=[*deep_jobs, finance_job])
         reviewer = execute(
-            "reviewer", 0, shared
+            "reviewer", 0, shared, source_ids=[*deep_jobs, finance_job]
         )  # Same evidence; no Manager output or prior memory.
         with factory.begin() as s:
             jobs = [s.get(Job, job_id) for job_id in job_ids[-2:]]

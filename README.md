@@ -63,6 +63,11 @@ i rzeczywistych testów formatu.
 
 ## Pierwszy eksperyment
 
+Widok **Centrum operacyjne** zawiera interaktywną mapę agentów, dziennik zdarzeń,
+panel szczegółów, porównanie ocen i sterowanie procesami. Animacje wynikają z audytu
+backendu. [Obsługa centrum zarządzania](docs/command-center.md) opisuje telemetrię,
+uprawnienia oraz rozdzielenie wyników Mock i rzeczywistej kampanii.
+
 Pierwsza rzeczywista kampania 100 → 10 → do 3 hipotez jest przygotowana w
 `config/campaigns/pilot-001.json`. Zebrano publiczne źródła i uruchomiono dashboard;
 płatne wykonanie wymaga lokalnego klucza i osobnej zgody 10 PLN.
@@ -146,6 +151,7 @@ Szczegóły w [planie testu](docs/live-test-plan.md). Nie włączaj LIVE dla ca�
 - [Zespół i kontrakty współpracy](docs/team-workflow.md)
 - [Status integracji](docs/integrations.md)
 - [Gotowość pierwszego rzeczywistego cyklu](docs/first-real-cycle.md)
+- [Centrum zarządzania agentami](docs/command-center.md)
 - [Raport odbioru](docs/acceptance-stage2-and-team.md)
 - [Specyfikacja źródłowa](docs/JARVIS_AGENT_SPEC_v0.1.md)
 - [Runbook i backup](docs/runbook.md)
