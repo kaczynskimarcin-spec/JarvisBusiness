@@ -1,119 +1,141 @@
 # JARVIS Business
 
-Fundament DEV dla przyszłego systemu agentów. Etap 1 obsługuje wyłącznie `mock.echo`:
-nie wymaga klucza OpenAI, nie wykonuje płatnych zapytań i nie publikuje produktów.
+Lokalny system agentów z trwałą kolejką, kontrolą kosztów, zatwierdzaniem decyzji
+i responsywnym dashboardem React/TypeScript. Domyślnie działa bezpłatnie w **MOCK**.
+Nie publikuje produktów, nie kupuje usług i nie wykonuje płatnego API bez odrębnej zgody.
 
-## Uruchomienie na Windows
+## Uruchomienie
 
-Wymagany uruchomiony Docker Desktop z kontenerami Linux i Docker Compose v2 lub nowszym.
-Python na hoście jest potrzebny tylko do pracy nad kodem oraz dodatkowego testu akceptacyjnego.
+Wymagany Docker Desktop z kontenerami Linux i Compose v2 lub nowszym:
 
 ```powershell
-git clone https://github.com/kaczynskimarcin-spec/JarvisBusiness.git
-cd JarvisBusiness
 .\start.cmd
 ```
 
-Skrypt tworzy losowe sekrety w ignorowanym `.env`, sprawdza Docker i porty, buduje obraz,
-czeka na PostgreSQL, wykonuje migracje i uruchamia API, worker i n8n. Kolejne uruchomienia
-zachowują sekrety. `start.cmd` stosuje politykę PowerShell wyłącznie do procesu skryptu;
-nie zmienia ustawień systemowych. Dla Linux/macOS: `python scripts/init_env.py`, następnie
-`docker compose up -d --build --wait --wait-timeout 240`.
+- Dashboard: http://localhost:8100/
+- Swagger: http://localhost:8100/docs
+- Readiness: http://localhost:8100/health/ready
+- n8n: http://localhost:5688/
+- PostgreSQL: wyłącznie wewnątrz Docker, bez portu hosta.
 
-| Usługa | Adres / dostęp |
-|---|---|
-| FastAPI / Swagger | http://localhost:8100/docs |
-| Liveness | http://localhost:8100/health/live |
-| Readiness bazy i migracji | http://localhost:8100/health/ready |
-| n8n | http://localhost:5688 |
-| PostgreSQL | wyłącznie sieć Docker, `postgres:5432` |
+Skrypt tworzy brakujące losowe sekrety w ignorowanym `.env`, zachowuje istniejące,
+wykonuje migrację i idempotentną instalację zespołu. Backend i frontend korzystają
+z jednego originu. ResolveAI pozostaje osobnym projektem, siecią i wolumenami.
 
-n8n przy pierwszym wejściu pokazuje standardowe tworzenie lokalnego konta właściciela.
-Hasło do tego konta wybiera właściciel w UI; nie jest to hasło PostgreSQL. Rejestracja
-usługi cloud ani klucz API nie są potrzebne. Skrypty nie tworzą konta z narzuconym hasłem.
+Dashboard wymaga `JARVIS_API_TOKEN`. Do zatwierdzania decyzji i zmian konfiguracji
+potrzebny jest dodatkowo `JARVIS_OWNER_TOKEN`. Oba są w lokalnym `.env`; nie kopiuj
+ich do repo ani czatu. Dashboard przechowuje tokeny wyłącznie w pamięci karty.
+Token właściciela nie jest przekazywany do workera ani n8n. Konto właściciela samego
+n8n tworzy się w jego standardowym interfejsie pierwszego uruchomienia.
 
-## Pierwsze zadanie
+## Co działa
 
-```powershell
-$tokenLine = Get-Content .env | Where-Object { $_ -like 'JARVIS_API_TOKEN=*' }
-$token = $tokenLine.Split('=', 2)[1]
-$headers = @{ Authorization = "Bearer $token"; 'Idempotency-Key' = [guid]::NewGuid().ToString() }
-$body = @{ payload = @{ text = 'Hello JARVIS' } } | ConvertTo-Json
-$job = Invoke-RestMethod http://localhost:8100/v1/jobs -Method Post -Headers $headers -ContentType 'application/json' -Body $body
-Invoke-RestMethod "http://localhost:8100/v1/jobs/$($job.id)" -Headers $headers
-```
+- Dziewięć ról z osobnymi kontraktami, instrukcjami i trwałą pamięcią: Manager,
+  Independent Reviewer, Market Research, Financial Analyst, Product Creator,
+  Quality, Marketing, Performance i Learning.
+- Workflow: ekstrakcja → research → obliczenia → niezależne oceny → zgoda właściciela
+  → oryginalny prototyp HTML → QA → szkic marketingu → KPI → Learning → niezależny review.
+- Rejestry agentów, modeli i niezmiennych instrukcji; aktywacja i rollback przez decyzje.
+- Atomowe rezerwacje USD dla systemu/agenta/zadania, rozliczenie rzeczywistych tokenów
+  według przypiętego cennika i zatrzymanie niepewnego kosztu po awarii.
+- Rzeczywisty bezpłatny search HN/Algolia, cache i deduplikacja oraz import danych
+  właściciela. Dyskusje są oznaczone jako dyskusje, nie sprzedaż. Ranking pozostaje
+  nieokreślony, gdy brak porównywalnych dowodów popytu.
+- Deterministyczna ekonomika i KPI; brakujące koszty pozostają nieznane.
+- Rzeczywiste pliki HTML i pakiety ZIP, manifest, pochodzenie i testy pliku.
+- Learning tworzy kandydatów i minimum 20 par porównawczych. Ewaluacja mock nie może
+  stanowić dowodu poprawy ani dopuścić aktywacji.
+- Oficjalny SDK OpenAI ze structured outputs, odmowami, błędami i tokenami; bez retry SDK.
+  Adapter obrazów i opcjonalny adapter Ollama są przygotowane, lecz nieaktywne.
 
-Po krótkiej chwili status zmieni się na `succeeded`, a `result.text` zawiera tekst wejściowy.
-Historia jest dostępna pod `/v1/jobs/{id}/runs`, audyt pod `/audit`, koszty pod `/costs`.
-Każdy z tych endpointów wymaga Bearer tokena. Ten sam `Idempotency-Key` i body zwracają
-to samo zadanie (HTTP 200); inny body z tym samym kluczem zwraca HTTP 409.
+MOCK testuje przepływ oprogramowania. Nie stanowi rzeczywistej oceny rynku, wizualnego
+QA ani eksperymentu sprzedażowego. Pierwszą obsługiwaną ścieżką produktu jest oryginalny
+samodzielny workbook HTML; presety RAW, STL i pozostałe formaty wymagają własnych rendererów
+i rzeczywistych testów formatu.
 
-Wyłącznie do testów awarii: `payload.delay_ms`, `payload.fail_until_attempt`,
-`timeout_seconds` (0.2–300), `max_attempts` (1–10). Timeout obejmuje start procesu.
+## Pierwszy eksperyment
+
+W dashboardzie otwórz **Przepływy pracy**, podaj temat i kilka nisz. Domyślnie użyte
+zostaną zapisane źródła i mock. Źródła publiczne można zebrać wcześniej w widoku
+**Research i źródła** jako właściciel. Założenia finansowe są opcjonalne: ich brak
+zwraca `insufficient_data`, a nie ukryte zera.
+
+Manager i Reviewer otrzymują identyczny pakiet danych i oddzielne instrukcje. Pierwsza
+ocena Reviewera nie zawiera rekomendacji Managera. Po zatwierdzeniu prototypu powstaje
+plik i raport QA; ZIP pobiera się z widoku eksperymentu. Marketing tworzy wyłącznie
+szkic. Własne wyniki i feedback można dołączyć do parametrów; import wymaga właściciela.
 
 ## Testy
 
 ```powershell
 .\start.cmd -Test
-```
-
-Lub osobno:
-
-```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test.ps1
-```
-
-Testy uruchamiają izolowany PostgreSQL `jarvis_test` w osobnej sieci i pamięci tmpfs.
-Sprawdzają migrację w górę/w dół, zgodność modeli, API, konkurencję, retry, fencing,
-rollback i idempotencję. Nie czyszczą bazy DEV. Żądanie testów na bazie o innej nazwie
-kończy się błędem. Bez bazy testy integracyjne są jawnie pomijane.
-
-Praca nad kodem na hoście:
-
-```powershell
 py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install --require-hashes -r requirements-dev.txt
-.\.venv\Scripts\python.exe -m ruff check app tests migrations scripts
-.\.venv\Scripts\python.exe -m pytest -q -m 'not integration'
+.\.venv\Scripts\python.exe scripts/team_smoke.py
 .\.venv\Scripts\python.exe scripts/smoke.py
+.\.venv\Scripts\python.exe scripts/backup_restore.py
 ```
 
-`smoke.py` wykonuje rzeczywisty test stosu DEV: tworzy wyłącznie zadania mock, skaluje
-worker do dwóch kontenerów, zabija worker, importuje nieaktywny workflow, zatrzymuje
-i odtwarza kontenery **bez usuwania wolumenów**. Zapisuje `artifacts/smoke.json`.
-Uruchamiaj go, gdy nie potrzebujesz nieprzerwanej dostępności lokalnego JARVIS.
+`team_smoke.py` wykonuje rzeczywisty przepływ API/worker z **symulowanym AI**, akceptuje
+wyłącznie testowy prototyp offline, sprawdza niezależność wejść i rzeczywisty ZIP.
+`smoke.py` sprawdza zgodność etapu 1, dwa workery, retry, timeout, SIGKILL i trwałość
+po odtworzeniu kontenerów. Powoduje krótką przerwę dostępności JARVIS.
 
-## Obsługa
+Testy integracyjne używają wyłącznie `jarvis_test`, resetują jego schemat, nigdy bazę DEV.
+Backup drill tworzy dwie losowo nazwane bazy na serwisie `test-db`, wykonuje rzeczywisty
+`pg_dump`/`pg_restore`, porównuje zawartość wszystkich tabel i usuwa tylko bazy tego drill.
+Raporty lokalne znajdują się w ignorowanym `artifacts/`.
+
+Frontend: `npm ci --ignore-scripts`, `npm run build`, `npm run test:e2e` w `frontend/`.
+Playwright wymaga lokalnego `JARVIS_E2E_TOKEN` przekazanego przez środowisko procesu.
+GitHub Actions sprawdza Python, PostgreSQL, TypeScript, przeglądarki desktop/mobile,
+budowę kontenera i odtwarzanie bazy. Sekrety CI są wyłącznie syntetycznymi tokenami testowymi.
+
+## n8n i kontrola kosztów
 
 ```powershell
-docker compose ps
-docker compose logs --tail 100 api worker
-docker compose stop
-docker compose up -d --wait
-docker compose exec -T api alembic current
-docker compose exec -T api alembic check
+.\.venv\Scripts\python.exe scripts/sync_n8n.py
 ```
 
-`docker compose down` zachowuje dane w nazwanych wolumenach. `down -v` usuwa je —
-nie jest używane w skryptach. Kopie zapasowe i odtwarzanie opisano w [runbooku](docs/runbook.md).
-Nie zmieniaj haseł w `.env` po inicjalizacji bazy bez odpowiadającego `ALTER ROLE`.
+Skrypt instaluje credential **caller**, importuje cztery workflow i pozostawia je nieaktywne.
+Codzienny research przyrostowy, cotygodniowy szeroki research i miesięczna analiza strategii
+mają osobne szablony. Budżet i ważna decyzja są sprawdzane również po stronie API;
+samo włączenie node'a n8n nie nadaje uprawnień. Zmiana cron wymaga aktualizacji szablonu
+n8n i metadanych. DEV nie publikuje automatycznie konfiguracji n8n z dashboardu.
 
-## Struktura
+Plan pilotażu **500 PLN** nie jest zgodą na wydatki. Budżety startują od zera,
+trasy OpenAI są wyłączone, worker MOCK nie pobiera płatnych zadań. Niepewnego kosztu
+nie zerujemy i nie ponawiamy automatycznie zapytania. Operator może uzgodnić go z dowodem
+rozliczenia przez chroniony endpoint.
 
-```text
-app/                  konfiguracja, API, kolejka, worker, provider mock i modele
-migrations/           wersjonowany schemat Alembic
-docker/postgres/      inicjalizacja oddzielnych ról i baz JARVIS/n8n
-n8n/workflows/        wyłączony przykładowy harmonogram health check
-scripts/              start, testy, generowanie sekretów, test całego stosu
-tests/                testy jednostkowe, API, transakcji i PostgreSQL
-docs/                 specyfikacja, architektura, decyzje, runbook, raport
-.github/workflows/    CI z rzeczywistym PostgreSQL
-compose.yaml          izolowany projekt jarvisbusiness
-requirements*.txt     dokładne zależności wraz z hashami
+Przygotowanie testu realnego API do **10 PLN**:
+
+```powershell
+.\.venv\Scripts\python.exe scripts/live_test.py
 ```
 
-Projekt jest przeznaczony do lokalnego DEV. Dashboard, realni providerzy, budżety płatnych
-wywołań, agentowe reguły akceptacji i wdrożenie na PC należą do kolejnych etapów.
-Szczegóły: [architektura](docs/architecture.md), [decyzje](docs/decisions.md),
-[dalszy rozwój](docs/roadmap.md), [specyfikacja](docs/JARVIS_AGENT_SPEC_v0.1.md).
+Polecenie tylko zapisuje plan; nie wywołuje API. Uruchomienie wymaga odrębnej jednorazowej
+zgody, lokalnego klucza OpenAI, świeżego kursu/cennika i izolowanego profilu LIVE.
+Szczegóły w [planie testu](docs/live-test-plan.md). Nie włączaj LIVE dla całego stosu.
+
+## Struktura i dokumentacja
+
+`app/` — API, registry, router, budżety, approval, role, workflow, providerzy i narzędzia.
+
+`config/`, `prompts/` — konfigurowalne modele, ceny, role i indywidualne instrukcje.
+
+`frontend/` — React/TypeScript i Playwright.
+
+`migrations/`, `tests/`, `scripts/`, `n8n/`, `.github/workflows/` — migracje, weryfikacja i obsługa.
+
+- [Silnik i bezpieczeństwo](docs/stage2-engine.md)
+- [Zespół i kontrakty współpracy](docs/team-workflow.md)
+- [Status integracji](docs/integrations.md)
+- [Raport odbioru](docs/acceptance-stage2-and-team.md)
+- [Specyfikacja źródłowa](docs/JARVIS_AGENT_SPEC_v0.1.md)
+- [Runbook i backup](docs/runbook.md)
+
+`docker compose stop` zatrzymuje usługi; `docker compose up -d --wait` je wznawia.
+`down` zachowuje nazwane wolumeny. `down -v` usuwa dane i nie jest używane w skryptach.
+To DEV na laptopie. Wdrożenie na PC, TLS/VPN, produkcyjny vault i dystrybucja produktów
+pozostają osobnym zakresem. Poprzedni README zachowano jako historyczny snapshot w docs/.

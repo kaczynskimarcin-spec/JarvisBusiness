@@ -1,5 +1,9 @@
 # Runbook DEV
 
+Aktualny silnik i zasady kosztów opisuje [etap 2](stage2-engine.md),
+a status integracji — [integracje](integrations.md). Płatny test wymaga osobnej
+zgody według [planu](live-test-plan.md). Domyślny stos nadal MOCK, budżet zero.
+
 ## Sekrety i dostęp
 
 `.env` zawiera losowe hasła PostgreSQL, klucz szyfrowania n8n i token lokalnego API.
@@ -29,6 +33,10 @@ Przy braku narzędzi w terminalu otwórz nowy terminal po uruchomieniu Docker De
 `start.cmd` nie instaluje systemowych pakietów ani nie zmienia polityki PowerShell.
 
 ## Harmonogramy
+
+Aktualny instalator wszystkich czterech nieaktywnych workflow i credential caller:
+`python scripts/sync_n8n.py`. Trzy nowe harmonogramy wymagają zatwierdzonego budżetu
+i decyzji API oraz osobnej aktywacji w n8n. Token owner nie trafia do n8n.
 
 Repo zawiera `n8n/workflows/mock-health-schedule.json` z `active=false`. Import:
 

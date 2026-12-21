@@ -1,4 +1,19 @@
-# Kolejne etapy — wymagają akceptacji
+# Roadmapa po wdrożeniu zespołu
+
+Stan 2026-12-21: fundament, silnik etapu 2, dziewięć ról, kontrolowany DAG,
+research publiczny, prototyp HTML, Learning i dashboard są zaimplementowane.
+Bezpłatna regresja weryfikuje oprogramowanie z Mock Provider. Szczegóły i granice
+odbioru opisują `acceptance-stage2-and-team.md`, `team-workflow.md` i `integrations.md`.
+
+Następne kroki wymagające danych lub zgody właściciela:
+
+- Jednorazowy test rzeczywistego API do 10 PLN, lokalny klucz i dostęp do modelu.
+- Prawdziwy eksperyment z własnymi założeniami, wiarygodnymi danymi popytu i oceną wyników.
+- Autoryzowane marketplace/search API, obrazy, wizualny QA i kolejne renderery produktów.
+- Zasilenie budżetu i osobne zatwierdzenie harmonogramów.
+- Produkcyjne wdrożenie PC, TLS/VPN, monitoring i zewnętrzne sekrety.
+
+## Pierwotna kolejność etapów (historyczna)
 
 1. Zatwierdzenie fundamentu DEV i wyników testów, ustalenie backupów oraz retencji.
 2. Provider routing, wersjonowane instrukcje, trwałe rezerwacje budżetu, jawne uprawnienia
@@ -13,4 +28,4 @@
 
 Przed skutkami zewnętrznymi: outbox, klucze idempotencji po stronie odbiorców,
 uzgadnianie po awarii sieci, rezerwacje kosztu przed wykonaniem, limity również dla retry.
-Obecna tabela kosztów celowo wymusza zero i wymaga migracji przed realnym providerem.
+Ograniczenie kosztów do zera z etapu 1 zastępuje migracja 0002 i kontrolowane rezerwacje.
