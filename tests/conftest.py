@@ -1,0 +1,58 @@
+import os
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from sqlalchemy import text
+from sqlalchemy.engine import make_url
+
+from app.config import Settings
+from app.db import build_engine, session_factory
+
+
+@pytest.fixture(scope="session")
+def settings():
+    return Settings(
+        _env_file=None,
+        database_url="postgresql+psycopg://unused@127.0.0.1:1/jarvis_test",
+        api_token="unit-test-token-" + "x" * 32,
+    )
+
+
+@pytest.fixture(scope="session")
+def pg_engine():
+    url = os.environ.get("JARVIS_TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("Set JARVIS_TEST_DATABASE_URL or run scripts/test.ps1")
+    parsed = make_url(url)
+    if parsed.get_backend_name() != "postgresql" or parsed.database != "jarvis_test":
+        pytest.fail("Tests may only use the isolated PostgreSQL jarvis_test database")
+    old = {key: os.environ.get(key) for key in ("JARVIS_DATABASE_URL", "JARVIS_API_TOKEN")}
+    os.environ["JARVIS_DATABASE_URL"] = url
+    os.environ["JARVIS_API_TOKEN"] = "integration-test-" + "x" * 32
+    engine = build_engine(Settings(_env_file=None))
+    config = Config("alembic.ini")
+    try:
+        command.upgrade(config, "head")
+        command.check(config)
+        # A real rollback and re-upgrade verifies the migration against an empty DB.
+        command.downgrade(config, "base")
+        command.upgrade(config, "head")
+        command.upgrade(config, "head")
+        yield engine
+    finally:
+        engine.dispose()
+        for key, value in old.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+@pytest.fixture
+def factory(pg_engine):
+    with pg_engine.begin() as conn:
+        conn.execute(
+            text("TRUNCATE jobs, runs, effect_receipts, cost_entries, audit_events CASCADE")
+        )
+    return session_factory(pg_engine)
