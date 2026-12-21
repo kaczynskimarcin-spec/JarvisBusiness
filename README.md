@@ -30,6 +30,14 @@ n8n tworzy się w jego standardowym interfejsie pierwszego uruchomienia.
 
 ## Co działa
 
+Zaakceptowana strategia: **100 nisz → 10 analiz → 3 dopracowane produkty**, przede
+wszystkim użytkowe 3D, szablony, automatyzacje i zasoby fotograficzne na globalny rynek
+anglojęzyczny. Dobór nisz/platform należy do agentów i opiera się na danych. Publikację,
+budżet i strategiczne zmiany zatwierdza właściciel. Profil znajduje się w
+[`config/business_strategy.json`](config/business_strategy.json); [opis strategii i wdrożenia](docs/team-workflow.md).
+Lejek portfelowy i adaptery Blender/OpenSCAD/CadQuery są planowane; nie zmieniają obecnych
+limitów workflow ani zakresu testów.
+
 - Dziewięć ról z osobnymi kontraktami, instrukcjami i trwałą pamięcią: Manager,
   Independent Reviewer, Market Research, Financial Analyst, Product Creator,
   Quality, Marketing, Performance i Learning.

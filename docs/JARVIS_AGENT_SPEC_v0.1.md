@@ -1,8 +1,8 @@
 # JARVIS Business — specyfikacja operacyjna agentów
 
-**Wersja:** 0.1 | **Data:** 2026-12-21 | **Status:** projekt do wdrożenia i ewaluacji
+**Wersja:** 0.2 | **Data:** 2026-12-21 | **Status:** strategia biznesowa zaakceptowana przez właściciela; wdrożenie i ewaluacja etapami
 
-Dokument przeznaczony dla zespołu projektowego i agentów AI. Opisuje cele biznesowe, odpowiedzialności, narzędzia, kontrakty danych i granice autonomii. Jest źródłem do tworzenia wersjonowanych instrukcji poszczególnych agentów, nie gotowym zestawem działających agentów. Pierwszym etapem technicznym pozostaje bezpłatny test infrastruktury.
+Dokument przeznaczony dla zespołu projektowego i agentów AI. Opisuje cele biznesowe, odpowiedzialności, narzędzia, kontrakty danych i granice autonomii. Stanowi źródło wersjonowanych instrukcji. Silnik i dziewięć ról są wdrożone i sprawdzone z Mock Provider; aktualny zakres i ograniczenia opisuje [raport wdrożenia](acceptance-stage2-and-team.md). Akceptacja strategii nie jest akceptacją płatnego API ani dowodem wyników biznesowych. Nazwa pliku pozostaje niezmieniona dla zgodności istniejących odnośników; wersję dokumentu określa nagłówek.
 
 ## 1. Misja i kryteria sukcesu
 
@@ -13,10 +13,28 @@ Dokument przeznaczony dla zespołu projektowego i agentów AI. Opisuje cele bizn
 - Budżet pilotażu: 500 zł łącznie, nie 500 zł miesięcznie. Na etapie infrastruktury: 0 zł za API. Wydatki w kolejnych etapach dopiero po odrębnej akceptacji limitów.
 - Kryterium powodzenia biznesu: realna marża po kosztach oraz powtarzalne pozyskiwanie klientów. Kryterium powodzenia technologii: audytowalne wyniki, testowalność, niezawodność, kontrola kosztów i rozszerzalność.
 
+### Zaakceptowana strategia biznesowa
+
+- **Priorytety:** użytkowe modele 3D rozwiązujące konkretne problemy, szablony, automatyzacje, zasoby fotograficzne oraz inne skalowalne produkty cyfrowe. Liczy się użyteczność i ekonomika, nie łatwość wygenerowania dużej liczby plików.
+- **Rynek:** przede wszystkim globalny i anglojęzyczny. Produkty, instrukcje dla klientów i szkice marketingu domyślnie po angielsku; raporty operacyjne mogą być po polsku.
+- **Dobór nisz i platform:** agenci wybierają je samodzielnie na podstawie dozwolonych źródeł, popytu, konkurencji, marży, dostępu do klienta, warunków kanału oraz możliwości wytworzenia i testowania. Nie narzucamy Etsy ani innego marketplace; wybór platformy nie oznacza zgody na publikację lub zakup dostępu.
+- **100 → 10 → 3:** identyfikacja 100 odrębnych potencjalnych nisz, pogłębiona analiza 10 najlepszych i stworzenie 3 dopracowanych, oryginalnych produktów. Jest to cel kampanii portfelowej, a nie liczba kroków jednego zadania. Na kolejnym etapie wymagane są dowody i niezależna ocena; przy brakach danych należy uzupełnić research, zamiast wymyślać ranking lub wypełniać liczbę produktów pozornymi rezultatami.
+- **Produkcja:** preferujemy bezpłatne narzędzia oraz deterministyczne generowanie za pomocą kodu, gdy jest to możliwe. Uwzględniamy koszt obliczeń, pracy, licencji, testów i wsparcia. Blender, OpenSCAD i CadQuery są potencjalnymi narzędziami Product Creator Agent, wymagającymi adapterów, ograniczonego środowiska wykonania i testów formatu przed użyciem.
+- **Autonomia:** research, analiza, dobór nisz i platform, projektowanie, testowanie oraz przygotowanie marketingu odbywają się samodzielnie w ramach zatwierdzonego zakresu i budżetu. Właściciel zatwierdza publikację produktów, budżet oraz strategiczne zmiany systemu. Nadal obowiązują techniczne zgody na płatne wykonania, aktywację instrukcji i zmiany uprawnień.
+- **Uczenie:** Learning Agent wykorzystuje rzeczywiste, autoryzowane wyniki sprzedaży, marżę, konwersję, zwroty, koszty i feedback do optymalizacji kolejnych iteracji. Zachowuje produkt, platformę, okres, walutę i pochodzenie danych. Brak sprzedaży lub danych nie może zostać zastąpiony symulacją; zmiany strategii wymagają zgody właściciela.
+
+Konfiguracja źródłowa: [`config/business_strategy.json`](../config/business_strategy.json),
+powiązania ról: [`config/team.json`](../config/team.json), instrukcje: [`prompts/`](../prompts/).
+Lejek 100 → 10 → 3 jest przyjętą polityką biznesową; automatyczny kontroler całej kampanii
+nie jest jeszcze wdrożony. Obecny workflow obsługuje maksymalnie 10 nisz w partii i jeden
+produkt na eksperyment. Nie zwiększamy limitów ani nie usuwamy istniejącej bramki zgody
+na prototyp w ramach aktualizacji dokumentacji. Nie jest ona zgodą na publikację.
+
 ## 2. Backlog hipotez produktowych
 
 | Hipoteza | Klient i potrzeba | Przewaga możliwa do zbudowania | Test produktu / ograniczenia |
 |---|---|---|---|
+| Użytkowe modele 3D | Klienci potrzebujący praktycznych organizerów, uchwytów, adapterów i innych rozwiązań użytkowych | Oryginalna parametryczna geometria dopasowana do konkretnego problemu; powtarzalne generowanie kodem | Wymiary, jednostki, tolerancje, integralność geometrii, rzeczywiste testy dopasowania i wytwarzania stosownie do deklaracji; narzędzia Blender/OpenSCAD/CadQuery dopiero po integracji |
 | Mockupy fotograficzne | Twórcy Etsy, projektanci, marki potrzebujące wizualizacji bez sesji każdego wariantu | Oryginalnie sfotografowane ramy, wnętrza, odzież lub opakowania; spójna estetyka analogowa; edytowalne warstwy | Perspektywa, proporcje, cienie, warstwy, osadzenie projektu, zgodność deklarowanego produktu z plikiem |
 | Presety analogowe | Fotografowie portretowi i lifestyle, którzy chcą spójnego stylu filmu | Własny look: ziarno, kolor, kontrast, odcienie skóry, różne warianty światła | Własne lub prawidłowo licencjonowane RAW-y; różne aparaty, ISO, ekspozycje i balans bieli; realny import Lightroom/ACR; realistyczne before/after. AI może tworzyć pomocnicze obrazy, lecz nie zastępuje testów na RAW-ach |
 | Grafiki i plakaty cyfrowe | Miłośnicy oceanu, natury, klasycznych samochodów, minimalizmu i dekoracji | Spójne kolekcje, własne zdjęcia i ilustracje, konkretna grupa odbiorców, wysokiej jakości wydruki | Rozdzielczość dla zadeklarowanego rozmiaru, proporcje, próbny wydruk, kolory oraz artefakty; prawa do wykorzystanych zdjęć |
@@ -52,11 +70,11 @@ Modele są propozycją routingu, a nie wymaganiem konkretnego ID na zawsze. Dost
 | Independent Reviewer | Brief, dowody i kryteria → niezależna ocena, zastrzeżenia, brakujące dane, verdict | Astra, osobny kontekst i historia | Pierwsza ocena bez rekomendacji Managera; ponowna ocena po porównaniu. Nie zmienia danych ani scoringu |
 | Market Researcher | Lista tematów i rynków → dowody, daty, ceny, sygnały popytu, konkurencja, niepewność | Luna dla ekstrakcji; Sol dla analizy; Astra tylko złożone przypadki | Dozwolone API, źródła publiczne zgodnie z warunkami, import CSV i cache; bez omijania ograniczeń |
 | Financial Analyst | Ceny, opłaty, koszty, warianty → jednostkowa marża, próg rentowności, scenariusze i ryzyka | Sol + deterministyczne funkcje Python | Model dobiera założenia i uzasadnia; Python liczy, waliduje i zwraca jawne wyniki. Niedostępny koszt pozostaje nieznany |
-| Product Creator | Zatwierdzony brief i assets → oryginalny prototyp, pliki, metadane pochodzenia i licencji | Sol/Astra + GPT Image lub narzędzia zależne od formatu | Generowanie i edycja w dozwolonej przestrzeni roboczej; Python do formatów, kompozycji i walidacji; Canva opcjonalnie po sprawdzeniu warunków |
+| Product Creator | Zatwierdzony brief i assets → oryginalny prototyp, pliki, metadane pochodzenia i licencji | Sol/Astra + GPT Image lub narzędzia zależne od formatu | Preferowane bezpłatne narzędzia i deterministyczny kod; Python do generowania i walidacji; potencjalnie Blender, OpenSCAD i CadQuery po wdrożeniu adapterów; bez samodzielnego rozszerzania uprawnień |
 | Quality Agent | Prototyp, brief i licencje → raport usterek, testy, PASS/FAIL | Terra/Sol dla analizy wizualnej, kod dla testów | Sprawdza rozmiary, integralność, import, jakość artefaktów i pochodzenie. Nie zatwierdza sam własnej pracy |
 | Marketing Agent | Zatwierdzony produkt i marka → szkice stron, opisów, tagów i kampanii | Sol, Luna dla ekstrakcji | Tworzenie wersji roboczych; bez spamu, fałszywych opinii i automatycznej publikacji |
 | Performance Agent | Własne wyniki sprzedaży, wyświetlenia, koszty → KPI, alerty, wnioski | Luna/Sol + Python | Odczyt danych z autoryzowanych kanałów; nie zmienia kampanii bez zgody |
-| Learning Agent | Historia runów, błędy, wyniki i feedback → hipoteza usprawnienia, diff instrukcji i plan ewaluacji | Sol; Astra dla trudnych propozycji | Tworzy wersje kandydackie; nie zmienia aktywnych promptów ani reguł samodzielnie |
+| Learning Agent | Historia runów, błędy, rzeczywiste autoryzowane wyniki sprzedaży i feedback → usprawnienia kolejnej iteracji 100 → 10 → 3, diff instrukcji i plan ewaluacji | Sol; Astra dla trudnych propozycji | Tworzy wersje kandydackie; nie zmienia aktywnych promptów, strategii, budżetów ani uprawnień samodzielnie |
 
 Ollama: opcjonalny lokalny provider dla prostych zadań tekstowych, jeśli testy potwierdzą oszczędność i jakość. Nie używać LLM do rzeczy, które można jednoznacznie wykonać w kodzie (deduplikacja, arytmetyka, walidacja, filtrowanie). MVP działa również bez Ollamy.
 
@@ -68,12 +86,12 @@ Wynik jest ustrukturyzowany, nie tylko narracyjny. Minimalne pola: run_id, agent
 
 ## 4. Powtarzalny research: szeroko i tanio
 
-1. **Discovery** — lista kategorii i problemów klientów, początkowo szeroka. Wiele branż i kanałów. Używać cache, importów danych i deterministycznej normalizacji fraz.
+1. **Discovery — 100 nisz** — szeroka, deduplikowana lista potencjalnych nisz i problemów klientów, z naciskiem na priorytetowe produkty i globalny rynek anglojęzyczny. Partie muszą mieścić się w limitach hosta i budżecie. Używać cache, importów danych i deterministycznej normalizacji fraz.
 2. **Screening** — tani model wyciąga fakty i klasyfikuje je. Zbiera ceny, datę, kategorie, wiarygodność, ograniczenia i możliwe różnice produktowe. Odróżnia sygnał popytu od rzeczywistej transakcji.
-3. **Deep dive** — Sol/Astra analizuje wyłącznie shortlistę, opierając się na źródłach, trendach i kosztach. Szuka także sprzecznych przykładów.
+3. **Deep dive — 10 najlepszych** — Sol/Astra analizuje shortlistę wybraną na podstawie porównywalnych dowodów, trendów i kosztów. Dla każdej niszy porównuje platformy sprzedażowe i szuka również sprzecznych przykładów. Dokumentuje braki zamiast dopisywać nieuzasadnione oceny.
 4. **Ekonomika** — jawne scenariusze pesymistyczny, bazowy, optymistyczny. Hipotezy nie są prognozą ani gwarancją.
 5. **Niezależna ocena** — Manager i Reviewer pracują osobno na tym samym pakiecie dowodowym. Rozbieżności lub niewystarczająca pewność powodują dopytanie o dane, kolejne badanie albo eskalację do człowieka.
-6. **Eksperyment** — po zatwierdzeniu prototyp, test użyteczności, mały test sprzedaży. Rejestrować realne wyświetlenia, zakup, zwroty, wydatki, czas i feedback.
+6. **Produkty — 3 dopracowane** — z najlepiej uzasadnionych okazji przygotować trzy oryginalne produkty, dokumentację, testy użyteczności i szkice marketingu w ramach przyznanego zakresu i budżetu. Istniejące bramki wykonawcze pozostają obowiązujące. Publikacja i test sprzedaży wymagają decyzji właściciela. Rejestrować realne wyświetlenia, zakup, zwroty, wydatki, czas i feedback.
 7. **Learning** — zapisz wnioski i propozycje zmian wyłącznie po analizie wyników; odróżniaj korelację od przyczyny.
 
 Proponowane harmonogramy (wyłączone domyślnie, do zatwierdzenia i strojenia): tygodniowe szerokie skanowanie; dzienne tanie uzupełnianie danych wyłącznie gdy są nowe; tygodniowy raport i przegląd hipotez; miesięczna ewaluacja strategii. Harmonogram nie uruchamia płatnych zadań, jeśli brak autoryzowanego budżetu.
@@ -115,12 +133,14 @@ Financial Analyst przekazuje jawne wejścia do kalkulatora Python: cena, waluta,
 - Mockupy: dokumentować, co przedstawiają; nie przedstawiać generowanego zdjęcia jako rzeczywistego produktu fotograficznego.
 - Presety: preferować własny zestaw RAW testowy dla różnych scen; generacje AI jedynie jako uzupełniające przykłady, jeśli mają odpowiednie prawa i są jasno opisane. Przed sprzedażą przejść rzeczywisty import, test koloru, ekspozycji i odcieni skóry.
 - Pakiet produktu: pliki, podgląd, specyfikacja, instrukcja użytkownika, licencja, wersja, checklista QA, koszt wytworzenia i status zatwierdzenia.
+- Dla produktów generowanych kodem: zachować kod źródłowy, parametry, wersję generatora i instrukcję odtworzenia. Preferencja narzędzi bezpłatnych nie eliminuje kosztu obliczeń, licencji zasobów, pracy i testów. Wybór Blender/OpenSCAD/CadQuery ma wynikać z potrzeb produktu; sama deklaracja narzędzia nie dowodzi powstania poprawnego STL/CAD ani działającej integracji.
+- Każdy z trzech produktów musi przejść rzeczywiste testy właściwe dla formatu. Nie zastępować obiecanego modelu 3D plikiem HTML i nie uznawać samego renderu za test funkcjonalności.
 
 ## 6. Pamięć, uczenie się i zarządzanie zmianami
 
 Nie trenujemy automatycznie wag modeli. Samodoskonalenie oznacza kontrolowane ulepszanie instrukcji, narzędzi, danych, planowania i kryteriów jakości.
 
-1. Zapis runu, modeli, wersji promptu, wyników, kosztu, czasu, feedbacku i jawnych błędów.
+1. Zapis runu, modeli, wersji promptu, wyników, kosztu, czasu, feedbacku i jawnych błędów. Do optymalizacji biznesowej dołączyć rzeczywiste dane sprzedaży według produktu/platformy/okresu/waluty: wyświetlenia, zakupy, przychód, zwroty, koszty, konwersję i marżę. Oddzielić je od obserwacji publicznych i symulacji.
 2. Learning Agent formułuje hipotezę i proponuje minimalną wersję zmiany; przechowuje wcześniejszą wersję i plan wycofania.
 3. Reviewer sprawdza dowody niezależnie od propozycji. Brak dowodów = nie wdrażać.
 4. Test offline na przygotowanym zestawie reprezentatywnych przypadków (minimum 20 w pierwszej ewaluacji jako propozycja; aktualizować wraz z rozwojem). Porównać jakość, koszt, czas, bezpieczeństwo i błędy bazowe.
@@ -131,8 +151,8 @@ Nie umożliwiać agentowi modyfikacji sekretów, budżetu, listy uprawnień, mec
 ## 7. Kontrola autonomii i architektura wdrożenia
 
 - DEV: laptop Windows + VS Code / Codex, prywatny GitHub, izolowany Docker Compose i dane testowe. PROD: PC dopiero po akceptacji DEV; osobne sekrety, wolumeny, namespace, monitoring, kopie i prywatny dostęp z telefonu.
-- Backend FastAPI / Python, PostgreSQL, SQLAlchemy + Alembic, trwała kolejka oraz worker, n8n do harmonogramów i integracji, React/TypeScript do przyszłego panelu. Dokładne wersje dobierać i testować w realnym środowisku; nie zakładać, że jesteśmy przywiązani do jednego frameworka agentowego.
-- Infrastruktura uruchamiana bez płatnych usług i prawdziwych danych. Pierwsza kolejka testuje echo/mock; potem provider OpenAI Responses API / Agents SDK zgodnie z dokumentacją aktualną w dniu implementacji.
+- Backend FastAPI / Python, PostgreSQL, SQLAlchemy + Alembic, trwała kolejka oraz worker, n8n do harmonogramów i integracji, działający panel React/TypeScript. Dokładne wersje dobierać i testować w realnym środowisku; nie zakładać, że jesteśmy przywiązani do jednego frameworka agentowego.
+- Domyślny stos działa bez płatnych usług z Mock Provider. OpenAI Responses API jest zintegrowane przez oficjalny SDK i pozostaje wyłączone do osobnej zgody na test, konfiguracji klucza i budżetu. Nie traktować aktualizacji strategii jako takiej zgody.
 - Przed prawdziwym wywołaniem: ustal maksymalny koszt kroków, zarezerwuj limit w trwałej tabeli atomowo, w razie niepewności zatrzymaj/dopytaj; monitoruj realne zużycie oraz rozliczenie. Retry ograniczone; nie powtarzać skutków zewnętrznych bez idempotency key.
 - Logi nie zawierają sekretów i nie przechowują niepotrzebnych danych osobowych. Nie wystawiać lokalnego API, bazy i n8n wprost do internetu.
 - Akceptacja człowieka obowiązkowa przed: publikacją, zakupem, reklamami, przesyłaniem cudzych lub wrażliwych danych, aktywowaniem płatnego harmonogramu, aktualizacją aktywnych instrukcji.
@@ -148,8 +168,17 @@ agents, instruction_versions, jobs, runs, tool_calls, source_observations, niche
 2. **Model providers:** mock, routing, konfiguracja modeli i instrukcji, audyt, budżet; realne API dopiero po zatwierdzeniu małego testu.
 3. **Research MVP:** dane testowe, schemat dowodów, ekstrakcja, zapis, scoring, dwa niezależne spojrzenia, kolejka decyzji do zatwierdzenia.
 4. **Dashboard:** responsywna kontrola zadań, kosztów, źródeł, statusu agentów i decyzji.
-5. **Produkty:** prototypy mockupów/presetów i porównanie innych nisz; QA, prawidłowe licencje i rzeczywiste testy.
+5. **Produkty:** lejek 100 → 10 → 3, użytkowe 3D, szablony, automatyzacje, zasoby fotograficzne i inne produkty według danych; generowanie kodem, adaptery 3D, QA, prawidłowe licencje i rzeczywiste testy.
 6. **Sprzedaż i nauka:** kontrolowane eksperymenty, własne dane biznesowe, Learning Agent, ewaluacja i wersjonowane aktualizacje instrukcji.
 7. **Deploy:** PC, oddzielne środowisko produkcyjne i prywatny dostęp z telefonu, dopiero po pełnym przetestowaniu DEV i akceptacji Marcina.
 
 Dokument ma się zmieniać wraz z wynikami, nie utrwalać początkowych hipotez jako faktów.
+
+## Historia zmian
+
+- **0.2, 2026-12-21:** zaakceptowana strategia globalnego rynku anglojęzycznego,
+  priorytety produktowe, samodzielny dobór nisz i platform, lejek 100 → 10 → 3,
+  potencjalne narzędzia 3D, preferencja darmowych narzędzi i kodu, granice autonomii
+  oraz optymalizacja na podstawie rzeczywistej sprzedaży. Wdrożenie kampanii i adapterów
+  opisane jako planowane; bez przebudowy infrastruktury i zgody na wydatki.
+- **0.1, 2026-12-21:** pierwotna specyfikacja operacyjna; pełna treść zachowana w Git.

@@ -1,5 +1,53 @@
 # Zespół i współpraca
 
+## Zaakceptowana strategia
+
+Wspólny profil [`global-digital-products-v1`](../config/business_strategy.json) określa
+priorytet użytkowych modeli 3D, szablonów, automatyzacji, zasobów fotograficznych i innych
+skalowalnych produktów cyfrowych dla globalnego, przede wszystkim anglojęzycznego rynku.
+Agenci samodzielnie wybierają nisze i platformy na podstawie danych. Cel kampanii:
+**100 potencjalnych nisz → 10 pogłębionych analiz → 3 dopracowane produkty**.
+Nie jest to wdrożony kontroler portfela: obecny workflow zachowuje limit 10 nisz w partii,
+jeden produkt na eksperyment i dotychczasowe bramki akceptacji. Nie wolno wypełniać
+liczników zmyślonymi wynikami ani uruchamiać dodatkowych zadań poza limitem hosta.
+
+Research, analizy, projektowanie, testy i przygotowanie marketingu są autonomiczne w
+zatwierdzonym zakresie i budżecie. Publikacja, budżet oraz strategiczne zmiany systemu
+wymagają właściciela. Learning opiera optymalizację biznesową na rzeczywistej sprzedaży
+z zachowaniem produktu, platformy, okresu, waluty i pochodzenia danych.
+
+Preferujemy darmowe narzędzia i deterministyczne generowanie kodem. Blender, OpenSCAD
+i CadQuery są wpisane jako potencjalne narzędzia Creator Agenta ze statusem
+`planned_not_enabled`; nie rozszerzają wykonawczej allowlisty ani nie instalują adapterów.
+
+`app/prompt_bundle.py` łączy profil, odpowiedzialność z `config/team.json`, wspólną
+politykę i indywidualną instrukcję. Nowa instalacja używa tego pakietu; `bootstrap`
+nie nadpisuje istniejących wersji. Na istniejącym stosie można zapisać nowe wersje przez API:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.sync_agent_prompts
+```
+
+Domyślnie polecenie tylko przygotowuje wersje. Aktywacja po autoryzacji właściciela:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.sync_agent_prompts --activate --activation-reason "Zatwierdzona aktualizacja strategii biznesowej"
+```
+
+Skrypt korzysta z lokalnych tokenów w ignorowanym `.env` i istniejącego Approval Engine.
+Nie wykonuje agentów, nie wysyła zapytań modelowych, nie zmienia budżetu, narzędzi ani
+harmonogramów. Ponowienie używa identycznej wersji według hasha, bez duplikowania zmian.
+Wcześniejsze wersje zostają do rollbacku; trwające i zakolejkowane zadania zachowują snapshot.
+Aktywacja strategii nie jest zgodą na test API do 10 PLN.
+
+Stan aktualizacji 2026-12-21: na podstawie zaakceptowanej przez właściciela strategii
+zapisano i aktywowano **wersję 2 wszystkich dziewięciu instrukcji** przez dotychczasowe
+API i Approval Engine. Wersje 1 zachowano do rollbacku. Regresja lokalna: **72 testy PASS**,
+w tym zapis/aktywacja bez duplikatów, zachowanie snapshotu wcześniejszego zadania oraz
+brak zmian budżetów, tras OpenAI i uprawnień. Stos DEV nie był przebudowywany ani restartowany.
+
+## Instrukcje i kontrakty
+
 Role instalowane są z `config/team.json`, wspólnej polityki `prompts/common.md`
 i osobnej szczegółowej instrukcji. Pydantic w `app/role_contracts.py` definiuje schematy
 wyników, a `agent_memories` utrwala wynik, workflow i wersję. Model nie może delegować

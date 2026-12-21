@@ -1,0 +1,54 @@
+{
+  "id": "global-digital-products-v1",
+  "version": 1,
+  "status": "owner_accepted",
+  "accepted_on": "2026-12-21",
+  "priority_products": [
+    "utility_3d_models",
+    "templates",
+    "automations",
+    "photography_assets",
+    "other_scalable_digital_products"
+  ],
+  "target_market": {"scope": "global", "primary_language": "en"},
+  "selection": {
+    "niches": "agent_selected_from_evidence",
+    "sales_platforms": "agent_selected_from_evidence",
+    "fixed_platform": null,
+    "criteria": ["verified_demand", "unit_economics", "differentiation", "creation_and_qa_effort", "distribution", "rights_and_terms"]
+  },
+  "funnel": {
+    "discovery_niches": 100,
+    "deep_analysis_niches": 10,
+    "polished_products": 3,
+    "scope": "portfolio_campaign",
+    "require_evidence_before_advancing": true,
+    "do_not_fill_quotas_with_unsupported_claims": true,
+    "current_workflow_batch_limit": 10,
+    "portfolio_automation_status": "planned_not_implemented"
+  },
+  "production": {
+    "prefer_free_tools": true,
+    "prefer_deterministic_code_generation": true,
+    "include_compute_time_support_and_license_costs": true,
+    "potential_tools": [
+      {"name": "Blender", "purpose": "3D creation and presentation", "status": "planned_not_enabled"},
+      {"name": "OpenSCAD", "purpose": "parametric utility geometry", "status": "planned_not_enabled"},
+      {"name": "CadQuery", "purpose": "code-generated parametric CAD", "status": "planned_not_enabled"}
+    ]
+  },
+  "autonomy": {
+    "within_approved_scope_and_budget": ["research", "analysis", "niche_and_platform_selection", "design", "testing", "marketing_preparation"],
+    "owner_approval_required": ["publication", "budget", "strategic_system_changes", "active_instruction_changes", "new_permissions", "paid_execution_under_existing_policy"],
+    "grant_new_tool_permissions": false,
+    "activate_schedules": false,
+    "authorize_spending": false
+  },
+  "learning": {
+    "business_optimization_source": "actual_authorized_sales_results",
+    "metrics": ["views", "sales", "revenue", "refunds", "cost", "conversion", "profit", "customer_feedback"],
+    "preserve_period_currency_product_platform_and_provenance": true,
+    "simulation_is_business_evidence": false,
+    "activation_requires_independent_review_evaluation_and_owner": true
+  }
+}

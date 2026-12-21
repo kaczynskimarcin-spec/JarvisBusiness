@@ -7,6 +7,12 @@ odbioru opisują `acceptance-stage2-and-team.md`, `team-workflow.md` i `integrat
 
 Następne kroki wymagające danych lub zgody właściciela:
 
+- Zaakceptowany kierunek biznesowy jest już zapisany w specyfikacji 0.2 i
+  `config/business_strategy.json`: globalny rynek anglojęzyczny, samodzielny dobór
+  nisz i platform, użytkowe 3D/szablony/automatyzacje/fotografia oraz lejek 100 → 10 → 3.
+  Dalsza implementacja obejmie kontroler kampanii, adaptery Blender/OpenSCAD/CadQuery
+  i formatowe testy jakości, z zachowaniem działającej infrastruktury i limitów.
+
 - Jednorazowy test rzeczywistego API do 10 PLN, lokalny klucz i dostęp do modelu.
 - Prawdziwy eksperyment z własnymi założeniami, wiarygodnymi danymi popytu i oceną wyników.
 - Autoryzowane marketplace/search API, obrazy, wizualny QA i kolejne renderery produktów.

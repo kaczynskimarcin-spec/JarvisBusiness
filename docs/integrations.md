@@ -10,6 +10,7 @@
 | Dane właściciela | Import z pochodzeniem; jakość i prawa deklarowane przez właściciela, nie automatycznie potwierdzane |
 | Płatny szeroki search / marketplace API | Nieaktywny; wymaga autoryzowanego dostawcy, klucza/warunków i wyceny; nie obchodzimy ograniczeń Etsy |
 | Ollama | Opcjonalny adapter lokalnego structured output przetestowany na fake HTTP; daemon i produkcyjny routing nieskonfigurowane |
+| Blender / OpenSCAD / CadQuery | Potencjalne narzędzia Creator Agenta w zaakceptowanej strategii; brak adapterów, instalacji, nowych uprawnień i testu produkcyjnego 3D |
 | n8n | Trzy harmonogramy i health workflow zaimportowane nieaktywne; osobny credential caller, bez owner tokena |
 | Publikacja / reklamy / zakupy | Brak automatycznej integracji i aktywacji |
 

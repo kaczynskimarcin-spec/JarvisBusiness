@@ -9,6 +9,7 @@ from app.agent_schemas import AgentCreate, PromptCreate
 from app.config import get_settings
 from app.db import build_engine, session_factory
 from app.models import Agent, ModelRoute, Schedule
+from app.prompt_bundle import bundled_prompt
 from app.registry import audit, create_agent, create_prompt
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,7 +18,6 @@ ROOT = Path(__file__).resolve().parents[1]
 def seed(session):
     models = json.loads((ROOT / "config/models.json").read_text())
     team = json.loads((ROOT / "config/team.json").read_text())
-    common = (ROOT / "prompts/common.md").read_text()
     for spec in team:
         agent = session.get(Agent, spec["id"])
         if agent is None:
@@ -37,7 +37,7 @@ def seed(session):
                 session,
                 agent.id,
                 PromptCreate(
-                    content=common + "\n" + (ROOT / f"prompts/{agent.role}.md").read_text(),
+                    content=bundled_prompt(spec),
                     change_note="Owner-authorized installation of bundled initial role contract",
                 ),
             )
