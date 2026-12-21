@@ -17,4 +17,8 @@ artifacts/
 .worker-heartbeat
 .idea/
 .vscode/
+node_modules/
+frontend/dist/
+test-results/
+playwright-report/
 !.github/

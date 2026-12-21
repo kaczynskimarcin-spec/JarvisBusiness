@@ -5,10 +5,10 @@ from dataclasses import dataclass
 from datetime import timedelta
 from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import String, exists, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
-from app.models import AuditEvent, CostEntry, EffectReceipt, Job, Run
+from app.models import AuditEvent, CostEntry, EffectReceipt, Job, Run, Workflow
 from app.schemas import JobCreate
 
 
@@ -50,13 +50,45 @@ class Claim:
     payload: dict
     timeout_seconds: float
     idempotency_key: str
+    kind: str = "mock.echo"
+    snapshot: dict | None = None
 
 
-def claim_job(factory, worker_id: str, grace_seconds: int = 10) -> Claim | None:
+def claim_job(
+    factory,
+    worker_id: str,
+    grace_seconds: int = 10,
+    settings=None,
+    only_job_id=None,
+    include_paid=True,
+) -> Claim | None:
     with factory.begin() as session:
         job = session.scalar(
             select(Job)
             .where(Job.status.in_(["queued", "retrying"]), Job.available_at <= func.now())
+            .where(Job.cancel_requested.is_(False))
+            .where(
+                or_(
+                    Job.execution_snapshot.is_(None),
+                    Job.execution_snapshot["route"]["provider"].astext != "openai",
+                )
+                if not include_paid
+                else True
+            )
+            .where(Job.id == only_job_id if only_job_id is not None else True)
+            .where(
+                or_(
+                    Job.execution_snapshot.is_(None),
+                    Job.execution_snapshot["workflow_id"].astext.is_(None),
+                    exists(
+                        select(Workflow.id).where(
+                            Workflow.id.cast(String)
+                            == Job.execution_snapshot["workflow_id"].astext,
+                            Workflow.status == "running",
+                        )
+                    ),
+                )
+            )
             .order_by(Job.available_at, Job.created_at, Job.id)
             .with_for_update(skip_locked=True)
             .limit(1)
@@ -70,8 +102,19 @@ def claim_job(factory, worker_id: str, grace_seconds: int = 10) -> Claim | None:
         job.active_run_id = run_id
         job.lease_until = now + timedelta(seconds=float(job.timeout_seconds) + grace_seconds)
         job.updated_at = now
-        session.add(Run(id=run_id, job_id=job.id, attempt=job.attempts, worker_id=worker_id))
+        run = Run(id=run_id, job_id=job.id, attempt=job.attempts, worker_id=worker_id)
+        session.add(run)
         session.flush()
+        if job.kind == "agent.execute":
+            from app.config import get_settings
+            from app.errors import DomainError
+            from app.execution import prepare_run
+
+            try:
+                prepare_run(session, job, run, settings or get_settings())
+            except DomainError as exc:
+                _finish_failure(session, job, run, now, exc.code, False)
+                return None
         session.add(AuditEvent(job_id=job.id, run_id=run_id, event="job.claimed"))
         return Claim(
             job.id,
@@ -80,21 +123,25 @@ def claim_job(factory, worker_id: str, grace_seconds: int = 10) -> Claim | None:
             job.payload,
             float(job.timeout_seconds),
             job.idempotency_key,
+            job.kind,
+            job.execution_snapshot,
         )
 
 
-def _finish_failure(session, job, run, now, code, retryable):
+def _finish_failure(session, job, run, now, code, retryable, retry_after=0):
     run.status = "timed_out" if code == "timeout" else "failed"
     run.error_code = code
     run.finished_at = now
     job.error_code = code
     retry = retryable and job.attempts < job.max_attempts
     job.status = "retrying" if retry else "failed"
-    job.available_at = now + timedelta(seconds=min(2 ** (job.attempts - 1), 30))
+    job.available_at = now + timedelta(seconds=max(min(2 ** (job.attempts - 1), 30), retry_after))
     job.active_run_id = None
     job.lease_until = None
     job.updated_at = now
-    session.add(CostEntry(run_id=run.id, amount=Decimal("0"), usage={}))
+    # Agent costs are recorded by settle_run; a denied admission has no reservation/cost.
+    if job.kind != "agent.execute":
+        session.add(CostEntry(run_id=run.id, amount=Decimal("0"), usage={}))
     session.add(
         AuditEvent(
             job_id=job.id,
@@ -117,9 +164,29 @@ def finish_job(factory, claim: Claim, outcome: dict) -> bool:
         ):
             return False  # Fencing: expired/superseded attempts cannot commit effects.
         run = session.get(Run, claim.run_id)
+        if job.kind == "agent.execute":
+            from app.execution import settle_run
+
+            settle_run(session, job, run, outcome)
+            if job.cancel_requested:
+                outcome.update(status="failed", error_code="owner_stopped", retryable=False)
+            if outcome["status"] == "succeeded":
+                from app.agent_results import persist_result
+                from app.errors import DomainError
+
+                try:
+                    persist_result(session, job, outcome)
+                except DomainError as exc:
+                    outcome.update(status="failed", error_code=exc.code, retryable=False)
         if outcome["status"] != "succeeded":
             _finish_failure(
-                session, job, run, now, outcome["error_code"], outcome.get("retryable", False)
+                session,
+                job,
+                run,
+                now,
+                outcome["error_code"],
+                outcome.get("retryable", False),
+                outcome.get("retry_after_seconds", 0),
             )
             return True
         receipt = session.get(EffectReceipt, job.id)
@@ -134,7 +201,8 @@ def finish_job(factory, claim: Claim, outcome: dict) -> bool:
         job.updated_at = now
         run.status = "succeeded"
         run.finished_at = now
-        session.add(CostEntry(run_id=run.id, amount=Decimal("0"), usage=outcome["usage"]))
+        if job.kind != "agent.execute":
+            session.add(CostEntry(run_id=run.id, amount=Decimal("0"), usage=outcome["usage"]))
         session.add(AuditEvent(job_id=job.id, run_id=run.id, event="job.succeeded"))
         return True
 
@@ -151,5 +219,10 @@ def recover_expired(factory) -> int:
         now = session.scalar(select(func.now()))
         for job in jobs:
             run = session.get(Run, job.active_run_id)
-            _finish_failure(session, job, run, now, "lease_expired", True)
+            outcome = {"status": "failed", "error_code": "lease_expired", "retryable": True}
+            if job.kind == "agent.execute":
+                from app.execution import settle_run
+
+                settle_run(session, job, run, outcome)
+            _finish_failure(session, job, run, now, outcome["error_code"], outcome["retryable"])
         return len(jobs)

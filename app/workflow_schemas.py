@@ -1,0 +1,51 @@
+from decimal import Decimal
+from typing import Literal
+
+from pydantic import Field
+
+from app.agent_schemas import Money, StrictModel
+
+
+class EconomicsInput(StrictModel):
+    currency: Literal["PLN"] = "PLN"
+    price: Money | None = None
+    fee_fraction: Decimal | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    fixed_fee: Money | None = None
+    variable_cost: Money | None = None
+    marketing_per_unit: Money | None = None
+    refund_fraction: Decimal | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
+    tax_per_unit: Money | None = None
+    fixed_cost: Money | None = None
+    hours: Money | None = None
+    hourly_rate: Money | None = None
+
+
+class WorkflowCreate(StrictModel):
+    title: str = Field(min_length=3, max_length=128)
+    niches: list[str] = Field(min_length=1, max_length=10)
+    economics: EconomicsInput = Field(default_factory=EconomicsInput)
+    provider: Literal["mock", "openai"] = "mock"
+    max_cost_usd: Money = Decimal("0")
+    max_steps: int = Field(default=16, ge=12, le=20)
+    deadline_hours: int = Field(default=24, ge=1, le=48)
+    performance: list[dict] = Field(default_factory=list, max_length=1000)
+    feedback: list[str] = Field(default_factory=list, max_length=30)
+    research_mode: Literal["cached", "public_hn"] = "cached"
+    purpose: Literal["experiment", "research", "strategy"] = "experiment"
+
+
+class Control(StrictModel):
+    action: Literal["pause", "resume", "stop"]
+
+
+class ResearchRequest(StrictModel):
+    niches: list[str] = Field(min_length=1, max_length=10)
+
+
+class EvidenceImport(StrictModel):
+    niche: str = Field(min_length=1, max_length=128)
+    url: str = Field(max_length=2048)
+    title: str = Field(min_length=1, max_length=512)
+    excerpt: str = Field(min_length=1, max_length=8192)
+    evidence_type: Literal["owner_sales", "owner_feedback", "official_report", "public_discussion"]
+    provenance_note: str = Field(min_length=1, max_length=1000)

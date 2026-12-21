@@ -1,0 +1,127 @@
+import json
+import uuid
+
+from app.agent_schemas import PromptCreate
+from app.errors import DomainError
+from app.models import AgentMemory, Artifact, LearningProposal, SourceObservation
+from app.registry import create_prompt
+from app.tools import build_product
+
+
+def persist_result(session, job, outcome):
+    result = outcome["result"]
+    snapshot = job.execution_snapshot
+    from app.models import Agent
+
+    agent = session.get(Agent, job.agent_id)
+    if not agent.enabled or agent.policy_revision != snapshot["policy_revision"]:
+        raise DomainError("policy_changed_during_execution", 403)
+    role = snapshot["role"]
+    if snapshot.get("evaluation"):
+        result["simulation"] = snapshot["route"]["provider"] == "mock"
+        session.add(
+            AgentMemory(
+                agent_id=job.agent_id,
+                job_id=job.id,
+                content={
+                    "role": role,
+                    "evaluation": True,
+                    "result": result,
+                    "prompt_id": snapshot["prompt_id"],
+                },
+            )
+        )
+        return
+    refs = result.get("evidence_ids", []) + [
+        ref for finding in result.get("findings", []) for ref in finding.get("evidence_ids", [])
+    ]
+    for ref in refs:
+        try:
+            source = session.get(SourceObservation, uuid.UUID(ref))
+        except ValueError:
+            source = None
+        if source is None:
+            raise DomainError("unverifiable_evidence_reference")
+    try:
+        context = json.loads(job.payload["text"])
+    except ValueError:
+        context = {}
+    provided = {s["id"] for s in context.get("sources", [])}
+    if set(refs) - provided:
+        raise DomainError("evidence_not_in_input")
+    if role == "market_research":
+        for finding in result["findings"]:
+            observations = [
+                session.get(SourceObservation, uuid.UUID(ref)) for ref in finding["evidence_ids"]
+            ]
+            if not any(row.evidence_type == "owner_sales" for row in observations):
+                finding["score"] = None
+                finding["unknowns"].append("Comparable verified demand data unavailable")
+    elif role == "financial_analyst":
+        result["calculations"] = context.get("finance", {"status": "insufficient_data"})
+        if result["calculations"]["status"] == "insufficient_data":
+            result["decision"] = "insufficient_data"
+    elif role == "performance":
+        result["metrics"] = context.get("metrics", {"status": "no_data"})
+        if result["metrics"]["status"] != "observed":
+            result["data_status"] = "no_data"
+    elif role == "quality":
+        result["file_checks"] = context.get("artifact_qa", {})
+        if not result["file_checks"].get("passed"):
+            result["verdict"] = "fail"
+            result["issues"].append(
+                {"severity": "critical", "description": "Deterministic artifact checks failed"}
+            )
+        result["limitations"].append("Rendered visual inspection is not verified by file checks")
+    workflow_id = uuid.UUID(snapshot["workflow_id"]) if snapshot.get("workflow_id") else None
+    if role == "product_creator":
+        content, qa = build_product(result)
+        session.add(
+            Artifact(
+                job_id=job.id,
+                workflow_id=workflow_id,
+                name="original-workbook.html",
+                media_type="text/html",
+                content=content,
+                qa=qa,
+                manifest={
+                    "provenance": result["provenance_notes"],
+                    "instruction_hash": snapshot["instruction_hash"],
+                    "simulation": snapshot["route"]["provider"] == "mock",
+                    "license": "Draft license: owner approval required before distribution",
+                },
+            )
+        )
+    if role == "learning":
+        for proposal in result["proposals"]:
+            prompt = create_prompt(
+                session,
+                proposal["agent_id"],
+                PromptCreate(
+                    content=proposal["proposed_instruction"],
+                    change_note=proposal["hypothesis"][:1000],
+                ),
+            )
+            session.add(
+                LearningProposal(
+                    source_job_id=job.id,
+                    agent_id=proposal["agent_id"],
+                    prompt_id=prompt.id,
+                    hypothesis=proposal["hypothesis"],
+                    evaluation={
+                        "passed": False,
+                        "cases": proposal["evaluation_cases"],
+                        "status": "requires_controlled_baseline_candidate_runs",
+                    },
+                )
+            )
+    # Simulation is persisted explicitly, including in memory and API results.
+    result["simulation"] = snapshot["route"]["provider"] == "mock"
+    session.add(
+        AgentMemory(
+            agent_id=job.agent_id,
+            job_id=job.id,
+            workflow_id=workflow_id,
+            content={"role": role, "result": result, "prompt_id": snapshot["prompt_id"]},
+        )
+    )

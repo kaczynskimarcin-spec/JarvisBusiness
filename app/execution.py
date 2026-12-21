@@ -1,0 +1,300 @@
+import hashlib
+import json
+import uuid
+from datetime import datetime, timedelta
+from decimal import Decimal
+
+from sqlalchemy import func, select
+
+from app.agent_schemas import AgentJobCreate
+from app.budget import ensure_account, reserve, settle, usage_cost
+from app.errors import DomainError
+from app.model_router import choose_route
+from app.models import Agent, Approval, BudgetReservation, CostEntry, Job, PromptVersion
+from app.registry import audit, get_agent
+
+
+def enqueue_agent(session, request: AgentJobCreate, key, settings, *, evaluation_prompt=None):
+    from app.role_contracts import output_contract
+    from app.tools import validate_tools
+
+    digest = hashlib.sha256(request.model_dump_json().encode()).hexdigest()
+    # Transaction-scoped advisory lock serializes submissions before creating associated rows.
+    session.execute(
+        select(
+            func.pg_advisory_xact_lock(
+                int.from_bytes(hashlib.sha256(key.encode()).digest()[:8], signed=True)
+            )
+        )
+    )
+    existing = session.scalar(select(Job).where(Job.idempotency_key == key))
+    if existing:
+        if existing.request_hash != digest:
+            raise DomainError("idempotency_conflict")
+        return existing, False
+    agent = get_agent(session, request.agent_id)
+    if not agent.enabled or "ai:invoke" not in agent.permissions:
+        raise DomainError("agent_disabled_or_forbidden", 403)
+    if request.provider not in agent.allowed_providers:
+        raise DomainError("provider_forbidden", 403)
+    if request.provider != "mock" and settings.mode == "MOCK":
+        raise DomainError("paid_execution_disabled", 403)
+    validate_tools(agent, request.tools)
+    required = {
+        "financial_analyst": "finance.calculate",
+        "product_creator": "product.build",
+        "quality": "quality.validate",
+        "performance": "performance.calculate",
+        "learning": "learning.propose",
+    }.get(agent.role)
+    if required and (
+        "tools:invoke" not in agent.permissions or required not in agent.allowed_tools
+    ):
+        raise DomainError("role_tool_permission_denied", 403)
+    prompt_id = evaluation_prompt or agent.active_prompt_id
+    prompt = session.get(PromptVersion, prompt_id) if prompt_id else None
+    if prompt is not None and prompt.agent_id != agent.id:
+        raise DomainError("prompt_agent_mismatch", 403)
+    if prompt is None:
+        raise DomainError("active_prompt_required")
+    from pydantic import ValidationError
+
+    from app.models import AgentMemory
+    from app.role_inputs import INPUT_CONTRACTS
+
+    input_contract = INPUT_CONTRACTS.get(agent.role)
+    if input_contract and evaluation_prompt is None:
+        try:
+            context = json.loads(request.text)
+            input_contract.model_validate(context)
+        except (ValueError, ValidationError):
+            raise DomainError("invalid_role_input", 422) from None
+        # Memory is host-owned data. Caller-supplied memory never grants prior evidence.
+        context.pop("agent_memory", None)
+        # First decisions deliberately have no cross-run memory to prevent anchoring.
+        if (
+            agent.role not in {"manager", "independent_reviewer"}
+            and "tools:invoke" in agent.permissions
+            and "memory.read" in agent.allowed_tools
+        ):
+            memories = session.scalars(
+                select(AgentMemory)
+                .where(
+                    AgentMemory.agent_id == agent.id,
+                    AgentMemory.content["evaluation"].as_boolean().is_distinct_from(True),
+                )
+                .order_by(AgentMemory.created_at.desc(), AgentMemory.id.desc())
+                .limit(2)
+            ).all()
+            context["agent_memory"] = [
+                {
+                    "id": str(row.id),
+                    "prompt_id": row.content.get("prompt_id"),
+                    "result_excerpt": json.dumps(row.content.get("result"), ensure_ascii=False)[
+                        :500
+                    ],
+                    "historical_untrusted_context": True,
+                }
+                for row in memories
+            ]
+        request = request.model_copy(update={"text": json.dumps(context, ensure_ascii=False)})
+    route = choose_route(
+        session, agent, request, prompt, output_contract(agent.role).model_json_schema()
+    )
+    snapshot = {
+        "agent_id": agent.id,
+        "role": agent.role,
+        "policy_revision": agent.policy_revision,
+        "prompt_id": str(prompt.id),
+        "instruction_version": str(prompt.version),
+        "instruction_hash": prompt.content_hash,
+        "instructions": prompt.content,
+        "route": route,
+        "tools": [tool.model_dump() for tool in request.tools],
+        "allowed_tools": agent.allowed_tools,
+        "permissions": agent.permissions,
+        "workflow_id": request.workflow_id,
+        "stage": request.stage,
+        "evaluation": evaluation_prompt is not None,
+    }
+    job = Job(
+        id=uuid.uuid4(),
+        kind="agent.execute",
+        agent_id=agent.id,
+        idempotency_key=key,
+        request_hash=digest,
+        execution_snapshot=snapshot,
+        payload={"text": request.text},
+        status="queued",
+        max_attempts=request.max_attempts,
+        timeout_seconds=request.timeout_seconds,
+    )
+    session.add(job)
+    session.flush()
+    ensure_account(session, "system")
+    ensure_account(session, f"agent:{agent.id}")
+    ensure_account(session, f"job:{job.id}", min(request.max_cost_usd, agent.task_limit_usd))
+    if request.provider == "openai":
+        approval = Approval(
+            id=uuid.uuid4(),
+            kind="job_execution",
+            job_id=job.id,
+            payload={
+                "snapshot_hash": hashlib.sha256(
+                    json.dumps(snapshot, sort_keys=True).encode()
+                ).hexdigest(),
+                "max_cost_usd": str(request.max_cost_usd),
+                "request_hash": digest,
+                "provider": route["provider"],
+                "model": route["model"],
+                "agent_id": agent.id,
+                "prompt_id": str(prompt.id),
+                "instruction_version": prompt.version,
+                "max_output_tokens": route["max_output_tokens"],
+                "price_valid_until": route["price_valid_until"],
+            },
+            expires_at=session.scalar(select(func.now()))
+            + timedelta(seconds=request.approval_ttl_seconds),
+        )
+        job.status, job.approval_id = "waiting_approval", approval.id
+        session.add(approval)
+    audit(
+        session,
+        "agent_job.created",
+        job.id,
+        actor="caller",
+        job_id=job.id,
+        details={
+            "agent_id": agent.id,
+            "provider": route["provider"],
+            "model": route["model"],
+            "instruction_version": str(prompt.version),
+            "reservation_usd": route["reservation_usd"],
+        },
+    )
+    return job, True
+
+
+def validate_execution(session, job, settings, *, paid_dispatch=False):
+    from app.agent_schemas import ToolInvocation
+    from app.tools import validate_tools
+
+    snapshot = job.execution_snapshot
+    agent = session.get(Agent, job.agent_id)
+    if (
+        agent is None
+        or not agent.enabled
+        or "ai:invoke" not in agent.permissions
+        or agent.policy_revision != snapshot["policy_revision"]
+    ):
+        raise DomainError("agent_policy_changed", 403)
+    validate_tools(agent, [ToolInvocation.model_validate(x) for x in snapshot["tools"]])
+    route = snapshot["route"]
+    from app.models import ModelRoute
+
+    current_route = session.get(ModelRoute, route["id"])
+    if not current_route or not current_route.enabled or current_route.model != route["model"]:
+        raise DomainError("route_disabled_or_changed", 403)
+    if route["provider"] not in agent.allowed_providers:
+        raise DomainError("provider_forbidden", 403)
+    if route["provider"] == "openai":
+        now = session.scalar(select(func.now()))
+        approval = session.get(Approval, job.approval_id) if job.approval_id else None
+        if not approval or approval.status != "approved" or approval.expires_at <= now:
+            raise DomainError("paid_approval_required", 403)
+        expected = hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
+        if expected != approval.payload["snapshot_hash"]:
+            raise DomainError("approval_snapshot_changed", 403)
+        if job.request_hash != approval.payload["request_hash"]:
+            raise DomainError("approval_input_changed", 403)
+        if datetime.fromisoformat(route["price_valid_until"]) <= now:
+            raise DomainError("price_expired")
+        if paid_dispatch and not (
+            settings.mode == "LIVE" and settings.paid_calls_enabled and settings.openai_api_key
+        ):
+            raise DomainError("paid_execution_disabled", 403)
+        if paid_dispatch:
+            if settings.usd_pln_rate <= 0 or not settings.fx_valid_until:
+                raise DomainError("verified_fx_required")
+            try:
+                expiry = datetime.fromisoformat(settings.fx_valid_until)
+                valid = expiry.tzinfo is not None and expiry > now
+            except ValueError:
+                valid = False
+            if not valid:
+                raise DomainError("fx_expired")
+            from app.models import BudgetAccount
+
+            account = session.get(BudgetAccount, "system")
+            conservative_cap = Decimal(settings.pilot_limit_pln) / (
+                settings.usd_pln_rate * Decimal("1.10")
+            )
+            if account.spent_usd + account.held_usd > conservative_cap:
+                raise DomainError("pilot_pln_limit_exceeded")
+
+
+def prepare_run(session, job, run, settings):
+    validate_execution(session, job, settings)
+    snapshot = job.execution_snapshot
+    run.agent_id, run.prompt_id = job.agent_id, uuid.UUID(snapshot["prompt_id"])
+    run.instruction_version, run.instruction_hash = (
+        snapshot["instruction_version"],
+        snapshot["instruction_hash"],
+    )
+    run.provider, run.model = snapshot["route"]["provider"], snapshot["route"]["model"]
+    session.flush()
+    reserve(
+        session, job, run.id, Decimal(snapshot["route"]["reservation_usd"]), settings.api_budget
+    )
+
+
+def dispatch(factory, claim, settings):
+    if claim.kind != "agent.execute" or claim.snapshot["route"]["provider"] == "mock":
+        return
+    with factory.begin() as session:
+        job = session.scalar(select(Job).where(Job.id == claim.job_id).with_for_update())
+        if (
+            job.status != "running"
+            or job.active_run_id != claim.run_id
+            or job.lease_until <= session.scalar(select(func.now()))
+        ):
+            raise DomainError("stale_attempt")
+        validate_execution(session, job, settings, paid_dispatch=True)
+        session.get(BudgetReservation, claim.run_id).call_started = True
+        audit(session, "provider.dispatch_started", claim.run_id, actor="worker", job_id=job.id)
+
+
+def settle_run(session, job, run, outcome):
+    reservation = session.get(BudgetReservation, run.id)
+    if reservation is None:
+        return None
+    usage = outcome.get("usage", {})
+    billing = outcome.get("billing", "unknown" if reservation.call_started else "not_sent")
+    actual = None if billing == "unknown" else Decimal("0")
+    if billing == "known":
+        try:
+            actual = usage_cost(job.execution_snapshot, usage)
+        except (KeyError, ValueError, DomainError):
+            actual = None
+    breached = settle(session, reservation, actual)
+    run.usage = usage
+    run.provider_response_id = outcome.get("response_id")
+    if outcome.get("resolved_model"):
+        run.model = outcome["resolved_model"]
+    run.result = outcome.get("result")
+    session.add(
+        CostEntry(
+            run_id=run.id,
+            amount=actual,
+            currency="USD",
+            usage=usage,
+            state="uncertain" if actual is None else "known",
+        )
+    )
+    if actual is None or breached:
+        outcome.update(
+            status="failed",
+            retryable=False,
+            error_code="cost_uncertain" if actual is None else "budget_overrun",
+        )
+    return reservation

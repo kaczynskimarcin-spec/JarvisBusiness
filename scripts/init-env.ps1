@@ -8,7 +8,7 @@ if (Test-Path -LiteralPath $envPath) {
 } else {
     $content = [IO.File]::ReadAllText((Join-Path $projectRoot '.env.example'))
 }
-foreach ($key in @('POSTGRES_PASSWORD', 'JARVIS_DB_PASSWORD', 'N8N_DB_PASSWORD', 'N8N_ENCRYPTION_KEY', 'N8N_RUNNERS_AUTH_TOKEN', 'JARVIS_API_TOKEN')) {
+foreach ($key in @('POSTGRES_PASSWORD', 'JARVIS_DB_PASSWORD', 'N8N_DB_PASSWORD', 'N8N_ENCRYPTION_KEY', 'N8N_RUNNERS_AUTH_TOKEN', 'JARVIS_API_TOKEN', 'JARVIS_OWNER_TOKEN')) {
     if ($content -match "(?m)^$key=.+$") { continue }
     $bytes = New-Object byte[] 32
     $rng = [Security.Cryptography.RandomNumberGenerator]::Create()

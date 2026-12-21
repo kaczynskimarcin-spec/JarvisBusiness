@@ -1,12 +1,16 @@
 # JARVIS Business — instrukcje pracy
 
-- Zakres etapu 1: infrastruktura DEV, wyłącznie MOCK, koszt API 0 zł.
-- Nie implementuj logiki agentów biznesowych, publikacji, zakupów ani płatnych integracji.
+- Zakres etapu 2: wspólny silnik agentów, rejestry, routing, budżety, akceptacje i provider SDK.
+- Domyślnie MOCK, rzeczywisty koszt API 0 zł. Nie wykonuj płatnych wywołań bez osobnej zgody właściciela.
+- Aktualny zakres obejmuje wszystkie dziewięć ról, współpracę i dashboard. Bez automatycznej publikacji ani zakupów.
+- Plan pilotażu 500 PLN nie jest zgodą na wydatki. Test API do 10 PLN wymaga osobnej jednorazowej akceptacji po przygotowaniu i bezpłatnej walidacji.
+- Zmiany polityk, aktywacja promptów, limity i akceptacje wymagają osobnego tokena właściciela.
+- Rezerwacje budżetu blokuj atomowo w stałej kolejności. Nie zwalniaj niepewnego kosztu po awarii płatnego wywołania i nie ponawiaj go automatycznie.
 - Nie modyfikuj ResolveAI ani innych projektów. Compose: `jarvisbusiness`, porty 8100 i 5688, baza bez portu hosta.
 - Sekrety tylko w ignorowanym `.env`. Nie loguj nagłówków autoryzacji, haseł, payloadów i wyników.
 - Schemat zmieniaj przez Alembic. Kolejka wymaga PostgreSQL; SQLite nie dowodzi poprawności blokad.
 - Zachowuj transakcyjność claim/finalize, fencing token próby i klucze idempotencji.
-- Testy integracyjne używają wyłącznie bazy o nazwie `jarvis_test`; nie czyść bazy DEV.
+- Testy integracyjne używają wyłącznie bazy `jarvis_test`; backup/restore wyłącznie oddzielnych baz na serwisie test-db. Nie czyść bazy DEV.
 - Przed commitem: Ruff, testy jednostkowe/API/integracyjne. Po zmianach Compose: test całego stosu.
 - Weryfikuj aktualną dokumentację i dostępność wersji; aktualizuj lockfile i dokumentację.
 - Zapisuj logiczne commity. Nie deklaruj testu jako zaliczonego, jeśli go nie wykonano.

@@ -20,6 +20,7 @@ def main():
         "N8N_ENCRYPTION_KEY",
         "N8N_RUNNERS_AUTH_TOKEN",
         "JARVIS_API_TOKEN",
+        "JARVIS_OWNER_TOKEN",
     }
     lines = content.splitlines()
     for key in sorted(keys):

@@ -1,0 +1,11 @@
+[
+  {"id":"manager","name":"Manager","role":"manager","model":"decision","tools":["memory.read"]},
+  {"id":"independent-reviewer","name":"Independent Reviewer","role":"independent_reviewer","model":"decision","tools":["memory.read"]},
+  {"id":"market-research","name":"Market Research","role":"market_research","model":"analysis","tools":["research.search","research.sources","memory.read"]},
+  {"id":"financial-analyst","name":"Financial Analyst","role":"financial_analyst","model":"analysis","tools":["finance.calculate","memory.read"]},
+  {"id":"product-creator","name":"Product Creator","role":"product_creator","model":"analysis","tools":["product.build","images.generate","images.edit","memory.read"]},
+  {"id":"quality","name":"Quality","role":"quality","model":"visual","tools":["quality.validate","memory.read"]},
+  {"id":"marketing","name":"Marketing","role":"marketing","model":"economy","tools":["memory.read"]},
+  {"id":"performance","name":"Performance","role":"performance","model":"economy","tools":["performance.calculate","memory.read"]},
+  {"id":"learning","name":"Learning","role":"learning","model":"decision","tools":["learning.propose","memory.read"]}
+]

@@ -13,6 +13,7 @@ x-app-environment: &app-environment
   JARVIS_PROVIDER: ${JARVIS_PROVIDER:-mock}
   JARVIS_MODEL: ${JARVIS_MODEL:-mock-v1}
   JARVIS_API_BUDGET: ${JARVIS_API_BUDGET:-0}
+  JARVIS_PAID_CALLS_ENABLED: ${JARVIS_PAID_CALLS_ENABLED:-false}
 
 x-app: &app
   image: jarvisbusiness-app:dev
@@ -50,13 +51,16 @@ services:
 
   migrate:
     <<: *app
-    command: [alembic, upgrade, head]
+    command: [python, -m, app.bootstrap]
     restart: "no"
     depends_on:
       postgres: {condition: service_healthy}
 
   api:
     <<: *app
+    environment:
+      <<: *app-environment
+      JARVIS_OWNER_TOKEN: ${JARVIS_OWNER_TOKEN:?Run scripts/init-env.ps1}
     networks: [private, local]
     restart: unless-stopped
     ports: ["127.0.0.1:8100:8100"]

@@ -19,8 +19,29 @@ logger = logging.getLogger(__name__)
 HEARTBEAT = Path(os.environ.get("JARVIS_HEARTBEAT_FILE", "/tmp/jarvis-worker-heartbeat"))
 
 
-def _child(connection, payload, attempt, key):
+def _child(connection, payload, attempt, key, kind="mock.echo", snapshot=None, runtime=None):
     try:
+        configure_logging()
+        if kind == "agent.execute":
+            from app.mock_agents import execute
+
+            if snapshot["route"]["provider"] == "mock":
+                connection.send(execute(snapshot, payload["text"]))
+            else:
+                from app.openai_provider import OpenAIProvider
+
+                if not runtime or not runtime.paid_calls_enabled or runtime.mode != "LIVE":
+                    raise PermissionError("paid_execution_disabled")
+                provider = OpenAIProvider(
+                    api_key=runtime.openai_api_key.get_secret_value(),
+                    authorized=True,
+                    timeout=max(0.1, runtime._job_timeout - 1),
+                )
+                try:
+                    connection.send(provider.execute(snapshot, payload["text"], key))
+                finally:
+                    provider.close()
+            return
         result = MockProvider().execute(
             MockInput.model_validate(payload), attempt=attempt, idempotency_key=key
         )
@@ -33,13 +54,21 @@ def _child(connection, payload, attempt, key):
         connection.close()
 
 
-def execute_claim(claim: Claim, heartbeat=None) -> dict:
+def execute_claim(claim: Claim, heartbeat=None, settings=None) -> dict:
     # A process, rather than a thread, lets us actually stop timed-out computation.
     context = multiprocessing.get_context("spawn")
     receiver, sender = context.Pipe(duplex=False)
     process = context.Process(
         target=_child,
-        args=(sender, claim.payload, claim.attempt, claim.idempotency_key),
+        args=(
+            sender,
+            claim.payload,
+            claim.attempt,
+            claim.idempotency_key,
+            claim.kind,
+            claim.snapshot,
+            settings,
+        ),
         daemon=True,
     )
     deadline = time.monotonic() + claim.timeout_seconds
@@ -48,7 +77,8 @@ def execute_claim(claim: Claim, heartbeat=None) -> dict:
         sender.close()
         while time.monotonic() < deadline:
             if heartbeat:
-                heartbeat()
+                if heartbeat():
+                    return {"status": "failed", "error_code": "owner_stopped", "retryable": False}
             if receiver.poll(min(0.1, max(0, deadline - time.monotonic()))):
                 try:
                     return receiver.recv()
@@ -98,11 +128,49 @@ def main():
         while not stopping:
             try:
                 check_ready(engine)
+                from app.approvals import expire_pending
+                from app.workflows import advance_workflows
+
+                with factory.begin() as session:
+                    expire_pending(session)
+                advance_workflows(factory, settings)
                 recover_expired(factory)
-                claim = claim_job(factory, worker_id, settings.lease_grace_seconds)
+                claim = claim_job(
+                    factory,
+                    worker_id,
+                    settings.lease_grace_seconds,
+                    settings,
+                    include_paid=settings.mode == "LIVE",
+                )
                 heartbeat()
                 if claim:
-                    outcome = execute_claim(claim, heartbeat)
+                    from app.errors import DomainError
+                    from app.execution import dispatch
+
+                    try:
+                        dispatch(factory, claim, settings)
+                        settings._job_timeout = claim.timeout_seconds
+                        from app.models import Job
+
+                        last_check = [0.0]
+
+                        def progress(current_claim=claim, check_state=last_check):
+                            heartbeat()
+                            if time.monotonic() - check_state[0] < 1:
+                                return False
+                            check_state[0] = time.monotonic()
+                            with factory() as session:
+                                current = session.get(Job, current_claim.job_id)
+                                return current.cancel_requested
+
+                        outcome = execute_claim(claim, progress, settings)
+                    except DomainError as exc:
+                        outcome = {
+                            "status": "failed",
+                            "error_code": exc.code,
+                            "retryable": False,
+                            "billing": "not_sent",
+                        }
                     accepted = finish_job(factory, claim, outcome)
                     logger.info(
                         "job_finished",

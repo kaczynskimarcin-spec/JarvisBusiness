@@ -1,0 +1,17 @@
+# Explicit opt-in; never used by start.cmd or ordinary docker compose up.
+services:
+  live-test:
+    extends:
+      file: compose.yaml
+      service: worker
+    profiles: [live-test]
+    restart: "no"
+    networks: [private, local]
+    environment:
+      JARVIS_MODE: LIVE
+      JARVIS_PAID_CALLS_ENABLED: "true"
+      JARVIS_API_BUDGET: ${JARVIS_LIVE_TEST_USD_CAP:-0}
+      JARVIS_OPENAI_API_KEY: ${JARVIS_OPENAI_API_KEY:-}
+      JARVIS_USD_PLN_RATE: ${JARVIS_USD_PLN_RATE:-0}
+      JARVIS_FX_VALID_UNTIL: ${JARVIS_FX_VALID_UNTIL:-}
+    command: [python, -m, app.live_probe]

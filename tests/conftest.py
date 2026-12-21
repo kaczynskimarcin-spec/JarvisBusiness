@@ -33,6 +33,10 @@ def pg_engine():
     engine = build_engine(Settings(_env_file=None))
     config = Config("alembic.ini")
     try:
+        # URL guard above permits only the explicitly isolated jarvis_test database.
+        with engine.begin() as conn:
+            conn.execute(text("DROP SCHEMA public CASCADE"))
+            conn.execute(text("CREATE SCHEMA public"))
         command.upgrade(config, "head")
         command.check(config)
         # A real rollback and re-upgrade verifies the migration against an empty DB.
@@ -53,6 +57,10 @@ def pg_engine():
 def factory(pg_engine):
     with pg_engine.begin() as conn:
         conn.execute(
-            text("TRUNCATE jobs, runs, effect_receipts, cost_entries, audit_events CASCADE")
+            text(
+                "TRUNCATE jobs, runs, effect_receipts, cost_entries, audit_events, agents, "
+                "prompt_versions, model_routes, budget_accounts, approvals, workflows, "
+                "source_observations, schedules CASCADE"
+            )
         )
     return session_factory(pg_engine)

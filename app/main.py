@@ -2,6 +2,7 @@ import logging
 import secrets
 import uuid
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, Header, HTTPException, Response
@@ -65,6 +66,25 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
             raise HTTPException(status_code=401, detail="Invalid bearer token")
 
     protected = [Depends(authorize)]
+
+    def owner(x_owner_token: str | None = Header(default=None)):
+        if (
+            not settings.owner_token
+            or not x_owner_token
+            or not secrets.compare_digest(
+                x_owner_token.encode(), settings.owner_token.get_secret_value().encode()
+            )
+        ):
+            raise HTTPException(status_code=403, detail="Owner authorization required")
+
+    from app.agent_api import router
+    from app.errors import DomainError
+
+    @app.exception_handler(DomainError)
+    async def domain_error(request, exc):
+        return JSONResponse(status_code=exc.status, content={"detail": exc.code})
+
+    app.include_router(router(factory, settings, authorize, owner))
 
     @app.get("/health/live")
     def live():
@@ -144,11 +164,17 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
             return [
                 {
                     "run_id": c.run_id,
-                    "amount": str(c.amount),
+                    "amount": str(c.amount) if c.amount is not None else None,
                     "currency": c.currency,
                     "usage": c.usage,
+                    "state": c.state,
                 }
                 for c in session.scalars(select(CostEntry).join(Run).where(Run.job_id == job_id))
             ]
 
+    dashboard = Path(__file__).resolve().parents[1] / "frontend/dist"
+    if dashboard.is_dir():
+        from fastapi.staticfiles import StaticFiles
+
+        app.mount("/", StaticFiles(directory=dashboard, html=True), name="dashboard")
     return app

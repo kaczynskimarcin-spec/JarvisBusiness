@@ -1,0 +1,107 @@
+from typing import Literal
+
+from pydantic import Field
+
+from app.agent_schemas import AgentOutput, StrictModel
+
+
+class Finding(StrictModel):
+    niche: str
+    customer: str
+    need: str
+    opportunity: str
+    evidence_ids: list[str]
+    score: float | None = Field(ge=0, le=5)
+    confidence: Literal["low", "medium", "high"]
+    unknowns: list[str]
+
+
+class ResearchOutput(StrictModel):
+    findings: list[Finding]
+    limitations: list[str]
+
+
+class FinancialOutput(StrictModel):
+    interpretation: str
+    risks: list[str]
+    decision: Literal["viable", "conditional", "not_viable", "insufficient_data"]
+
+
+class DecisionOutput(StrictModel):
+    recommendation: Literal["proceed", "research_more", "reject"]
+    reasons: list[str]
+    evidence_ids: list[str]
+    confidence: Literal["low", "medium", "high"]
+    blockers: list[str]
+
+
+class ProductSection(StrictModel):
+    heading: str
+    body: str
+
+
+class ProductOutput(StrictModel):
+    title: str
+    description: str
+    sections: list[ProductSection] = Field(min_length=2, max_length=30)
+    usage_instructions: str
+    provenance_notes: list[str]
+
+
+class Issue(StrictModel):
+    severity: Literal["critical", "major", "minor"]
+    description: str
+
+
+class QualityOutput(StrictModel):
+    verdict: Literal["pass", "fail"]
+    issues: list[Issue]
+    checks: list[str]
+    limitations: list[str]
+
+
+class MarketingOutput(StrictModel):
+    title: str
+    description: str
+    keywords: list[str]
+    channels: list[str]
+    claims_to_verify: list[str]
+
+
+class PerformanceOutput(StrictModel):
+    data_status: Literal["observed", "no_data"]
+    interpretation: str
+    next_experiments: list[str]
+    uncertainties: list[str]
+
+
+class Improvement(StrictModel):
+    agent_id: str
+    hypothesis: str
+    proposed_instruction: str
+    evaluation_cases: list[str] = Field(min_length=20, max_length=30)
+    expected_benefit: str
+    risks: list[str]
+
+
+class LearningOutput(StrictModel):
+    proposals: list[Improvement] = Field(max_length=3)
+    evidence_summary: str
+    limitations: list[str]
+
+
+CONTRACTS = {
+    "market_research": ResearchOutput,
+    "financial_analyst": FinancialOutput,
+    "manager": DecisionOutput,
+    "independent_reviewer": DecisionOutput,
+    "product_creator": ProductOutput,
+    "quality": QualityOutput,
+    "marketing": MarketingOutput,
+    "performance": PerformanceOutput,
+    "learning": LearningOutput,
+}
+
+
+def output_contract(role):
+    return CONTRACTS.get(role, AgentOutput)
