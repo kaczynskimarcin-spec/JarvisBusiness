@@ -41,9 +41,12 @@ Wcześniejsze wersje zostają do rollbacku; trwające i zakolejkowane zadania za
 Aktywacja strategii nie jest zgodą na test API do 10 PLN.
 
 Stan aktualizacji 2026-12-21: na podstawie zaakceptowanej przez właściciela strategii
-zapisano i aktywowano **wersję 2 wszystkich dziewięciu instrukcji** przez dotychczasowe
-API i Approval Engine. Wersje 1 zachowano do rollbacku. Regresja lokalna: **72 testy PASS**,
-w tym zapis/aktywacja bez duplikatów, zachowanie snapshotu wcześniejszego zadania oraz
+zapisano i aktywowano **wersję 3 wszystkich dziewięciu instrukcji** przez dotychczasowe
+API i Approval Engine. Wersje 1 i 2 zachowano do rollbacku. Skrócono powtarzające się
+fragmenty polityki, aby instrukcje mieściły się w dotychczasowych limitach także z historią.
+Pełny przepływ na działającym stosie przeszedł 11 kroków z kosztem API 0 PLN.
+Regresja lokalna: **73 testy PASS**, w tym trzy kolejne przepływy z narastającą historią.
+Obejmuje zapis/aktywację bez duplikatów, zachowanie snapshotu wcześniejszego zadania oraz
 brak zmian budżetów, tras OpenAI i uprawnień. Stos DEV nie był przebudowywany ani restartowany.
 
 ## Instrukcje i kontrakty

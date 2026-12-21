@@ -5,12 +5,17 @@ from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import func, select
 
-from app.agent_schemas import AgentJobCreate, PromptCreate
+from app.agent_schemas import AgentJobCreate, Decision, PromptCreate
+from app.approvals import decide
 from app.bootstrap import seed
 from app.execution import enqueue_agent
 from app.main import create_app
-from app.models import Agent, BudgetAccount, Job, ModelRoute, PromptVersion
+from app.mock_agents import execute
+from app.models import Agent, BudgetAccount, Job, ModelRoute, PromptVersion, Workflow
 from app.prompt_bundle import ROOT, bundled_prompt
+from app.queue import claim_job, finish_job
+from app.workflow_schemas import WorkflowCreate
+from app.workflows import advance_workflows, create_workflow
 from scripts.sync_agent_prompts import sync
 
 
@@ -90,3 +95,36 @@ def test_strategy_sync_is_versioned_idempotent_and_preserves_runtime_policy(
         for agent in s.scalars(select(Agent)):
             assert agent.active_prompt_id != old_ids[agent.id]
             assert s.get(PromptVersion, old_ids[agent.id]).content == "Installed v1"
+
+
+@pytest.mark.integration
+def test_strategy_prompts_fit_existing_routes_after_repeated_workflows(factory, settings):
+    with factory.begin() as s:
+        seed(s)
+    for iteration in range(3):
+        with factory.begin() as s:
+            workflow = create_workflow(
+                s,
+                WorkflowCreate(
+                    title="Acceptance: original workbook",
+                    niches=["photography workflows", "freelancer worksheets"],
+                ),
+                f"strategy-history-{iteration}",
+            )
+            workflow_id = workflow.id
+        for _ in range(25):
+            advance_workflows(factory, settings)
+            while claim := claim_job(factory, "strategy-history-worker", settings=settings):
+                assert finish_job(factory, claim, execute(claim.snapshot, claim.payload["text"]))
+            with factory.begin() as s:
+                workflow = s.get(Workflow, workflow_id)
+                assert workflow.status != "failed", workflow.error_code
+                if workflow.status == "waiting_approval":
+                    decide(
+                        s,
+                        workflow.gate_approval_id,
+                        Decision(decision="approve", reason="Offline mock regression only"),
+                    )
+                if workflow.status == "completed":
+                    break
+        assert workflow.status == "completed"
