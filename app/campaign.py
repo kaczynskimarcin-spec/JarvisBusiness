@@ -3,6 +3,7 @@
 import hashlib
 import json
 import re
+import urllib.parse
 from datetime import UTC, datetime, timedelta
 from decimal import ROUND_DOWN, Decimal
 from pathlib import Path
@@ -100,7 +101,7 @@ def pack_sources(rows, limit=16):
         {
             "id": row["id"],
             "niche": row["niche"],
-            "url": row["url"],
+            "source_host": urllib.parse.urlsplit(row["url"]).hostname,
             "title": row["title"][:60],
             "excerpt": row["excerpt"][:60],
             "evidence_type": row["evidence_type"],
@@ -193,7 +194,7 @@ def independent_context(campaign_id, findings, sources, financial):
         "sources": [
             {
                 "id": r["id"],
-                "url": r["url"],
+                "source_host": urllib.parse.urlsplit(r["url"]).hostname,
                 "excerpt": r["excerpt"][:60],
                 "evidence_type": r["evidence_type"],
             }
@@ -204,6 +205,50 @@ def independent_context(campaign_id, findings, sources, financial):
             "decision": financial.get("decision", "insufficient_data"),
             "risks": [str(r)[:100] for r in financial.get("risks", [])[:3]],
         },
+    }
+
+
+def financial_context(campaign_id, findings, sources):
+    from app.tools import calculate_finance
+
+    summary = independent_context(campaign_id, findings, sources, {})
+    return {
+        "brief": {
+            "campaign_id": campaign_id,
+            "scope": "Costs/prices unknown; compare platform terms",
+        },
+        "research": summary["research"],
+        "sources": [
+            {
+                "id": r["id"],
+                "source_host": urllib.parse.urlsplit(r["url"]).hostname,
+                "excerpt": r["excerpt"][: 180 if r["evidence_type"] == "official_report" else 60],
+                "evidence_type": r["evidence_type"],
+            }
+            for r in sources[:13]
+        ],
+        "finance": calculate_finance({}),
+    }
+
+
+def deep_context(finding, sources):
+    # Bound even an unexpectedly verbose screening response before admitting the next paid job.
+    summary = {
+        "niche": finding["niche"][:100],
+        "customer": finding["customer"][:80],
+        "need": finding["need"][:200],
+        "opportunity": finding["opportunity"][:300],
+        "evidence_ids": finding["evidence_ids"][:3],
+        "score": None,
+        "confidence": finding["confidence"],
+        "unknowns": [str(value)[:150] for value in finding["unknowns"][:3]],
+    }
+    return {
+        "niches": [finding["niche"]],
+        "sources": pack_sources(sources[:3]),
+        "extraction": {"findings": [summary]},
+        "instruction": "Analyze the need, differentiation, manufacturing/QA feasibility, "
+        "missing demand evidence and next validation. No copied products.",
     }
 
 

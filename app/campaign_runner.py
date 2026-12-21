@@ -11,7 +11,14 @@ from sqlalchemy import func, select
 
 from app.agent_schemas import AgentJobCreate, Decision
 from app.approvals import decide
-from app.campaign import choose_shortlist, digest, independent_context, pack_sources
+from app.campaign import (
+    choose_shortlist,
+    deep_context,
+    digest,
+    financial_context,
+    independent_context,
+    pack_sources,
+)
 from app.config import get_settings
 from app.db import build_engine, session_factory
 from app.errors import DomainError
@@ -21,7 +28,6 @@ from app.openai_provider import OpenAIProvider
 from app.queue import claim_job, finish_job
 from app.registry import audit
 from app.research import normalize
-from app.tools import calculate_finance
 from app.worker import execute_claim
 
 
@@ -223,13 +229,7 @@ def main():
             result = execute(
                 "deep",
                 index,
-                {
-                    "niches": [finding["niche"]],
-                    "sources": pack_sources(niche_sources),
-                    "extraction": {"findings": [finding]},
-                    "instruction": "Analyze the need, differentiation, manufacturing/QA "
-                    "feasibility, missing demand evidence and next validation. No copied products.",
-                },
+                deep_context(finding, niche_sources),
             )
             deep += [
                 {**f, "niche": finding["niche"]}
@@ -256,12 +256,7 @@ def main():
         financial = execute(
             "finance",
             0,
-            {
-                "research": {"findings": compact},
-                "sources": pack_sources(shared_sources),
-                "finance": calculate_finance({}),
-                "brief": {"scope": "Costs/prices unknown; compare official platform terms"},
-            },
+            financial_context(plan["campaign"]["id"], compact, shared_sources),
         )
         shared = independent_context(plan["campaign"]["id"], compact, shared_sources, financial)
         manager = execute("manager", 0, shared)

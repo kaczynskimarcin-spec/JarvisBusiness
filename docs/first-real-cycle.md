@@ -36,6 +36,11 @@ Przegląd:
 
 Raporty `artifacts/` pozostają lokalne i ignorowane przez Git.
 
+Pakiety modeli zawierają ograniczone streszczenia, ID źródeł i domeny. Pełne adresy
+i treść zapisanych obserwacji pozostają w rejestrze, dashboardzie i raportach.
+Także długi wynik screeningu jest ograniczany przed kolejnym zadaniem. Nie zmieniono
+limitów tras ani aktywnych instrukcji, aby zmieścić wejście finansów i niezależnych ocen.
+
 ## Routing i klucz
 
 Sprawdzono zgodność wszystkich 27 tras: dziewięć ról × trzy złożoności.
@@ -149,7 +154,7 @@ decyzji. TypeScript/Vite zbudowane. Rzeczywisty dashboard z backendem sprawdzono
 Playwrightem na desktopie i telefonie, z paginacją i odświeżaniem źródeł. Testy lokalnego
 dashboardu nie uruchamiają jobów ani symulowanego eksperymentu.
 
-Lokalny wynik: **95 testów backendu zaliczonych**, **2 testy przeglądarkowe zaliczone**,
+Lokalny wynik: **96 testów backendu zaliczonych**, **2 testy przeglądarkowe zaliczone**,
 Ruff i walidacja Compose poprawne. Rzeczywisty `pg_dump`/`pg_restore` na dwóch osobnych
 bazach serwisu `test-db` zakończył się zgodnością liczników i hashy wszystkich tabel;
 baza DEV nie była odtwarzana ani czyszczona. Raport: `artifacts/backup-restore.json`.

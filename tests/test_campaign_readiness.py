@@ -14,7 +14,9 @@ from app.bootstrap import seed
 from app.budget import usage_cost
 from app.campaign import (
     ROOT,
+    deep_context,
     digest,
+    financial_context,
     independent_context,
     load_campaign,
     quote_campaign,
@@ -274,7 +276,7 @@ def test_campaign_inputs_fit_existing_routes_without_mock_memory(factory, settin
         {
             "id": f"00000000-0000-0000-0000-{i:012d}",
             "niche": c["niche"],
-            "url": "https://3dprinting.stackexchange.com/questions/123/example-question",
+            "url": "https://3dprinting.stackexchange.com/questions/123/" + "long-slug-" * 180,
             "title": "Actual source title " * 20,
             "excerpt": "Source excerpt " * 100,
             "evidence_type": "public_discussion",
@@ -325,6 +327,25 @@ def test_campaign_inputs_fit_existing_routes_without_mock_memory(factory, settin
             assert job.status == "waiting_approval"
             assert job.execution_snapshot["route"]["prompt_cache_options"]["ttl"] == "30m"
         assert payloads[0] == payloads[1]
+        for agent_id, context in (
+            ("financial-analyst", financial_context(plan["campaign"]["id"], findings, sources)),
+            ("market-research", deep_context(findings[0], sources)),
+        ):
+            s.get(Agent, agent_id).task_limit_usd = Decimal(2)
+            s.get(ModelRoute, agent_id + ".openai.2").enabled = True
+            job, _ = enqueue_agent(
+                s,
+                AgentJobCreate(
+                    agent_id=agent_id,
+                    provider="openai",
+                    complexity=2,
+                    text=json.dumps(context),
+                    max_cost_usd=Decimal(2),
+                ),
+                "campaign-fit-" + agent_id,
+                paid,
+            )
+            assert job.status == "waiting_approval"
 
 
 @pytest.mark.integration
