@@ -17,8 +17,10 @@ wymagają właściciela. Learning opiera optymalizację biznesową na rzeczywist
 z zachowaniem produktu, platformy, okresu, waluty i pochodzenia danych.
 
 Preferujemy darmowe narzędzia i deterministyczne generowanie kodem. Blender, OpenSCAD
-i CadQuery są wpisane jako potencjalne narzędzia Creator Agenta ze statusem
-`planned_not_enabled`; nie rozszerzają wykonawczej allowlisty ani nie instalują adapterów.
+i CadQuery są zintegrowane przez kontrolowane receptury `product.build`, obok openpyxl,
+PDF/SVG i nieaktywnych workflow n8n. Dostępność potwierdza backend; agenci nie uzyskują
+dowolnego wykonywania kodu. [Pracownia produktów](PRODUCT_STUDIO.md) opisuje zakres,
+rzeczywiste pliki, walidację, portfolio i osobną akceptację prywatnego prototypu.
 
 `app/prompt_bundle.py` łączy profil, odpowiedzialność z `config/team.json`, wspólną
 politykę i indywidualną instrukcję. Nowa instalacja używa tego pakietu; `bootstrap`
@@ -70,7 +72,7 @@ historię jawnie w dedykowanym pakiecie. Ewaluacje nie zasilają kontekstu kolej
 | Financial Analyst | interpretacja oraz dołączony deterministyczny kalkulator Decimal i próg rentowności |
 | Manager | proceed/research_more/reject, dowody, pewność i blokady |
 | Independent Reviewer | ten sam kontrakt decyzyjny, oddzielne wejście i kontekst; review Learning |
-| Product Creator | oryginalne sekcje, instrukcja użycia, pochodzenie; renderer HTML i ZIP |
+| Product Creator | Oryginalne sekcje, instrukcja, pochodzenie i typowana receptura; natywne CAD/render, XLSX, PDF/SVG, n8n, HTML i ZIP |
 | Quality | pass/fail, ciężar usterek, testy pliku i jawne ograniczenia analizy wizualnej |
 | Marketing | szkic tytułu/opisu/tagów/kanałów i twierdzenia do weryfikacji; bez publikacji |
 | Performance | rzeczywiste importy i KPI; brak danych nie jest zerową sprzedażą |

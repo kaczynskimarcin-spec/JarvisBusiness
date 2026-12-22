@@ -152,6 +152,8 @@ Szczegóły w [planie testu](docs/live-test-plan.md). Nie włączaj LIVE dla ca�
 - [Status integracji](docs/integrations.md)
 - [Gotowość pierwszego rzeczywistego cyklu](docs/first-real-cycle.md)
 - [Centrum zarządzania agentami](docs/command-center.md)
+- [Pracownia produktów: Blender, CAD, Excel, PDF/SVG i n8n](docs/PRODUCT_STUDIO.md)
+- [Raport odbioru pracowni produktów](docs/acceptance-product-studio.md)
 - [Raport odbioru](docs/acceptance-stage2-and-team.md)
 - [Specyfikacja źródłowa](docs/JARVIS_AGENT_SPEC_v0.1.md)
 - [Runbook i backup](docs/runbook.md)

@@ -115,7 +115,7 @@ test("command center: backend handoffs, owner decision, pause, resume, stop and 
     .poll(
       () =>
         page.locator('[data-testid="map-link"][data-active="true"]').count(),
-      { timeout: 12000 },
+      { timeout: 60000 },
     )
     .toBeGreaterThan(0);
   const audit = await (

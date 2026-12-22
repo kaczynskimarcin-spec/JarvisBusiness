@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import "./style.css";
 import "./layout.css";
 import CommandCenter from "./CommandCenter";
+import Products from "./Products";
 import "./command.css";
 
 type Row = Record<string, any>;
@@ -25,6 +26,7 @@ const pages = [
   ["overview", "Centrum operacyjne", "◈"],
   ["agents", "Zespół agentów", "◉"],
   ["workflows", "Przepływy pracy", "⇢"],
+  ["products", "Produkty", "◇"],
   ["research", "Research i źródła", "⌕"],
   ["approvals", "Decyzje właściciela", "✓"],
   ["budgets", "Budżet i koszty", "◷"],
@@ -370,6 +372,14 @@ function App() {
               setSelected(null);
               setJsonInput("");
             }}
+          />
+        )}
+        {page === "products" && (
+          <Products
+            request={request}
+            token={token}
+            owner={!!owner}
+            download={download}
           />
         )}
         {page === "agents" && (

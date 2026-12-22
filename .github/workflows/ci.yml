@@ -15,7 +15,7 @@ concurrency:
 jobs:
   test:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 35
     services:
       postgres:
         image: postgres:18.7-bookworm
@@ -40,6 +40,8 @@ jobs:
           cache: pip
           cache-dependency-path: requirements-dev.txt
       - run: python -m pip install --require-hashes -r requirements-dev.txt
+      - name: Install free native product tools
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends blender openscad
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with:
           node-version: '26.13.1'
@@ -70,11 +72,13 @@ jobs:
           docker compose -f compose.yaml -f compose.prepare.yaml config --quiet
           docker compose -f compose.yaml -f compose.campaign.yaml --profile live-campaign config --quiet
       - name: Build runtime image
-        run: docker build --target runtime -t jarvisbusiness-app:ci .
+        run: docker build --target runtime -t jarvisbusiness-app:ci -t jarvisbusiness-app:dev .
       - name: Real isolated backup and restore
         run: |
           docker compose --profile test build tests
           python scripts/backup_restore.py
+      - name: Offline n8n product compatibility
+        run: python scripts/test_n8n_product.py
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
@@ -85,5 +89,7 @@ jobs:
             artifacts/backup-restore.json
             artifacts/dashboard-*.png
             artifacts/command-*.png
+            artifacts/products-*.png
+            artifacts/product-compat/report.json
             artifacts/pilot-001/dashboard-*.png
           retention-days: 7

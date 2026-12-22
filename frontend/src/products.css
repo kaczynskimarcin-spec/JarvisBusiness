@@ -1,0 +1,356 @@
+﻿.products-center {
+  display: grid;
+  gap: 22px;
+  min-width: 0;
+}
+.product-intro,
+.product-detail-heading,
+.product-list-header,
+.product-qa-summary {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+}
+.product-intro h2 {
+  font-size: 32px;
+  margin: 6px 0;
+}
+.product-intro p {
+  color: var(--muted, #94a3b8);
+}
+.product-build {
+  display: grid;
+  gap: 18px;
+}
+.product-build h3,
+.product-list-header h3 {
+  margin: 0;
+}
+.product-formats {
+  border: 1px solid #263449;
+  border-radius: 12px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  padding: 18px;
+}
+.product-formats label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+.product-formats input {
+  width: 16px;
+  height: 16px;
+  accent-color: #66dfba;
+  flex-shrink: 0;
+}
+.product-formats small,
+.product-card small,
+.product-files small {
+  display: block;
+  color: #94a3b8;
+  font-size: 10px;
+  margin-top: 5px;
+}
+.product-formats .unavailable {
+  opacity: 0.5;
+}
+.product-dimensions {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px;
+}
+.product-workspace {
+  display: grid;
+  grid-template-columns: 285px minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.product-portfolio {
+  display: grid;
+  gap: 12px;
+}
+.product-list-header span {
+  color: #94a3b8;
+  font-size: 10px;
+}
+.product-card {
+  text-align: left;
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  padding: 18px !important;
+  border-radius: 12px !important;
+  background: #101b2a !important;
+  border: 1px solid #28364b !important;
+  height: auto !important;
+}
+.product-card.selected {
+  border-color: #6adbb9 !important;
+  background: #132a2c !important;
+}
+.product-card-icon {
+  color: #6adbb9;
+  font-size: 26px;
+}
+.product-card strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.product-card > span:not(.product-card-icon) {
+  font-size: 11px;
+}
+.product-detail {
+  min-width: 0;
+}
+.product-detail h3 {
+  overflow-wrap: anywhere;
+  margin: 8px 0 16px;
+}
+.product-tabs {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  border-bottom: 1px solid #28364b;
+  padding: 15px 0;
+  margin-bottom: 20px;
+}
+.product-tabs [aria-selected="true"] {
+  background: #214036 !important;
+  color: #83e5c4 !important;
+  border-color: #487e69 !important;
+}
+.product-detail label {
+  margin-bottom: 14px;
+}
+.product-preview {
+  border: 1px solid #273449;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #0c1421;
+  margin: 18px 0;
+  min-height: 180px;
+  padding: 12px;
+}
+.product-preview img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: auto;
+  max-height: 520px;
+  object-fit: contain;
+}
+.product-preview pre,
+.product-detail details pre {
+  max-height: 440px;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.product-mesh canvas {
+  display: block;
+  width: 100%;
+  height: auto;
+  touch-action: none;
+  cursor: grab;
+}
+.product-preview-controls {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11px;
+  color: #a6b6c8;
+}
+.product-preview-controls button {
+  padding: 6px 10px !important;
+}
+.product-files {
+  display: grid;
+  gap: 0;
+}
+.product-files > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid #253247;
+}
+.product-files strong {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.product-sheet {
+  overflow-x: auto;
+}
+.product-sheet td {
+  font:
+    11px ui-monospace,
+    monospace;
+  white-space: nowrap;
+  max-width: 250px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.product-sheet tr:first-child {
+  color: #85e7c7;
+  background: #1a3a35;
+}
+.product-n8n {
+  display: flex;
+  gap: 24px;
+  padding: 20px 10px;
+  overflow: auto;
+}
+.product-n8n span {
+  border: 1px solid #427c68;
+  padding: 15px;
+  border-radius: 10px;
+  background: #152e2b;
+  white-space: nowrap;
+}
+.product-n8n small {
+  display: block;
+  font-size: 9px;
+  color: #94a3b8;
+  margin-top: 10px;
+}
+.product-checks {
+  display: grid;
+  gap: 12px;
+  margin: 24px 0;
+}
+.product-checks article {
+  border: 1px solid #28364b;
+  border-radius: 10px;
+  padding: 14px;
+  min-width: 0;
+}
+.product-checks strong {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.product-checks article > div {
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  margin: 12px 0;
+}
+.product-checks span {
+  font-size: 10px;
+  background: #182c29;
+  padding: 5px;
+  border-radius: 4px;
+  color: #8ce4bd;
+}
+.product-checks .failed {
+  background: #3a2329;
+  color: #f29caa;
+}
+.product-checks small {
+  font-size: 10px;
+  color: #9daec2;
+  overflow-wrap: anywhere;
+}
+.product-acceptance {
+  display: grid;
+  gap: 18px;
+}
+.product-decisions {
+  display: flex;
+  gap: 12px;
+}
+.product-job {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  color: #a5c9bb;
+  font-size: 12px;
+}
+.product-empty {
+  text-align: center;
+  padding: 80px 20px;
+  color: #94a3b8;
+}
+.product-empty > span {
+  font-size: 65px;
+  color: #79ddbe;
+}
+.product-detail details {
+  padding: 16px 0;
+  border-top: 1px solid #28364b;
+}
+.product-pdf pre {
+  font: 14px/1.8 system-ui;
+}
+.product-intro .badge {
+  white-space: nowrap;
+}
+@media (max-width: 1100px) {
+  .product-formats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .product-workspace {
+    grid-template-columns: 230px minmax(0, 1fr);
+  }
+  .product-intro {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .product-detail-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+}
+@media (max-width: 800px) {
+  .product-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .product-portfolio {
+    max-height: 370px;
+    overflow: auto;
+  }
+  .product-dimensions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .product-qa-summary {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .product-intro h2 {
+    font-size: 26px;
+  }
+  .product-formats {
+    padding: 10px;
+    gap: 12px 6px;
+  }
+  .product-formats label {
+    font-size: 10px;
+  }
+  .product-formats small {
+    font-size: 9px;
+  }
+  .product-files > div {
+    flex-wrap: wrap;
+  }
+  .product-intro .badge {
+    white-space: normal;
+  }
+  .product-preview-controls {
+    gap: 6px;
+  }
+  .product-build {
+    padding: 18px !important;
+  }
+  .product-detail {
+    padding: 16px !important;
+  }
+}

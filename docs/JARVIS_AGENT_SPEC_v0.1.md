@@ -19,7 +19,7 @@ Dokument przeznaczony dla zespołu projektowego i agentów AI. Opisuje cele bizn
 - **Rynek:** przede wszystkim globalny i anglojęzyczny. Produkty, instrukcje dla klientów i szkice marketingu domyślnie po angielsku; raporty operacyjne mogą być po polsku.
 - **Dobór nisz i platform:** agenci wybierają je samodzielnie na podstawie dozwolonych źródeł, popytu, konkurencji, marży, dostępu do klienta, warunków kanału oraz możliwości wytworzenia i testowania. Nie narzucamy Etsy ani innego marketplace; wybór platformy nie oznacza zgody na publikację lub zakup dostępu.
 - **100 → 10 → 3:** identyfikacja 100 odrębnych potencjalnych nisz, pogłębiona analiza 10 najlepszych i stworzenie 3 dopracowanych, oryginalnych produktów. Jest to cel kampanii portfelowej, a nie liczba kroków jednego zadania. Na kolejnym etapie wymagane są dowody i niezależna ocena; przy brakach danych należy uzupełnić research, zamiast wymyślać ranking lub wypełniać liczbę produktów pozornymi rezultatami.
-- **Produkcja:** preferujemy bezpłatne narzędzia oraz deterministyczne generowanie za pomocą kodu, gdy jest to możliwe. Uwzględniamy koszt obliczeń, pracy, licencji, testów i wsparcia. Blender, OpenSCAD i CadQuery są potencjalnymi narzędziami Product Creator Agent, wymagającymi adapterów, ograniczonego środowiska wykonania i testów formatu przed użyciem.
+- **Produkcja:** preferujemy bezpłatne narzędzia oraz deterministyczne generowanie za pomocą kodu, gdy jest to możliwe. Uwzględniamy koszt obliczeń, pracy, licencji, testów i wsparcia. Blender, OpenSCAD i CadQuery działają przez kontrolowane receptury product.build, z ograniczonymi parametrami i testami rzeczywistych plików. Dostępność programów sprawdza backend; agenci nie uzyskują dowolnego wykonywania kodu.
 - **Autonomia:** research, analiza, dobór nisz i platform, projektowanie, testowanie oraz przygotowanie marketingu odbywają się samodzielnie w ramach zatwierdzonego zakresu i budżetu. Właściciel zatwierdza publikację produktów, budżet oraz strategiczne zmiany systemu. Nadal obowiązują techniczne zgody na płatne wykonania, aktywację instrukcji i zmiany uprawnień.
 - **Uczenie:** Learning Agent wykorzystuje rzeczywiste, autoryzowane wyniki sprzedaży, marżę, konwersję, zwroty, koszty i feedback do optymalizacji kolejnych iteracji. Zachowuje produkt, platformę, okres, walutę i pochodzenie danych. Brak sprzedaży lub danych nie może zostać zastąpiony symulacją; zmiany strategii wymagają zgody właściciela.
 
@@ -70,7 +70,7 @@ Modele są propozycją routingu, a nie wymaganiem konkretnego ID na zawsze. Dost
 | Independent Reviewer | Brief, dowody i kryteria → niezależna ocena, zastrzeżenia, brakujące dane, verdict | Astra, osobny kontekst i historia | Pierwsza ocena bez rekomendacji Managera; ponowna ocena po porównaniu. Nie zmienia danych ani scoringu |
 | Market Researcher | Lista tematów i rynków → dowody, daty, ceny, sygnały popytu, konkurencja, niepewność | Luna dla ekstrakcji; Sol dla analizy; Astra tylko złożone przypadki | Dozwolone API, źródła publiczne zgodnie z warunkami, import CSV i cache; bez omijania ograniczeń |
 | Financial Analyst | Ceny, opłaty, koszty, warianty → jednostkowa marża, próg rentowności, scenariusze i ryzyka | Sol + deterministyczne funkcje Python | Model dobiera założenia i uzasadnia; Python liczy, waliduje i zwraca jawne wyniki. Niedostępny koszt pozostaje nieznany |
-| Product Creator | Zatwierdzony brief i assets → oryginalny prototyp, pliki, metadane pochodzenia i licencji | Sol/Astra + GPT Image lub narzędzia zależne od formatu | Preferowane bezpłatne narzędzia i deterministyczny kod; Python do generowania i walidacji; potencjalnie Blender, OpenSCAD i CadQuery po wdrożeniu adapterów; bez samodzielnego rozszerzania uprawnień |
+| Product Creator | Zatwierdzony brief i assets → oryginalny prototyp, pliki, metadane pochodzenia i licencji | Sol/Astra + GPT Image lub narzędzia zależne od formatu | Preferowane bezpłatne narzędzia i deterministyczny kod; Blender, OpenSCAD i CadQuery przez kontrolowane receptury, openpyxl, PDF/SVG i n8n; bez samodzielnego rozszerzania uprawnień |
 | Quality Agent | Prototyp, brief i licencje → raport usterek, testy, PASS/FAIL | Terra/Sol dla analizy wizualnej, kod dla testów | Sprawdza rozmiary, integralność, import, jakość artefaktów i pochodzenie. Nie zatwierdza sam własnej pracy |
 | Marketing Agent | Zatwierdzony produkt i marka → szkice stron, opisów, tagów i kampanii | Sol, Luna dla ekstrakcji | Tworzenie wersji roboczych; bez spamu, fałszywych opinii i automatycznej publikacji |
 | Performance Agent | Własne wyniki sprzedaży, wyświetlenia, koszty → KPI, alerty, wnioski | Luna/Sol + Python | Odczyt danych z autoryzowanych kanałów; nie zmienia kampanii bez zgody |
@@ -174,8 +174,29 @@ agents, instruction_versions, jobs, runs, tool_calls, source_observations, niche
 
 Dokument ma się zmieniać wraz z wynikami, nie utrwalać początkowych hipotez jako faktów.
 
+## 8. Wdrożona pracownia produktów (2026-12-22)
+
+Product Creator i Quality obsługują recepturę `utility-tray-and-business-kit-v1`:
+parametryczną otwartą tacę, render CPU, STL/STEP/BLEND/SCAD, arkusz wydatków XLSX,
+dokument PDF, schemat SVG i nieaktywny workflow n8n Manual Trigger → Edit Fields.
+To pierwszy konkretny zestaw generatorów; nie oznacza dowolnego modelowania CAD ani
+wykonywania kodu przesłanego przez model. Inne rodziny produktów wymagają kolejnych
+przetestowanych receptur. Zwykły workflow bez parametru generation zachowuje HTML.
+
+Rzeczywiste pliki, SHA-256, parametry, źródła, wersje narzędzi i raport QA są zapisywane
+transakcyjnie przy zadaniu. Quality ponownie odczytuje zapisane pliki. Dashboard Produkty
+zapewnia portfolio, interaktywny podgląd STL, PNG/SVG, treść PDF, arkusz, źródła i pobieranie.
+Akceptacja prywatnego prototypu wymaga zakończonego QA i decyzji właściciela, wiąże się
+z konkretnym raportem i plikami oraz wygasa po 24 h. Nie publikuje produktu.
+
+Pracownia działa bezpłatnie z Mock Provider: pliki są rzeczywiste, ocena AI symulowana.
+Nie powstają dane sprzedażowe ani potwierdzenie przydatności rynkowej. Fizyczne dopasowanie,
+przeliczenie w Excel/LibreOffice i ludzka ocena ergonomii pozostają jawnymi ograniczeniami.
+Pełne kontrakty, API, testy i granice opisuje [PRODUCT_STUDIO.md](PRODUCT_STUDIO.md).
+
 ## Historia zmian
 
+- **0.3, 2026-12-22:** kontrolowane generatory rzeczywistych plików, niezależna walidacja, portfolio i akceptacja prototypu; bez opłat i publikacji.
 - **0.2, 2026-12-21:** zaakceptowana strategia globalnego rynku anglojęzycznego,
   priorytety produktowe, samodzielny dobór nisz i platform, lejek 100 → 10 → 3,
   potencjalne narzędzia 3D, preferencja darmowych narzędzi i kodu, granice autonomii

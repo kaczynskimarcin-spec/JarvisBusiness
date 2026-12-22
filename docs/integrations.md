@@ -10,7 +10,9 @@
 | Dane właściciela | Import z pochodzeniem; jakość i prawa deklarowane przez właściciela, nie automatycznie potwierdzane |
 | Płatny szeroki search / marketplace API | Nieaktywny; wymaga autoryzowanego dostawcy, klucza/warunków i wyceny; nie obchodzimy ograniczeń Etsy |
 | Ollama | Opcjonalny adapter lokalnego structured output przetestowany na fake HTTP; daemon i produkcyjny routing nieskonfigurowane |
-| Blender / OpenSCAD / CadQuery | Potencjalne narzędzia Creator Agenta w zaakceptowanej strategii; brak adapterów, instalacji, nowych uprawnień i testu produkcyjnego 3D |
+| Blender / OpenSCAD / CadQuery | Zintegrowane kontrolowane receptury product.build: rzeczywiste STL, BLEND/PNG, SCAD i STEP; natywne testy geometrii. Bez dowolnego wykonywania kodu i bez potwierdzenia dopasowania fizycznego |
+| openpyxl / PDF / SVG | Rzeczywiste pliki, zapis BYTEA, hashe i walidacja; podgląd w portfolio. openpyxl nie przelicza formuł; PDF ma podgląd tekstowy |
+| Produkty n8n | Generowanie i walidacja nieaktywnych Manual Trigger → Edit Fields; osobny test importu/wykonania w kontenerze bez sieci, bez zmiany DEV |
 | n8n | Trzy harmonogramy i health workflow zaimportowane nieaktywne; osobny credential caller, bez owner tokena |
 | Publikacja / reklamy / zakupy | Brak automatycznej integracji i aktywacji |
 
@@ -41,6 +43,10 @@ przez rejestr i konfigurację, po weryfikacji dokumentacji.
 Dokumentacja nie gwarantuje uprawnień konkretnego konta do każdego modelu.
 Nie wykonano generacji, aby to sprawdzić. Integracja obrazów i wizualne testy nie są
 przedstawiane jako zaliczony eksperyment produktowy.
+
+Szczegóły rzeczywistych, bezpłatnych generatorów, ograniczeń i API portfolio:
+[Pracownia produktów](PRODUCT_STUDIO.md). MOCK symuluje ocenę AI, ale pliki tworzą
+rzeczywiste narzędzia lokalne. Natywny render CPU nie jest płatną generacją OpenAI Image.
 
 Aktualny [raport gotowości pierwszego cyklu](first-real-cycle.md) opisuje 27 sprawdzonych
 tras, brakujący klucz i osobną akceptację 10 PLN. Publiczne źródła są dostępne do przeglądu.
