@@ -32,10 +32,35 @@ def decide(session, approval_id, decision):
         proposal = session.scalar(
             select(LearningProposal).where(LearningProposal.prompt_id == prompt.id)
         )
-        if proposal and (
-            proposal.review_verdict != "approve" or not proposal.evaluation.get("passed")
-        ):
-            raise DomainError("learning_evaluation_required")
+        rollback = approval.payload.get("rollback_of")
+        if rollback:
+            original = session.get(Approval, uuid.UUID(rollback))
+            if (
+                not original
+                or original.kind != "prompt_activation"
+                or original.status != "approved"
+                or original.payload.get("agent_id") != agent.id
+                or original.payload.get("previous_prompt_id") != str(prompt.id)
+                or original.payload.get("prompt_id") != str(agent.active_prompt_id)
+            ):
+                raise DomainError("rollback_scope_changed", 409)
+            from app.learning_memory import invalidate_rollback
+
+            invalidate_rollback(session, uuid.UUID(original.payload["prompt_id"]))
+        elif proposal:
+            if (
+                proposal.review_verdict != "approve"
+                or not proposal.evaluation.get("passed")
+                or proposal.evaluation.get("simulation", True)
+                or proposal.evaluation.get("rolled_back")
+            ):
+                raise DomainError("learning_evaluation_required")
+            if proposal.evaluation.get(
+                "policy_version"
+            ) == "learning-evaluation-v2" and proposal.evaluation.get("baseline_prompt_id") != str(
+                agent.active_prompt_id
+            ):
+                raise DomainError("evaluation_baseline_no_longer_active", 409)
         agent.active_prompt_id = prompt.id
         agent.prompt_revision += 1
     elif approval.kind == "job_execution":
@@ -48,6 +73,10 @@ def decide(session, approval_id, decision):
         from app.products import check_acceptance
 
         check_acceptance(session, approval)
+    elif approval.kind == "learning_lesson":
+        from app.learning_memory import apply_lesson_activation
+
+        apply_lesson_activation(session, approval)
     elif approval.kind == "collaboration_resolution":
         from app.collaboration import apply_resolution
 

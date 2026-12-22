@@ -227,19 +227,9 @@ def advance_one(session, workflow, settings):
                 },
             )
         else:
-            from app.models import LearningProposal
+            from app.learning_memory import record_review
 
-            for proposal in session.scalars(
-                select(LearningProposal).where(
-                    LearningProposal.source_job_id == jobs["learning"].id
-                )
-            ):
-                verdict = done["learning_review"]
-                proposal.review_verdict = (
-                    "approve"
-                    if verdict["recommendation"] == "proceed" and not verdict["blockers"]
-                    else "reject"
-                )
+            record_review(session, jobs["learning"].id, jobs["learning_review"])
             workflow.status = "completed"
             audit(session, "strategy.completed", workflow.id, actor="worker")
         return
@@ -368,18 +358,9 @@ def advance_one(session, workflow, settings):
             },
         )
     else:
-        from app.models import LearningProposal
+        from app.learning_memory import record_review
 
-        proposals = session.scalars(
-            select(LearningProposal).where(LearningProposal.source_job_id == jobs["learning"].id)
-        ).all()
-        for proposal in proposals:
-            proposal.review_verdict = (
-                "approve"
-                if done["learning_review"]["recommendation"] == "proceed"
-                and not done["learning_review"]["blockers"]
-                else "reject"
-            )
+        record_review(session, jobs["learning"].id, jobs["learning_review"])
         workflow.status = "completed"
         audit(
             session,

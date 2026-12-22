@@ -15,7 +15,14 @@ from app.registry import audit, get_agent
 
 
 def enqueue_agent(
-    session, request: AgentJobCreate, key, settings, *, evaluation_prompt=None, team_task=None
+    session,
+    request: AgentJobCreate,
+    key,
+    settings,
+    *,
+    evaluation_prompt=None,
+    team_task=None,
+    evaluation_deadline=None,
 ):
     from app.role_contracts import output_contract
     from app.tools import validate_tools
@@ -84,6 +91,7 @@ def enqueue_agent(
         context.pop("agent_memory", None)
         context.pop("coordination", None)
         context.pop("shared_experience", None)
+        context.pop("learning_analysis", None)
         if team_task is not None:
             from app.collaboration import enrich_input
             from app.models import Workflow
@@ -135,6 +143,24 @@ def enqueue_agent(
                 }
                 for row in memories
             ]
+        if (
+            agent.role == "learning"
+            and "tools:invoke" in agent.permissions
+            and "memory.read" in agent.allowed_tools
+        ):
+            from app.learning_analysis import compact_analysis, team_analysis
+
+            context["learning_analysis"] = compact_analysis(
+                team_analysis(
+                    session,
+                    simulation=request.provider == "mock",
+                )
+            )
+            # Canonical analysis replaces duplicate ad hoc histories; feedback stays separate.
+            context["history"] = {}
+            context["execution_history"] = []
+            context["execution_measurements"] = []
+            context["history_limited"] = True
         request = request.model_copy(update={"text": json.dumps(context, ensure_ascii=False)})
     effective_instructions = prompt.content
     policy_hash = None
@@ -162,8 +188,8 @@ def enqueue_agent(
     except DomainError as exc:
         if (
             exc.code != "no_affordable_route"
-            or team_task is None
-            or team_task.phase == "initial_assessment"
+            or (team_task is None and agent.role != "learning")
+            or (team_task is not None and team_task.phase == "initial_assessment")
         ):
             raise
         from app.collaboration import optional_context_variants
@@ -199,6 +225,8 @@ def enqueue_agent(
         "workflow_id": request.workflow_id,
         "stage": request.stage,
         "evaluation": evaluation_prompt is not None,
+        "evaluation_deadline": evaluation_deadline.isoformat() if evaluation_deadline else None,
+        "omitted_context": omitted_context,
     }
     if team_task is not None:
         snapshot.update(
@@ -272,6 +300,10 @@ def validate_execution(session, job, settings, *, paid_dispatch=False):
     from app.tools import validate_tools
 
     snapshot = job.execution_snapshot
+    if snapshot.get("evaluation_deadline") and datetime.fromisoformat(
+        snapshot["evaluation_deadline"]
+    ) <= session.scalar(select(func.now())):
+        raise DomainError("evaluation_deadline", 403)
     if snapshot.get("team_task_id"):
         from app.collaboration import validate_task_execution
 
@@ -332,6 +364,12 @@ def validate_execution(session, job, settings, *, paid_dispatch=False):
 def prepare_run(session, job, run, settings):
     validate_execution(session, job, settings)
     snapshot = job.execution_snapshot
+    if snapshot.get("evaluation_deadline"):
+        remaining = (
+            datetime.fromisoformat(snapshot["evaluation_deadline"])
+            - session.scalar(select(func.now()))
+        ).total_seconds()
+        job.timeout_seconds = min(float(job.timeout_seconds), max(0.2, remaining))
     run.agent_id, run.prompt_id = job.agent_id, uuid.UUID(snapshot["prompt_id"])
     run.instruction_version, run.instruction_hash = (
         snapshot["instruction_version"],

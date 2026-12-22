@@ -4,6 +4,7 @@ from pydantic import Field
 
 from app.agent_schemas import AgentOutput, StrictModel
 from app.collaboration_contracts import CollaborationOutput
+from app.learning_contracts import Lesson
 from app.product_specs import ProductSpec
 
 
@@ -95,6 +96,7 @@ class LearningOutput(CollaborativeOutput):
     proposals: list[Improvement] = Field(max_length=3)
     evidence_summary: str
     limitations: list[str]
+    lessons: list[Lesson] = Field(default_factory=list, max_length=4)
 
 
 CONTRACTS = {

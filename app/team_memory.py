@@ -1,4 +1,4 @@
-"""Append-only shared observations, never grants of authority or sales verification."""
+"""Canonical observation pointers with audited review state; never grants of authority."""
 
 import json
 import uuid
@@ -6,7 +6,7 @@ import uuid
 from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
-from app.models import CostEntry, Run, SharedExperience, TeamTask
+from app.models import CostEntry, Job, Run, SharedExperience, TeamTask
 
 
 def remember(
@@ -21,6 +21,15 @@ def remember(
     agent_id=None,
     simulation=False,
 ):
+    content = {
+        "record_state": "simulation"
+        if simulation
+        else "confirmed"
+        if kind == "failure"
+        else "hypothesis",
+        "verification": "host_failure" if kind == "failure" else "agent_inference",
+        **content,
+    }
     session.execute(
         insert(SharedExperience)
         .values(
@@ -75,6 +84,11 @@ def result_fact(session, job, result):
     if snapshot.get("team_phase") in {"planning", "supervision"}:
         kind = "plan"
     visible = {key: value for key, value in result.items() if key != "collaboration"}
+    if role == "learning":
+        # Detailed lessons live in the canonical job result, with separate searchable pointers.
+        visible = {key: result.get(key) for key in ("evidence_summary", "limitations")}
+    if role == "quality" and result.get("artifact_id") and result.get("file_checks"):
+        visible = {key: result.get(key) for key in ("artifact_id", "file_checks")}
     measurement = execution_measurement(session, job)
     task = (
         session.get(TeamTask, uuid.UUID(snapshot["team_task_id"]))
@@ -91,6 +105,14 @@ def result_fact(session, job, result):
             "prompt_id": snapshot["prompt_id"],
             "instruction_hash": snapshot["instruction_hash"],
             "role": role,
+            "record_state": "simulation"
+            if snapshot["route"]["provider"] == "mock"
+            else "confirmed"
+            if role == "quality" and result.get("artifact_id") and result.get("file_checks")
+            else "hypothesis",
+            "verification": "host_file_checks"
+            if role == "quality" and result.get("artifact_id") and result.get("file_checks")
+            else "agent_inference",
             "evidence_ids": result.get("evidence_ids", [])[:20],
             "measurement": measurement,
             "historical_untrusted_context": True,
@@ -103,12 +125,49 @@ def result_fact(session, job, result):
     )
 
 
-def experiences(session, *, workflow_id=None, query="", include_simulated=False, limit=6):
+def record_state(row):
+    if row.simulation:
+        return "simulation"
+    return row.content.get("record_state", "hypothesis")
+
+
+def experiences(
+    session,
+    *,
+    workflow_id=None,
+    query="",
+    include_simulated=False,
+    simulation_only=False,
+    include_hypotheses=False,
+    limit=6,
+):
     criteria = [] if include_simulated else [SharedExperience.simulation.is_(False)]
+    if simulation_only:
+        criteria = [SharedExperience.simulation.is_(True)]
+    criteria.append(SharedExperience.content["rolled_back"].as_boolean().is_distinct_from(True))
+    if not include_hypotheses:
+        criteria.append(
+            or_(
+                SharedExperience.kind != "lesson",
+                (
+                    SharedExperience.content["owner_approved"].as_boolean().is_(True)
+                    & (SharedExperience.content["review_verdict"].astext == "approve")
+                ),
+            )
+        )
     # Current campaign plus reusable experiences from other campaigns, with explicit provenance.
-    ordering = [SharedExperience.created_at.desc(), SharedExperience.id.desc()]
+    accepted_lesson = (
+        (SharedExperience.kind == "lesson")
+        & SharedExperience.content["owner_approved"].as_boolean().is_(True)
+        & (SharedExperience.content["review_verdict"].astext == "approve")
+    )
+    ordering = [
+        accepted_lesson.desc().nulls_last(),
+        SharedExperience.created_at.desc(),
+        SharedExperience.id.desc(),
+    ]
     if workflow_id is not None:
-        ordering.insert(0, (SharedExperience.workflow_id == workflow_id).desc().nulls_last())
+        ordering.insert(1, (SharedExperience.workflow_id == workflow_id).desc().nulls_last())
     statement = select(SharedExperience).where(*criteria).order_by(*ordering).limit(limit)
     rows = []
     if query.strip():
@@ -122,12 +181,16 @@ def experiences(session, *, workflow_id=None, query="", include_simulated=False,
         ).all()
     if not rows:
         rows = session.scalars(statement).all()
-    return [
+    result = [
         {
             "id": str(row.id),
             "workflow_id": str(row.workflow_id) if row.workflow_id else None,
             "job_id": str(row.job_id) if row.job_id else None,
             "kind": row.kind,
+            "record_state": record_state(row),
+            "verification": row.content.get("verification", "unclassified_history"),
+            "owner_approved": row.content.get("owner_approved", False),
+            "confirmation_scope": row.content.get("confirmation_scope", []),
             "simulation": row.simulation,
             "summary": row.content.get("summary", "")[:400],
             "measurement": row.content.get("measurement", {}),
@@ -135,3 +198,16 @@ def experiences(session, *, workflow_id=None, query="", include_simulated=False,
         }
         for row in rows
     ]
+    for row, item in zip(rows, result, strict=True):
+        if (
+            row.content.get("owner_approved")
+            and row.content.get("review_verdict") == "approve"
+            and "lesson_index" in row.content
+        ):
+            canonical = session.get(Job, row.job_id)
+            lessons = (canonical.result or {}).get("lessons", []) if canonical else []
+            index = row.content["lesson_index"]
+            if 0 <= index < len(lessons):
+                item["recommendation"] = lessons[index]["recommendation"]
+                item["source_job_ids"] = row.content.get("source_job_ids", [])
+    return result

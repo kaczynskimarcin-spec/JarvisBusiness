@@ -83,6 +83,7 @@ def request_activation(session, agent_id, prompt_id, ttl):
             "agent_id": agent_id,
             "prompt_id": str(prompt_id),
             "prompt_revision": agent.prompt_revision,
+            "previous_prompt_id": str(agent.active_prompt_id) if agent.active_prompt_id else None,
         },
         expires_at=session.scalar(select(func.now())) + timedelta(seconds=ttl),
     )

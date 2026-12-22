@@ -2,9 +2,10 @@
 
 import hashlib
 import uuid
+from typing import Literal
 
 from fastapi import APIRouter, Depends, Header, Query
-from sqlalchemy import inspect, select
+from sqlalchemy import func, inspect, select
 
 from app.collaboration import add_tasks, send_message
 from app.collaboration_contracts import MessageCreate, TaskBatch
@@ -133,6 +134,7 @@ def router(factory, owner):
         workflow_id: uuid.UUID | None = None,
         kind: str | None = Query(default=None, max_length=24),
         include_simulated: bool = False,
+        state: Literal["simulation", "hypothesis", "confirmed"] | None = None,
         limit: int = Query(default=30, ge=1, le=100),
     ):
         with factory() as session:
@@ -144,8 +146,21 @@ def router(factory, owner):
                 statement = statement.where(SharedExperience.kind == kind)
             if not include_simulated:
                 statement = statement.where(SharedExperience.simulation.is_(False))
+            if state == "simulation":
+                statement = statement.where(SharedExperience.simulation.is_(True))
+            elif state is not None:
+                statement = statement.where(
+                    SharedExperience.simulation.is_(False),
+                    func.coalesce(SharedExperience.content["record_state"].astext, "hypothesis")
+                    == state,
+                )
             return [
-                view(e)
+                {
+                    **view(e),
+                    "record_state": "simulation"
+                    if e.simulation
+                    else e.content.get("record_state", "hypothesis"),
+                }
                 for e in session.scalars(
                     statement.order_by(
                         SharedExperience.created_at.desc(), SharedExperience.id.desc()

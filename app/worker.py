@@ -184,6 +184,9 @@ def main():
                 with factory.begin() as session:
                     expire_pending(session)
                 advance_workflows(factory, settings)
+                from app.evaluations import advance_evaluations
+
+                advance_evaluations(factory)
                 recover_expired(factory)
                 claim = claim_job(
                     factory,

@@ -168,6 +168,10 @@ def persist_result(session, job, outcome):
         result["artifact_id"] = str(artifact.id)
         result["file_names"] = list(files) or [artifact.name]
     if role == "learning":
+        from app.learning_memory import persist_lessons, validate_lessons
+
+        validate_lessons(result, context)
+        proposals = []
         for proposal in result["proposals"]:
             prompt = create_prompt(
                 session,
@@ -177,19 +181,21 @@ def persist_result(session, job, outcome):
                     change_note=proposal["hypothesis"][:1000],
                 ),
             )
-            session.add(
-                LearningProposal(
-                    source_job_id=job.id,
-                    agent_id=proposal["agent_id"],
-                    prompt_id=prompt.id,
-                    hypothesis=proposal["hypothesis"],
-                    evaluation={
-                        "passed": False,
-                        "cases": proposal["evaluation_cases"],
-                        "status": "requires_controlled_baseline_candidate_runs",
-                    },
-                )
+            candidate = LearningProposal(
+                id=uuid.uuid4(),
+                source_job_id=job.id,
+                agent_id=proposal["agent_id"],
+                prompt_id=prompt.id,
+                hypothesis=proposal["hypothesis"],
+                evaluation={
+                    "passed": False,
+                    "cases": proposal["evaluation_cases"],
+                    "status": "requires_controlled_baseline_candidate_runs",
+                },
             )
+            session.add(candidate)
+            proposals.append(candidate)
+        persist_lessons(session, job, result, context, proposals)
     # Simulation is persisted explicitly, including in memory and API results.
     result["simulation"] = snapshot["route"]["provider"] == "mock"
     from app.team_memory import result_fact

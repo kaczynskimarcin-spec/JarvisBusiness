@@ -10,6 +10,12 @@ app/
   collaboration.py            Graf, delegowanie, nadzór, konflikty i poprawki
   team_api.py                 Zadania, komunikacja, konflikty i doświadczenia
   team_memory.py              Trwała wspólna pamięć i odczyt PostgreSQL full-text
+  learning_analysis.py        Agregaty doświadczeń, błędów, konfliktów i strategii
+  learning_contracts.py       Wnioski, mierzalne kryteria i obserwacje biznesowe
+  learning_memory.py          Indeksy wniosków, niezależny review, zgody i wycofanie
+  learning_outcomes.py        Obserwacje właściciela w istniejącym rejestrze źródeł
+  learning_api.py             Raporty, akceptacje, obserwacje i rollback
+  evaluations.py             Pary baseline/candidate i automatyczny scorer workera
   mock_coordination.py        Jawny, bezpłatny fixture planowania
   workflow_schemas.py         Parametry kampanii i ograniczenia współpracy
   workflows.py                Kontroler adaptive oraz zgodny kontroler legacy

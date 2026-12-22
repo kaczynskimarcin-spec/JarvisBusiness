@@ -478,6 +478,8 @@ def enrich_input(session, workflow, task, context, agent):
             workflow_id=workflow.id,
             query=task.goal,
             include_simulated=workflow.provider == "mock",
+            simulation_only=workflow.provider == "mock",
+            include_hypotheses=agent.role == "learning",
             limit=6 if agent.role == "learning" else 2,
         )
         context["shared_experience"] = [
@@ -489,6 +491,7 @@ def enrich_input(session, workflow, task, context, agent):
 def optional_context_variants(context):
     """Fit optional history without dropping evidence, typed decisions or acceptance criteria."""
     context = copy.deepcopy(context)
+    context.setdefault("coordination", {})
     omitted = []
     for field in ("agent_memory", "shared_experience"):
         while context.get(field):
@@ -503,7 +506,27 @@ def optional_context_variants(context):
             item.pop("result_excerpt", None)
         omitted.append("dependency_excerpts")
         context["coordination"]["omitted_context"] = list(omitted)
-        yield context, omitted
+        yield copy.deepcopy(context), list(omitted)
+    if context.get("learning_analysis"):
+        analysis = context["learning_analysis"]
+        fields = ("runs", "successes", "known_cost_usd", "unknown_costs", "mean_seconds")
+        analysis["agent_metrics"] = {
+            "columns": list(fields),
+            "rows": {
+                row["agent"]: [row[field] for field in fields] for row in analysis.pop("agents", [])
+            },
+        }
+        for sample in analysis.get("source_jobs", []):
+            sample.pop("result_excerpt", None)
+        omitted.append("learning_detail_excerpts")
+        context["coordination"]["omitted_context"] = list(omitted)
+        yield copy.deepcopy(context), list(omitted)
+        while len(analysis.get("source_jobs", [])) > 1:
+            analysis["source_jobs"].pop()
+            if "learning_job_samples" not in omitted:
+                omitted.append("learning_job_samples")
+            context["coordination"]["omitted_context"] = list(omitted)
+            yield copy.deepcopy(context), list(omitted)
 
 
 def escalate(session, workflow, reason, *, conflict=None, continuable=False):
@@ -936,16 +959,11 @@ def process_result(session, workflow, task, job):
             job=job,
         )
         if task.kind != "communication":
-            from app.models import LearningProposal
+            from app.learning_memory import record_review
 
             for _, predecessor in dependencies(session, task):
                 if predecessor.kind == "learning" and predecessor.job_id:
-                    for proposal in session.scalars(
-                        select(LearningProposal).where(
-                            LearningProposal.source_job_id == predecessor.job_id
-                        )
-                    ):
-                        proposal.review_verdict = "approve" if task.accepted else "reject"
+                    record_review(session, predecessor.job_id, job)
     replies = session.scalar(
         select(TeamTask.id).where(TeamTask.parent_id == task.id, TeamTask.kind == "communication")
     )

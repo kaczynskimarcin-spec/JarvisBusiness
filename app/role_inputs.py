@@ -64,6 +64,7 @@ class PerformanceInput(StrictModel):
 
 
 class LearningInput(PerformanceInput):
+    learning_analysis: dict = Field(default_factory=dict)
     history: dict = Field(default_factory=dict)
     history_limited: bool = True
     execution_measurements: list[dict] = Field(default_factory=list, max_length=40)
