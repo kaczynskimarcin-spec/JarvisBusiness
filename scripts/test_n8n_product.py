@@ -1,5 +1,6 @@
 """Run only a generated manual/Set workflow in a throwaway, networkless n8n container."""
 
+import base64
 import json
 import subprocess
 from pathlib import Path
@@ -12,33 +13,36 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     # Generator container has no credentials, network or connection to DEV n8n.
     generate = (
-        "import base64;from pathlib import Path;"
         "from app.mock_agents import execute;"
         "from app.product_factory import build_files;from app.product_specs import ProductSpec;"
         "p=execute({'role':'product_creator'}, '{}')['result'];"
         "b=build_files(p,ProductSpec(formats=['n8n']));"
-        "Path('/out/workflow.json').write_bytes(base64.b64decode(b['files']['workflow.n8n.json']))"
+        "print(b['files']['workflow.n8n.json'])"
     )
-    subprocess.run(
+    generated = subprocess.run(
         [
             "docker",
             "run",
             "--rm",
             "--network",
             "none",
-            "--mount",
-            f"type=bind,source={output},target=/out",
             "jarvisbusiness-app:dev",
             "python",
             "-c",
             generate,
         ],
         check=True,
+        capture_output=True,
         timeout=60,
+    )
+    # The unprivileged container never needs write access to the host filesystem.
+    (output / "workflow.json").write_bytes(
+        base64.b64decode(generated.stdout.strip(), validate=True)
     )
     workflow = json.loads((output / "workflow.json").read_text())
     workflow["id"] = "JarvisOfflineProductCheck"
     (output / "workflow-check.json").write_text(json.dumps(workflow), encoding="utf-8")
+    (output / "workflow-check.json").chmod(0o644)  # Public synthetic fixture, read by n8n UID 1000.
     result = subprocess.run(
         [
             "docker",
