@@ -85,7 +85,8 @@ def main():
         )
         after = snapshot(restored)
         assert before == after, "Restored records differ from the source"
-        assert before["counts"]["jobs"] == 1 and before["counts"]["agents"] == 9
+        assert before["counts"]["jobs"] == 2 and before["counts"]["agents"] == 9
+        assert before["counts"]["artifacts"] == 1 and before["counts"]["artifact_files"] == 4
         report = {
             "status": "passed",
             "completed_at": datetime.now(UTC).isoformat(),

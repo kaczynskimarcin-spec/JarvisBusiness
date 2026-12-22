@@ -44,6 +44,10 @@ def decide(session, approval_id, decision):
             raise DomainError("job_not_awaiting_approval")
         job.status = "queued" if approval.status == "approved" else "failed"
         job.error_code = None if approval.status == "approved" else f"approval_{approval.status}"
+    elif approval.kind == "product_acceptance" and approval.status == "approved":
+        from app.products import check_acceptance
+
+        check_acceptance(session, approval)
     elif approval.kind in {"workflow_product", "schedule_activation"}:
         from app.workflows import apply_approval
 

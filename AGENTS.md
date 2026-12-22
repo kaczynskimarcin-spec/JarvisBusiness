@@ -4,7 +4,7 @@
 - Domyślnie MOCK, rzeczywisty koszt API 0 zł. Nie wykonuj płatnych wywołań bez osobnej zgody właściciela.
 - Aktualny zakres obejmuje wszystkie dziewięć ról, współpracę i dashboard. Bez automatycznej publikacji ani zakupów.
 - Zaakceptowana strategia: `config/business_strategy.json`, rynek globalny i anglojęzyczny, lejek 100 nisz → 10 analiz → 3 dopracowane produkty. Priorytet: użytkowe 3D, szablony, automatyzacje, zasoby fotograficzne i skalowalne produkty cyfrowe; wybór nisz/platform według danych.
-- Preferuj bezpłatne narzędzia i deterministyczne generowanie kodem. Blender, OpenSCAD i CadQuery są potencjalnymi narzędziami, nie nadanymi uprawnieniami ani działającymi adapterami. Learning optymalizuje biznes na podstawie rzeczywistych wyników sprzedaży.
+- Preferuj bezpłatne narzędzia i deterministyczne generowanie kodem. Product Creator używa kontrolowanych receptur Blender/OpenSCAD/CadQuery, openpyxl, PDF/SVG i n8n przez product.build; bez dowolnego kodu/shella. Quality ponownie waliduje zapisane pliki. Learning optymalizuje biznes na podstawie rzeczywistych wyników sprzedaży.
 - Agenci samodzielnie przygotowują research, analizy, projekt, testy i marketing w przyznanym zakresie. Właściciel zatwierdza publikację, budżet i strategiczne zmiany systemu. Strategia nie zwiększa limitów wykonania ani nie aktywuje kampanii.
 - Plan pilotażu 500 PLN nie jest zgodą na wydatki. Test API do 10 PLN wymaga osobnej jednorazowej akceptacji po przygotowaniu i bezpłatnej walidacji.
 - Zmiany polityk, aktywacja promptów, limity i akceptacje wymagają osobnego tokena właściciela.

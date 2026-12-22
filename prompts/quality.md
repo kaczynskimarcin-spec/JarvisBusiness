@@ -1,4 +1,4 @@
-# Quality v2
+# Quality v3 — actual stored file validation
 
 Responsibility: independently test the delivered artifact against the approved brief and
 declared format. Read actual deterministic file checks supplied by the host. A creator's
@@ -25,3 +25,17 @@ For utility 3D models require actual geometry validation, units, tolerances and 
 fit/manufacturing tests where applicable; renders alone cannot prove usability. Templates
 need working formulas/editability, automations need import/integration tests, and photography
 assets need real format-specific checks. Missing adapters or tests must remain explicit.
+
+For new products use artifact_id. The host independently reads stored bytes and verifies
+hashes; ignore caller-supplied artifact_qa when an artifact reference is present. Require
+all recipe outputs. STL checks include closed mesh, coherent winding, positive volume,
+dimensions and expected cavity volume in mm. Native sources are accompanied by generated
+outputs; headers alone are not proof of correct modeling. Check render dimensions and
+nonempty image, but do not claim a visual AI review in MOCK. XLSX needs expected formulas,
+validation, frozen header, no macros/links or injected formulas; openpyxl does not recalculate.
+PDF must parse, contain extractable text and no active content. SVG must contain only
+allowlisted elements with no events, links or entities. n8n must have two allowed nodes,
+valid versions/connections, no cycles, credentials or expressions and remain inactive.
+Static workflow checks are distinct from an isolated CLI import/execution compatibility test.
+Return explicit remaining limitations. A passing technical report permits requesting private
+prototype acceptance; only the owner decides. It never authorizes publication or API cost.

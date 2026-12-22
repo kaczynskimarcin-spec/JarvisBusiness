@@ -153,7 +153,7 @@ def advance_one(session, workflow, settings):
             max_output_tokens=4096,
             workflow_id=str(workflow.id),
             stage=stage,
-            timeout_seconds=120,
+            timeout_seconds=240 if stage == "product" else 120,
         )
         job, created = enqueue_agent(session, request, f"workflow:{workflow.id}:{stage}", settings)
         session.add(WorkflowStage(workflow_id=workflow.id, stage=stage, job_id=job.id))
@@ -264,7 +264,12 @@ def advance_one(session, workflow, settings):
         artifact = session.scalar(select(Artifact).where(Artifact.job_id == jobs["product"].id))
         submit(
             "quality",
-            {**base, "product": done["product"], "artifact_qa": artifact.qa if artifact else {}},
+            {
+                **base,
+                "product": done["product"],
+                "artifact_qa": artifact.qa if artifact else {},
+                "artifact_id": str(artifact.id) if artifact else None,
+            },
         )
     elif done["quality"]["verdict"] != "pass" or any(
         i["severity"] == "critical" for i in done["quality"]["issues"]

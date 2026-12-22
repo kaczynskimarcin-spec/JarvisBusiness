@@ -3,6 +3,7 @@
 from pydantic import Field
 
 from app.agent_schemas import StrictModel
+from app.product_specs import ProductSpec
 
 
 class EvidenceInput(StrictModel):
@@ -36,11 +37,13 @@ class ReviewerInput(ManagerInput):
 class CreatorInput(EvidenceInput):
     research: dict = Field(default_factory=dict)
     decisions: dict = Field(default_factory=dict)
+    generation: ProductSpec | None = None
 
 
 class QualityInput(EvidenceInput):
     product: dict = Field(default_factory=dict)
     artifact_qa: dict = Field(default_factory=dict)
+    artifact_id: str | None = None
 
 
 class MarketingInput(EvidenceInput):

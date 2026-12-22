@@ -4,6 +4,7 @@ from typing import Literal
 from pydantic import Field
 
 from app.agent_schemas import Money, StrictModel
+from app.product_specs import ProductSpec
 
 
 class EconomicsInput(StrictModel):
@@ -32,6 +33,7 @@ class WorkflowCreate(StrictModel):
     feedback: list[str] = Field(default_factory=list, max_length=30)
     research_mode: Literal["cached", "public_hn"] = "cached"
     purpose: Literal["experiment", "research", "strategy"] = "experiment"
+    generation: ProductSpec | None = None
 
 
 class Control(StrictModel):

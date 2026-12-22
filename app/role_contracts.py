@@ -3,6 +3,7 @@ from typing import Literal
 from pydantic import Field
 
 from app.agent_schemas import AgentOutput, StrictModel
+from app.product_specs import ProductSpec
 
 
 class Finding(StrictModel):
@@ -46,6 +47,7 @@ class ProductOutput(StrictModel):
     sections: list[ProductSection] = Field(min_length=2, max_length=30)
     usage_instructions: str
     provenance_notes: list[str]
+    generation: ProductSpec | None = None
 
 
 class Issue(StrictModel):

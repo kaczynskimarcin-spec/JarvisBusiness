@@ -59,6 +59,9 @@ def router(factory, settings, authorize, owner):
     from app.command_center import router as command_router
 
     api.include_router(command_router(factory, settings))
+    from app.products import router as products_router
+
+    api.include_router(products_router(factory, settings, owner))
     owner_only = [Depends(owner)]
 
     @api.get("/system")
@@ -603,7 +606,16 @@ def router(factory, settings, authorize, owner):
                 raise DomainError("artifact_not_found", 404)
             buffer = io.BytesIO()
             with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-                archive.writestr(row.name, row.content)
+                from app.products import stored_files
+
+                files = stored_files(s, row.id)
+                if files:
+                    for file in files:
+                        if hashlib.sha256(file.content).hexdigest() != file.sha256:
+                            raise DomainError("product_integrity_failed", 409)
+                        archive.writestr(file.name, file.content)
+                else:
+                    archive.writestr(row.name, row.content)
                 archive.writestr(
                     "manifest.json", json.dumps(row.manifest, ensure_ascii=False, indent=2)
                 )

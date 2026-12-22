@@ -71,6 +71,15 @@ def enqueue_agent(session, request: AgentJobCreate, key, settings, *, evaluation
             raise DomainError("invalid_role_input", 422) from None
         # Memory is host-owned data. Caller-supplied memory never grants prior evidence.
         context.pop("agent_memory", None)
+        if agent.role == "quality" and context.get("artifact_id"):
+            from app.products import quality_context
+
+            try:
+                context["product"], context["artifact_qa"] = quality_context(
+                    session, uuid.UUID(context["artifact_id"])
+                )
+            except ValueError:
+                raise DomainError("invalid_artifact_id", 422) from None
         # First decisions deliberately have no cross-run memory to prevent anchoring.
         if (
             agent.role not in {"manager", "independent_reviewer"}

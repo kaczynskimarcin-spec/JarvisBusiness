@@ -4,12 +4,14 @@ import multiprocessing
 import os
 import signal
 import socket
+import tempfile
 import time
 import uuid
 from pathlib import Path
 
 from app.config import get_settings
 from app.db import build_engine, check_ready, session_factory
+from app.errors import DomainError
 from app.logging_config import configure_logging
 from app.providers import MockProvider, RetryableProviderError
 from app.queue import Claim, claim_job, finish_job, recover_expired
@@ -19,14 +21,27 @@ logger = logging.getLogger(__name__)
 HEARTBEAT = Path(os.environ.get("JARVIS_HEARTBEAT_FILE", "/tmp/jarvis-worker-heartbeat"))
 
 
-def _child(connection, payload, attempt, key, kind="mock.echo", snapshot=None, runtime=None):
+def _child(
+    connection,
+    payload,
+    attempt,
+    key,
+    kind="mock.echo",
+    snapshot=None,
+    runtime=None,
+    tool_directory=None,
+):
     try:
+        if os.name == "posix":
+            os.setsid()  # Kill the complete native-tool process group on timeout/cancel.
+        if tool_directory:
+            tempfile.tempdir = tool_directory
         configure_logging()
         if kind == "agent.execute":
             from app.mock_agents import execute
 
             if snapshot["route"]["provider"] == "mock":
-                connection.send(execute(snapshot, payload["text"]))
+                outcome = execute(snapshot, payload["text"])
             else:
                 from app.openai_provider import OpenAIProvider
 
@@ -38,9 +53,23 @@ def _child(connection, payload, attempt, key, kind="mock.echo", snapshot=None, r
                     timeout=max(0.1, runtime._job_timeout - 1),
                 )
                 try:
-                    connection.send(provider.execute(snapshot, payload["text"], key))
+                    outcome = provider.execute(snapshot, payload["text"], key)
                 finally:
                     provider.close()
+            from app.product_factory import prepare_product
+
+            try:
+                connection.send(prepare_product(outcome, snapshot, payload["text"]))
+            except Exception as exc:
+                # Tool failure must retain real provider usage and billing evidence.
+                outcome.update(
+                    status="failed",
+                    error_code=exc.code
+                    if isinstance(exc, DomainError)
+                    else "product_generation_failed",
+                    retryable=False,
+                )
+                connection.send(outcome)
             return
         result = MockProvider().execute(
             MockInput.model_validate(payload), attempt=attempt, idempotency_key=key
@@ -48,6 +77,8 @@ def _child(connection, payload, attempt, key, kind="mock.echo", snapshot=None, r
         connection.send({"status": "succeeded", "result": result.result, "usage": result.usage})
     except RetryableProviderError:
         connection.send({"status": "failed", "error_code": "provider_retryable", "retryable": True})
+    except DomainError as exc:
+        connection.send({"status": "failed", "error_code": exc.code, "retryable": False})
     except Exception:
         connection.send({"status": "failed", "error_code": "provider_error", "retryable": False})
     finally:
@@ -58,6 +89,7 @@ def execute_claim(claim: Claim, heartbeat=None, settings=None) -> dict:
     # A process, rather than a thread, lets us actually stop timed-out computation.
     context = multiprocessing.get_context("spawn")
     receiver, sender = context.Pipe(duplex=False)
+    tool_directory = tempfile.TemporaryDirectory(prefix="jarvis-run-")
     process = context.Process(
         target=_child,
         args=(
@@ -68,6 +100,7 @@ def execute_claim(claim: Claim, heartbeat=None, settings=None) -> dict:
             claim.kind,
             claim.snapshot,
             settings,
+            tool_directory.name,
         ),
         daemon=True,
     )
@@ -93,6 +126,11 @@ def execute_claim(claim: Claim, heartbeat=None, settings=None) -> dict:
         sender.close()
         receiver.close()
         if process.pid is not None:
+            if os.name == "posix":
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
             process.join(timeout=0.1)
             if process.is_alive():
                 process.terminate()
@@ -101,6 +139,7 @@ def execute_claim(claim: Claim, heartbeat=None, settings=None) -> dict:
                 process.kill()
                 process.join(timeout=2)
             process.close()
+        tool_directory.cleanup()
 
 
 def main():

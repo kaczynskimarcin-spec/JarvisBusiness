@@ -8,13 +8,15 @@ import urllib.request
 from app.prompt_bundle import ROOT, bundled_prompt
 
 
-def sync(request, *, activate=False, reason=""):
+def sync(request, *, activate=False, reason="", agent_ids=None):
     if activate and not reason.strip():
         raise ValueError("An explicit owner activation reason is required")
     agents = {row["id"]: row for row in request("GET", "agents")}
     report = []
     team = json.loads((ROOT / "config/team.json").read_text(encoding="utf-8"))
     for spec in team:
+        if agent_ids and spec["id"] not in agent_ids:
+            continue
         agent = agents[spec["id"]]
         content = bundled_prompt(spec)
         digest = hashlib.sha256(content.encode()).hexdigest()
@@ -26,7 +28,9 @@ def sync(request, *, activate=False, reason=""):
                 f"agents/{agent['id']}/prompts",
                 {
                     "content": content,
-                    "change_note": "Accepted global digital-products strategy, 100 -> 10 -> 3",
+                    "change_note": (
+                        "Versioned role bundle: accepted strategy and implemented tool contracts"
+                    ),
                 },
             )
         active = str(agent["active_prompt_id"]) == str(target["id"])
@@ -50,6 +54,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--activate", action="store_true")
     parser.add_argument("--activation-reason", default="")
+    parser.add_argument("--agents", nargs="+", default=None)
     args = parser.parse_args()
     values = dict(
         line.split("=", 1)
@@ -74,7 +79,16 @@ def main():
         with opener.open(req, timeout=10) as response:
             return json.load(response)
 
-    print(json.dumps(sync(request, activate=args.activate, reason=args.activation_reason)))
+    print(
+        json.dumps(
+            sync(
+                request,
+                activate=args.activate,
+                reason=args.activation_reason,
+                agent_ids=args.agents,
+            )
+        )
+    )
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):

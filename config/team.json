@@ -1,11 +1,119 @@
 [
-  {"id":"manager","name":"Manager","role":"manager","model":"decision","tools":["memory.read"],"strategy_profile":"global-digital-products-v1","strategy_focus":"Coordinate evidence-based 100 -> 10 -> 3 selection for a global English-speaking market, within host limits."},
-  {"id":"independent-reviewer","name":"Independent Reviewer","role":"independent_reviewer","model":"decision","tools":["memory.read"],"strategy_profile":"global-digital-products-v1","strategy_focus":"Independently challenge shortlist quality, platform fit and evidence before portfolio advancement."},
-  {"id":"market-research","name":"Market Research","role":"market_research","model":"analysis","tools":["research.search","research.sources","memory.read"],"strategy_profile":"global-digital-products-v1","strategy_focus":"Discover diverse utility niches and sales platforms from authorized global market evidence; never assume a fixed platform."},
-  {"id":"financial-analyst","name":"Financial Analyst","role":"financial_analyst","model":"analysis","tools":["finance.calculate","memory.read"],"strategy_profile":"global-digital-products-v1","strategy_focus":"Compare unit economics, distribution, creation, compute, QA, licenses and support across shortlisted products and platforms."},
-  {"id":"product-creator","name":"Product Creator","role":"product_creator","model":"analysis","tools":["product.build","images.generate","images.edit","memory.read"],"strategy_profile":"global-digital-products-v1","strategy_focus":"Design useful original digital products; prefer free deterministic code generation and identify missing 3D adapters truthfully.","potential_tools":["Blender","OpenSCAD","CadQuery"]},
-  {"id":"quality","name":"Quality","role":"quality","model":"visual","tools":["quality.validate","memory.read"],"strategy_profile":"global-digital-products-v1","strategy_focus":"Require reproducible format-specific QA, functional usefulness, English documentation and truthful readiness for every selected product."},
-  {"id":"marketing","name":"Marketing","role":"marketing","model":"economy","tools":["memory.read"],"strategy_profile":"global-digital-products-v1","strategy_focus":"Prepare evidence-based English listings and compare distribution channels; leave publication to owner approval."},
-  {"id":"performance","name":"Performance","role":"performance","model":"economy","tools":["performance.calculate","memory.read"],"strategy_profile":"global-digital-products-v1","strategy_focus":"Report actual authorized sales, margin, conversion, refunds and feedback by product/platform/period for the next iteration."},
-  {"id":"learning","name":"Learning","role":"learning","model":"decision","tools":["learning.propose","memory.read"],"strategy_profile":"global-digital-products-v1","strategy_focus":"Use actual sales results to propose testable improvements to niche selection, production and marketing; preserve independent review and owner control."}
+  {
+    "id": "manager",
+    "name": "Manager",
+    "role": "manager",
+    "model": "decision",
+    "tools": [
+      "memory.read"
+    ],
+    "strategy_profile": "global-digital-products-v1",
+    "strategy_focus": "Coordinate evidence-based 100 -> 10 -> 3 selection for a global English-speaking market, within host limits."
+  },
+  {
+    "id": "independent-reviewer",
+    "name": "Independent Reviewer",
+    "role": "independent_reviewer",
+    "model": "decision",
+    "tools": [
+      "memory.read"
+    ],
+    "strategy_profile": "global-digital-products-v1",
+    "strategy_focus": "Independently challenge shortlist quality, platform fit and evidence before portfolio advancement."
+  },
+  {
+    "id": "market-research",
+    "name": "Market Research",
+    "role": "market_research",
+    "model": "analysis",
+    "tools": [
+      "research.search",
+      "research.sources",
+      "memory.read"
+    ],
+    "strategy_profile": "global-digital-products-v1",
+    "strategy_focus": "Discover diverse utility niches and sales platforms from authorized global market evidence; never assume a fixed platform."
+  },
+  {
+    "id": "financial-analyst",
+    "name": "Financial Analyst",
+    "role": "financial_analyst",
+    "model": "analysis",
+    "tools": [
+      "finance.calculate",
+      "memory.read"
+    ],
+    "strategy_profile": "global-digital-products-v1",
+    "strategy_focus": "Compare unit economics, distribution, creation, compute, QA, licenses and support across shortlisted products and platforms."
+  },
+  {
+    "id": "product-creator",
+    "name": "Product Creator",
+    "role": "product_creator",
+    "model": "analysis",
+    "tools": [
+      "product.build",
+      "images.generate",
+      "images.edit",
+      "memory.read"
+    ],
+    "strategy_profile": "global-digital-products-v1",
+    "strategy_focus": "Create original useful files with bounded free native CAD and document recipes; preserve reproducibility and owner acceptance.",
+    "product_generators": [
+      "blender",
+      "openscad",
+      "cadquery",
+      "openpyxl",
+      "pdf",
+      "svg",
+      "n8n"
+    ]
+  },
+  {
+    "id": "quality",
+    "name": "Quality",
+    "role": "quality",
+    "model": "visual",
+    "tools": [
+      "quality.validate",
+      "memory.read"
+    ],
+    "strategy_profile": "global-digital-products-v1",
+    "strategy_focus": "Require reproducible format-specific QA, functional usefulness, English documentation and truthful readiness for every selected product."
+  },
+  {
+    "id": "marketing",
+    "name": "Marketing",
+    "role": "marketing",
+    "model": "economy",
+    "tools": [
+      "memory.read"
+    ],
+    "strategy_profile": "global-digital-products-v1",
+    "strategy_focus": "Prepare evidence-based English listings and compare distribution channels; leave publication to owner approval."
+  },
+  {
+    "id": "performance",
+    "name": "Performance",
+    "role": "performance",
+    "model": "economy",
+    "tools": [
+      "performance.calculate",
+      "memory.read"
+    ],
+    "strategy_profile": "global-digital-products-v1",
+    "strategy_focus": "Report actual authorized sales, margin, conversion, refunds and feedback by product/platform/period for the next iteration."
+  },
+  {
+    "id": "learning",
+    "name": "Learning",
+    "role": "learning",
+    "model": "decision",
+    "tools": [
+      "learning.propose",
+      "memory.read"
+    ],
+    "strategy_profile": "global-digital-products-v1",
+    "strategy_focus": "Use actual sales results to propose testable improvements to niche selection, production and marketing; preserve independent review and owner control."
+  }
 ]

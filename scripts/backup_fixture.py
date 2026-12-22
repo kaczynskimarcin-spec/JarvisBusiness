@@ -9,10 +9,14 @@ from alembic.config import Config
 from sqlalchemy import select
 from sqlalchemy.engine import make_url
 
+from app.agent_schemas import AgentJobCreate
 from app.bootstrap import seed
 from app.config import get_settings
 from app.db import build_engine, session_factory
+from app.execution import enqueue_agent
+from app.mock_agents import execute
 from app.models import Base
+from app.product_factory import prepare_product
 from app.queue import claim_job, enqueue, finish_job
 from app.schemas import JobCreate
 
@@ -38,6 +42,25 @@ def main():
                 claim,
                 {"status": "succeeded", "result": {"sentinel": "preserved"}, "usage": {}},
             )
+            with factory.begin() as s:
+                product, _ = enqueue_agent(
+                    s,
+                    AgentJobCreate(
+                        agent_id="product-creator",
+                        max_output_tokens=4096,
+                        text='{"generation":{"formats":["xlsx","pdf","svg","n8n"]}}',
+                    ),
+                    "backup-real-product",
+                    settings,
+                )
+                product_id = product.id
+            claim = claim_job(factory, "backup-product", settings=settings, only_job_id=product_id)
+            outcome = prepare_product(
+                execute(claim.snapshot, claim.payload["text"]),
+                claim.snapshot,
+                claim.payload["text"],
+            )
+            finish_job(factory, claim, outcome)
         rows = {}
         with engine.connect() as conn:
             for name, table in sorted(Base.metadata.tables.items()):
