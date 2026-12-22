@@ -1,8 +1,25 @@
 # JARVIS Business — specyfikacja operacyjna agentów
 
-**Wersja:** 0.2 | **Data:** 2026-12-21 | **Status:** strategia biznesowa zaakceptowana przez właściciela; wdrożenie i ewaluacja etapami
+**Wersja:** 0.3 | **Data:** 2026-12-22 | **Status:** strategia zaakceptowana; migracja 0005 i adaptacyjna współpraca wdrożone w DEV, walidacja ograniczona
 
 Dokument przeznaczony dla zespołu projektowego i agentów AI. Opisuje cele biznesowe, odpowiedzialności, narzędzia, kontrakty danych i granice autonomii. Stanowi źródło wersjonowanych instrukcji. Silnik i dziewięć ról są wdrożone i sprawdzone z Mock Provider; aktualny zakres i ograniczenia opisuje [raport wdrożenia](acceptance-stage2-and-team.md). Akceptacja strategii nie jest akceptacją płatnego API ani dowodem wyników biznesowych. Nazwa pliku pozostaje niezmieniona dla zgodności istniejących odnośników; wersję dokumentu określa nagłówek.
+
+### Rozszerzenie współpracy w wersji 0.3
+
+Nowe kampanie mają adaptacyjny graf typowanych zadań i zależności, dwukierunkowe
+wiadomości oraz wspólną pamięć PostgreSQL. Manager planuje, deleguje i nadzoruje;
+Reviewer zachowuje niezależne pierwsze oceny, weto, reanalizy i bezpośrednie rekomendacje
+dla właściciela. Konflikty mają najwyżej 3 rundy, a poprawki Creator ↔ Quality domyślnie
+2, najwyżej 3. Wszystkie kroki korzystają z istniejącej kolejki, limitów i akceptacji.
+Nie jest wymagana stała kolejność ról ani hierarchia komunikacji. Dotychczasowe kampanie
+zachowują tryb legacy. Publikacja, płatne wykonanie i aktywacja instrukcji nadal wymagają
+osobnych zgód; tekst zadania ani pamięć ich nie zastępują.
+
+Szczegóły: [protokół współpracy](agent-collaboration.md) i
+[struktura projektu](PROJECT_STRUCTURE.md). Migracja `0005` została zastosowana po kopii
+DEV i weryfikacji na izolowanej bazie. Kod wdrożono po buildzie oraz ograniczonych
+sprawdzeniach Ruff, Mock i HTTP. Pełna regresja jest odroczona; historyczne wyniki testów
+dotyczą wcześniejszej wersji. Stan, decyzje i roadmapa: [MASTERMIND](MASTERMIND.md).
 
 ## 1. Misja i kryteria sukcesu
 

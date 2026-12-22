@@ -51,6 +51,25 @@ def persist_result(session, job, outcome):
     provided = {s["id"] for s in context.get("sources", [])}
     if set(refs) - provided:
         raise DomainError("evidence_not_in_input")
+    if snapshot.get("team_phase") == "communication":
+        from app.team_memory import result_fact
+
+        result["simulation"] = snapshot["route"]["provider"] == "mock"
+        result_fact(session, job, result)
+        session.add(
+            AgentMemory(
+                agent_id=job.agent_id,
+                job_id=job.id,
+                workflow_id=uuid.UUID(snapshot["workflow_id"]),
+                content={
+                    "role": role,
+                    "communication_only": True,
+                    "result": result,
+                    "prompt_id": snapshot["prompt_id"],
+                },
+            )
+        )
+        return
     if role == "market_research":
         for finding in result["findings"]:
             observations = [
@@ -173,6 +192,9 @@ def persist_result(session, job, outcome):
             )
     # Simulation is persisted explicitly, including in memory and API results.
     result["simulation"] = snapshot["route"]["provider"] == "mock"
+    from app.team_memory import result_fact
+
+    result_fact(session, job, result)
     session.add(
         AgentMemory(
             agent_id=job.agent_id,

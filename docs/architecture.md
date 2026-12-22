@@ -1,5 +1,9 @@
 # Architektura etapu 1
 
+Opis historycznej infrastruktury. Aktualne rozszerzenie korzysta z tej samej kolejki
+i PostgreSQL: [adaptacyjna współpraca](agent-collaboration.md) oraz
+[struktura projektu](PROJECT_STRUCTURE.md). Schemat współpracy wymaga migracji `0005`.
+
 ```mermaid
 flowchart LR
     Owner[Właściciel / lokalny klient] -->|Bearer token, 8100| API[FastAPI]

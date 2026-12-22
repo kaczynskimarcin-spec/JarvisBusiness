@@ -3,7 +3,12 @@ from typing import Literal
 from pydantic import Field
 
 from app.agent_schemas import AgentOutput, StrictModel
+from app.collaboration_contracts import CollaborationOutput
 from app.product_specs import ProductSpec
+
+
+class CollaborativeOutput(StrictModel):
+    collaboration: CollaborationOutput | None = None
 
 
 class Finding(StrictModel):
@@ -17,18 +22,18 @@ class Finding(StrictModel):
     unknowns: list[str]
 
 
-class ResearchOutput(StrictModel):
+class ResearchOutput(CollaborativeOutput):
     findings: list[Finding]
     limitations: list[str]
 
 
-class FinancialOutput(StrictModel):
+class FinancialOutput(CollaborativeOutput):
     interpretation: str
     risks: list[str]
     decision: Literal["viable", "conditional", "not_viable", "insufficient_data"]
 
 
-class DecisionOutput(StrictModel):
+class DecisionOutput(CollaborativeOutput):
     recommendation: Literal["proceed", "research_more", "reject"]
     reasons: list[str]
     evidence_ids: list[str]
@@ -41,7 +46,7 @@ class ProductSection(StrictModel):
     body: str
 
 
-class ProductOutput(StrictModel):
+class ProductOutput(CollaborativeOutput):
     title: str
     description: str
     sections: list[ProductSection] = Field(min_length=2, max_length=30)
@@ -55,14 +60,14 @@ class Issue(StrictModel):
     description: str
 
 
-class QualityOutput(StrictModel):
+class QualityOutput(CollaborativeOutput):
     verdict: Literal["pass", "fail"]
     issues: list[Issue]
     checks: list[str]
     limitations: list[str]
 
 
-class MarketingOutput(StrictModel):
+class MarketingOutput(CollaborativeOutput):
     title: str
     description: str
     keywords: list[str]
@@ -70,7 +75,7 @@ class MarketingOutput(StrictModel):
     claims_to_verify: list[str]
 
 
-class PerformanceOutput(StrictModel):
+class PerformanceOutput(CollaborativeOutput):
     data_status: Literal["observed", "no_data"]
     interpretation: str
     next_experiments: list[str]
@@ -86,7 +91,7 @@ class Improvement(StrictModel):
     risks: list[str]
 
 
-class LearningOutput(StrictModel):
+class LearningOutput(CollaborativeOutput):
     proposals: list[Improvement] = Field(max_length=3)
     evidence_summary: str
     limitations: list[str]

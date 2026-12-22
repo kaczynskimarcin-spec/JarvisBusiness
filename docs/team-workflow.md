@@ -1,5 +1,11 @@
 # Zespół i współpraca
 
+Aktualizacja źródeł 2026-12-22: nowe kampanie korzystają domyślnie z adaptacyjnego grafu
+zadań. [Protokół współpracy](agent-collaboration.md) opisuje komunikację, niezależne
+oceny, konflikty i poprawki. Migracja `0005` oraz kod są wdrożone w DEV po weryfikacji
+kopii i ograniczonym smoke; pełna regresja jest odroczona. Starsze kampanie zachowują
+kontroler legacy. Aktualny stan: [MASTERMIND](MASTERMIND.md).
+
 ## Zaakceptowana strategia
 
 Wspólny profil [`global-digital-products-v1`](../config/business_strategy.json) określa
@@ -55,8 +61,9 @@ brak zmian budżetów, tras OpenAI i uprawnień. Stos DEV nie był przebudowywan
 
 Role instalowane są z `config/team.json`, wspólnej polityki `prompts/common.md`
 i osobnej szczegółowej instrukcji. Pydantic w `app/role_contracts.py` definiuje schematy
-wyników, a `agent_memories` utrwala wynik, workflow i wersję. Model nie może delegować
-dowolnych zadań ani dodawać etapów. W wersji MOCK nie udajemy biznesowych wyników.
+wyników, a `agent_memories` utrwala wynik, workflow i wersję. W trybie adaptive modele
+proponują typowane zadania i wiadomości; host waliduje je przed dodaniem do kolejki.
+W wersji MOCK nie udajemy biznesowych wyników.
 
 Każda rola ma osobny walidowany kontrakt wejścia w `app/role_inputs.py`.
 `GET /v1/agents/{id}/contracts` publikuje schematy wejścia/wyjścia. Kolejne zadania
@@ -78,7 +85,7 @@ historię jawnie w dedykowanym pakiecie. Ewaluacje nie zasilają kontekstu kolej
 | Performance | rzeczywiste importy i KPI; brak danych nie jest zerową sprzedażą |
 | Learning | hipoteza, pełny kandydat instrukcji, minimum 20 przypadków, ryzyka i plan oceny |
 
-## DAG
+## Poprzedni DAG (tryb legacy)
 
 ```mermaid
 flowchart TD
@@ -99,7 +106,7 @@ flowchart TD
 ```
 
 Manager i Reviewer mają identyczne bajtowo pakiety źródeł, researchu i obliczeń.
-Pierwszy Reviewer nie otrzymuje rekomendacji Managera. Żadne wyjście modelu nie dodaje
+Pierwszy Reviewer nie otrzymuje rekomendacji Managera. W trybie legacy wyjście modelu nie dodaje
 nowych węzłów DAG. Etapy mają unikalność `(workflow_id, stage)`, zadania są idempotentne,
 liczba etapów i deadline są ograniczone. Pauza blokuje nowe claimy workflow; aktualny
 ograniczony krok może się zakończyć. Stop żąda zakończenia procesu i blokuje kolejne

@@ -14,7 +14,9 @@ from app.models import Agent, Approval, BudgetReservation, CostEntry, Job, Promp
 from app.registry import audit, get_agent
 
 
-def enqueue_agent(session, request: AgentJobCreate, key, settings, *, evaluation_prompt=None):
+def enqueue_agent(
+    session, request: AgentJobCreate, key, settings, *, evaluation_prompt=None, team_task=None
+):
     from app.role_contracts import output_contract
     from app.tools import validate_tools
 
@@ -33,6 +35,15 @@ def enqueue_agent(session, request: AgentJobCreate, key, settings, *, evaluation
             raise DomainError("idempotency_conflict")
         return existing, False
     agent = get_agent(session, request.agent_id)
+    if request.workflow_id and team_task is None:
+        from app.models import Workflow
+
+        try:
+            workflow = session.get(Workflow, uuid.UUID(request.workflow_id))
+        except ValueError:
+            raise DomainError("invalid_workflow_id", 422) from None
+        if workflow and workflow.brief.get("orchestration") == "adaptive":
+            raise DomainError("team_task_admission_required", 403)
     if not agent.enabled or "ai:invoke" not in agent.permissions:
         raise DomainError("agent_disabled_or_forbidden", 403)
     if request.provider not in agent.allowed_providers:
@@ -71,6 +82,22 @@ def enqueue_agent(session, request: AgentJobCreate, key, settings, *, evaluation
             raise DomainError("invalid_role_input", 422) from None
         # Memory is host-owned data. Caller-supplied memory never grants prior evidence.
         context.pop("agent_memory", None)
+        context.pop("coordination", None)
+        context.pop("shared_experience", None)
+        if team_task is not None:
+            from app.collaboration import enrich_input
+            from app.models import Workflow
+
+            workflow = session.get(Workflow, team_task.workflow_id)
+            if (
+                not workflow
+                or workflow.brief.get("orchestration") != "adaptive"
+                or str(workflow.id) != request.workflow_id
+                or team_task.agent_id != agent.id
+                or team_task.job_id is not None
+            ):
+                raise DomainError("invalid_team_task_admission", 403)
+            context = enrich_input(session, workflow, team_task, context, agent)
         if agent.role == "quality" and context.get("artifact_id"):
             from app.products import quality_context
 
@@ -109,17 +136,62 @@ def enqueue_agent(session, request: AgentJobCreate, key, settings, *, evaluation
                 for row in memories
             ]
         request = request.model_copy(update={"text": json.dumps(context, ensure_ascii=False)})
-    route = choose_route(
-        session, agent, request, prompt, output_contract(agent.role).model_json_schema()
-    )
+    effective_instructions = prompt.content
+    policy_hash = None
+    if team_task is not None:
+        from app.collaboration_contracts import POLICY, POLICY_VERSION
+
+        effective_instructions += "\n\n" + POLICY
+        policy_hash = hashlib.sha256(POLICY.encode()).hexdigest()
+    from types import SimpleNamespace
+
+    output_schema = output_contract(agent.role).model_json_schema()
+
+    def select_route(candidate):
+        return choose_route(
+            session,
+            agent,
+            candidate,
+            SimpleNamespace(content=effective_instructions),
+            output_schema,
+        )
+
+    omitted_context = []
+    try:
+        route = select_route(request)
+    except DomainError as exc:
+        if (
+            exc.code != "no_affordable_route"
+            or team_task is None
+            or team_task.phase == "initial_assessment"
+        ):
+            raise
+        from app.collaboration import optional_context_variants
+
+        for candidate, omitted in optional_context_variants(context):
+            compact_request = request.model_copy(
+                update={
+                    "text": json.dumps(candidate, ensure_ascii=False),
+                }
+            )
+            try:
+                route = select_route(compact_request)
+            except DomainError as compact_error:
+                if compact_error.code != "no_affordable_route":
+                    raise
+            else:
+                request, omitted_context = compact_request, omitted
+                break
+        else:
+            raise exc
     snapshot = {
         "agent_id": agent.id,
         "role": agent.role,
         "policy_revision": agent.policy_revision,
         "prompt_id": str(prompt.id),
         "instruction_version": str(prompt.version),
-        "instruction_hash": prompt.content_hash,
-        "instructions": prompt.content,
+        "instruction_hash": hashlib.sha256(effective_instructions.encode()).hexdigest(),
+        "instructions": effective_instructions,
         "route": route,
         "tools": [tool.model_dump() for tool in request.tools],
         "allowed_tools": agent.allowed_tools,
@@ -128,6 +200,15 @@ def enqueue_agent(session, request: AgentJobCreate, key, settings, *, evaluation
         "stage": request.stage,
         "evaluation": evaluation_prompt is not None,
     }
+    if team_task is not None:
+        snapshot.update(
+            team_task_id=str(team_task.id),
+            team_phase=team_task.phase,
+            base_instruction_hash=prompt.content_hash,
+            coordination_policy_version=POLICY_VERSION,
+            coordination_policy_hash=policy_hash,
+            omitted_context=omitted_context,
+        )
     job = Job(
         id=uuid.uuid4(),
         kind="agent.execute",
@@ -191,6 +272,10 @@ def validate_execution(session, job, settings, *, paid_dispatch=False):
     from app.tools import validate_tools
 
     snapshot = job.execution_snapshot
+    if snapshot.get("team_task_id"):
+        from app.collaboration import validate_task_execution
+
+        validate_task_execution(session, job)
     agent = session.get(Agent, job.agent_id)
     if (
         agent is None

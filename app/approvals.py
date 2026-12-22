@@ -48,6 +48,10 @@ def decide(session, approval_id, decision):
         from app.products import check_acceptance
 
         check_acceptance(session, approval)
+    elif approval.kind == "collaboration_resolution":
+        from app.collaboration import apply_resolution
+
+        apply_resolution(session, approval)
     elif approval.kind in {"workflow_product", "schedule_activation"}:
         from app.workflows import apply_approval
 
@@ -72,6 +76,10 @@ def expire_pending(session):
             job = session.get(Job, approval.job_id)
             if job and job.status == "waiting_approval":
                 job.status, job.error_code = "failed", "approval_expired"
+        elif approval.kind == "collaboration_resolution":
+            from app.collaboration import apply_resolution
+
+            apply_resolution(session, approval)
         elif approval.kind in {"workflow_product", "schedule_activation"}:
             from app.workflows import apply_approval
 

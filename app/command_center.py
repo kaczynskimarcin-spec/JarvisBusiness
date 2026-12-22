@@ -21,6 +21,7 @@ from app.models import (
     PromptVersion,
     Run,
     SourceObservation,
+    TeamTask,
     WorkerHeartbeat,
     Workflow,
     WorkflowStage,
@@ -245,6 +246,20 @@ def snapshot(session, settings, workflow_id=None):
         name: next((job for stage, job in stages if stage.stage == name), None)
         for name in ("manager", "reviewer")
     }
+    team_tasks = []
+    if selected and selected.brief.get("orchestration") == "adaptive":
+        team_tasks = session.scalars(
+            select(TeamTask)
+            .where(TeamTask.workflow_id == selected.id)
+            .order_by(TeamTask.created_at, TeamTask.id)
+        ).all()
+        for task in team_tasks:
+            if task.phase == "initial_assessment" and task.job_id:
+                role = session.get(Agent, task.agent_id).role
+                if role in {"manager", "independent_reviewer"}:
+                    decisions["manager" if role == "manager" else "reviewer"] = session.get(
+                        Job, task.job_id
+                    )
     events = session.scalars(
         select(AuditEvent).order_by(AuditEvent.created_at.desc(), AuditEvent.id.desc()).limit(120)
     ).all()
@@ -301,7 +316,9 @@ def snapshot(session, settings, workflow_id=None):
             "status": selected.status,
             "provider": selected.provider,
             "completed_stages": sum(j.status == "succeeded" for _, j in stages),
-            "total_stages": 3
+            "total_stages": len(team_tasks)
+            if selected.brief.get("orchestration") == "adaptive"
+            else 3
             if selected.brief.get("purpose") == "strategy"
             else 5
             if selected.brief.get("purpose") == "research"

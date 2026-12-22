@@ -255,6 +255,98 @@ class AgentMemory(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
 
+class TeamTask(Base):
+    __tablename__ = "team_tasks"
+    __table_args__ = (
+        UniqueConstraint("workflow_id", "key"),
+        CheckConstraint("depth BETWEEN 0 AND 4 AND revision BETWEEN 0 AND 3"),
+        CheckConstraint("status IN ('pending','submitted','succeeded','failed')"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    workflow_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workflows.id"), index=True)
+    key: Mapped[str] = mapped_column(String(24))
+    agent_id: Mapped[str] = mapped_column(ForeignKey("agents.id"))
+    kind: Mapped[str] = mapped_column(String(24))
+    goal: Mapped[str] = mapped_column(Text)
+    specification: Mapped[dict] = mapped_column(JSONB)
+    parent_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("team_tasks.id"))
+    job_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("jobs.id"), unique=True)
+    status: Mapped[str] = mapped_column(String(16), default="pending")
+    accepted: Mapped[bool] = mapped_column(default=False)
+    processed: Mapped[bool] = mapped_column(default=False)
+    depth: Mapped[int] = mapped_column(default=0)
+    revision: Mapped[int] = mapped_column(default=0)
+    phase: Mapped[str] = mapped_column(String(32), default="work")
+    frozen_input: Mapped[dict | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TaskDependency(Base):
+    __tablename__ = "task_dependencies"
+    __table_args__ = (
+        CheckConstraint("task_id != depends_on_id"),
+        CheckConstraint("condition IN ('accepted','completed')"),
+    )
+    task_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("team_tasks.id"), primary_key=True)
+    depends_on_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("team_tasks.id"), primary_key=True)
+    condition: Mapped[str] = mapped_column(String(16), default="accepted")
+
+
+class AgentMessage(Base):
+    __tablename__ = "agent_messages"
+    __table_args__ = (UniqueConstraint("workflow_id", "event_key"),)
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    workflow_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workflows.id"), index=True)
+    task_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("team_tasks.id"))
+    job_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("jobs.id"))
+    sender: Mapped[str] = mapped_column(String(64))
+    recipient: Mapped[str] = mapped_column(String(64))
+    kind: Mapped[str] = mapped_column(String(32))
+    body: Mapped[str] = mapped_column(Text)
+    reply_to_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("agent_messages.id"))
+    event_key: Mapped[str] = mapped_column(String(96))
+    simulation: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class TaskConflict(Base):
+    __tablename__ = "task_conflicts"
+    __table_args__ = (
+        UniqueConstraint("workflow_id", "topic"),
+        CheckConstraint("round BETWEEN 0 AND 3"),
+        CheckConstraint("status IN ('open','resolved','escalated')"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    workflow_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("workflows.id"), index=True)
+    topic: Mapped[str] = mapped_column(String(64))
+    round: Mapped[int] = mapped_column(default=0)
+    status: Mapped[str] = mapped_column(String(16), default="open")
+    state: Mapped[dict] = mapped_column(JSONB, default=dict)
+    approval_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("approvals.id"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class SharedExperience(Base):
+    __tablename__ = "shared_experiences"
+    __table_args__ = (
+        UniqueConstraint("event_key"),
+        CheckConstraint(
+            "kind IN ('plan','experience','decision','conflict','outcome','lesson','failure')"
+        ),
+        Index("ix_shared_experiences_scope", "workflow_id", "kind", "created_at"),
+    )
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    event_key: Mapped[str] = mapped_column(String(120))
+    workflow_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("workflows.id"))
+    task_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("team_tasks.id"))
+    job_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("jobs.id"))
+    agent_id: Mapped[str | None] = mapped_column(ForeignKey("agents.id"))
+    kind: Mapped[str] = mapped_column(String(24))
+    content: Mapped[dict] = mapped_column(JSONB)
+    simulation: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class SourceObservation(Base):
     __tablename__ = "source_observations"
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)

@@ -1,4 +1,9 @@
-# Quality v3 — actual stored file validation
+# Quality v4 — actual stored file validation and feedback
+
+Coordination and revisions: validate the saved files for the supplied product artifact.
+Report actionable critical findings and distinguish observed checks from recommendations.
+A failed verdict requests a bounded Creator revision through the host; do not approve based
+only on assurances, change acceptance criteria, or create an unbounded repair loop.
 
 Responsibility: independently test the delivered artifact against the approved brief and
 declared format. Read actual deterministic file checks supplied by the host. A creator's

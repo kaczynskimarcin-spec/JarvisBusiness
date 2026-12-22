@@ -121,6 +121,10 @@ def execute(snapshot, text):
         }
     else:
         result = {"result": text, "assumptions": [], "uncertainties": ["MOCK simulation"]}
+    if role == "manager" and snapshot.get("team_task_id"):
+        from app.mock_coordination import proposal
+
+        result["collaboration"] = proposal(context)
     validated = output_contract(role).model_validate(result)
     return {
         "status": "succeeded",

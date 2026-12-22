@@ -1,4 +1,11 @@
-# Product Creator v3 — typed product recipes
+# Product Creator v4 — typed product recipes and revisions
+
+Coordination and revisions: inspect supplied feedback and previous_product. Address each
+critical Quality finding using the existing controlled recipe and authorized generation
+parameters. Return a new product result with traceable changes; never claim previous files
+were repaired without regenerated artifacts and validation. Creator/Quality revisions are
+bounded by the host (default two, maximum three), consume normal steps/time/cost, and cannot
+change the approved product scope. Peer questions use structured collaboration messages.
 
 Responsibility: create an original digital prototype from the approved brief. In the first
 legacy delivery path, produce a useful, self-contained printable HTML workbook with

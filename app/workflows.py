@@ -64,7 +64,20 @@ def create_workflow(session, request, key):
 
 def apply_approval(session, approval):
     if approval.kind == "workflow_product":
-        workflow = session.get(Workflow, uuid.UUID(approval.payload["workflow_id"]))
+        workflow = session.scalar(
+            select(Workflow)
+            .where(Workflow.id == uuid.UUID(approval.payload["workflow_id"]))
+            .with_for_update(key_share=True)
+        )
+        if workflow and workflow.brief.get("orchestration") == "adaptive":
+            if workflow.status != "waiting_approval" or workflow.gate_approval_id != approval.id:
+                if approval.status == "expired":
+                    return
+                raise DomainError("stale_product_approval")
+            if approval.status == "approved" and workflow.deadline <= session.scalar(
+                select(func.now())
+            ):
+                raise DomainError("workflow_deadline")
         if workflow is None or workflow.status != "waiting_approval":
             raise DomainError("workflow_not_awaiting_approval")
         workflow.status = "running" if approval.status == "approved" else "stopped"
@@ -93,9 +106,21 @@ def advance_workflows(factory, settings):
         ).all()
         for workflow in workflows:
             try:
-                advance_one(session, workflow, settings)
+                with session.begin_nested():
+                    advance_one(session, workflow, settings)
             except DomainError as exc:
                 workflow.status, workflow.error_code = "failed", exc.code
+                if workflow.brief.get("orchestration") == "adaptive":
+                    from app.team_memory import remember
+
+                    remember(
+                        session,
+                        f"workflow:{workflow.id}:failed",
+                        "failure",
+                        {"summary": exc.code},
+                        workflow_id=workflow.id,
+                        simulation=workflow.provider == "mock",
+                    )
                 audit(
                     session,
                     "workflow.failed",
@@ -106,6 +131,11 @@ def advance_workflows(factory, settings):
 
 
 def advance_one(session, workflow, settings):
+    if workflow.brief.get("orchestration") == "adaptive":
+        from app.collaboration import advance_adaptive
+
+        advance_adaptive(session, workflow, settings)
+        return
     if workflow.deadline <= session.scalar(select(func.now())):
         workflow.status, workflow.error_code = "failed", "workflow_deadline"
         return

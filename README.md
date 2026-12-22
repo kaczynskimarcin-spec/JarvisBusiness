@@ -139,6 +139,11 @@ Szczegóły w [planie testu](docs/live-test-plan.md). Nie włączaj LIVE dla ca�
 
 ## Struktura i dokumentacja
 
+Rozszerzenie współpracy agentów i migracja `0005` są wdrożone w DEV po kopii bazy
+i ograniczonych sprawdzeniach; pełna regresja jest odroczona. Nowe kampanie używają
+`adaptive`, wcześniejsze zachowują `legacy`. [Protokół](docs/agent-collaboration.md)
+opisuje ograniczenia.
+
 `app/` — API, registry, router, budżety, approval, role, workflow, providerzy i narzędzia.
 
 `config/`, `prompts/` — konfigurowalne modele, ceny, role i indywidualne instrukcje.
@@ -148,6 +153,9 @@ Szczegóły w [planie testu](docs/live-test-plan.md). Nie włączaj LIVE dla ca�
 `migrations/`, `tests/`, `scripts/`, `n8n/`, `.github/workflows/` — migracje, weryfikacja i obsługa.
 
 - [Silnik i bezpieczeństwo](docs/stage2-engine.md)
+- [MASTERMIND: wizja, decyzje, stan i roadmapa](docs/MASTERMIND.md)
+- [Struktura projektu](docs/PROJECT_STRUCTURE.md)
+- [Adaptacyjne zadania i komunikacja](docs/agent-collaboration.md)
 - [Zespół i kontrakty współpracy](docs/team-workflow.md)
 - [Status integracji](docs/integrations.md)
 - [Gotowość pierwszego rzeczywistego cyklu](docs/first-real-cycle.md)

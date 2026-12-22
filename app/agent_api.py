@@ -62,6 +62,9 @@ def router(factory, settings, authorize, owner):
     from app.products import router as products_router
 
     api.include_router(products_router(factory, settings, owner))
+    from app.team_api import router as team_router
+
+    api.include_router(team_router(factory, owner))
     owner_only = [Depends(owner)]
 
     @api.get("/system")
