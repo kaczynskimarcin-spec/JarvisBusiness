@@ -4,7 +4,10 @@ import "./style.css";
 import "./layout.css";
 import CommandCenter from "./CommandCenter";
 import Products from "./Products";
+import { CampaignList, ResearchRanking, ApprovalsView } from "./BusinessViews";
 import "./command.css";
+import "./login.css";
+import "./workspace.css";
 
 type Row = Record<string, any>;
 type Data = {
@@ -25,17 +28,19 @@ type Data = {
 const pages = [
   ["overview", "Centrum operacyjne", "◈"],
   ["agents", "Zespół agentów", "◉"],
-  ["workflows", "Przepływy pracy", "⇢"],
+  ["workflows", "Procesy", "⇢"],
   ["products", "Produkty", "◇"],
-  ["research", "Research i źródła", "⌕"],
-  ["approvals", "Decyzje właściciela", "✓"],
-  ["budgets", "Budżet i koszty", "◷"],
+  ["research", "Research", "⌕"],
+  ["approvals", "Akceptacje", "✓"],
+  ["budgets", "Finanse", "◷"],
   ["routes", "Modele i routing", "⌘"],
   ["prompts", "Instrukcje i wersje", "≡"],
   ["learning", "Wnioski i rozwój", "↗"],
   ["schedules", "Harmonogramy", "▦"],
   ["audit", "Dziennik zdarzeń", "☷"],
 ];
+const primaryNavigation = ["overview", "workflows", "products", "research", "approvals", "budgets"];
+const configurationNavigation = ["agents", "routes", "prompts", "learning", "schedules", "audit"];
 const empty: Data = {
   system: {},
   agents: [],
@@ -73,6 +78,18 @@ function App() {
     [data, setData] = useState<Data>(empty),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
+  const [navigationOpen, setNavigationOpen] = useState(false);
+  const [configurationOpen, setConfigurationOpen] = useState(false);
+  useEffect(() => {
+    setNavigationOpen(false);
+    if (configurationNavigation.includes(page)) setConfigurationOpen(true);
+  }, [page]);
+  useEffect(() => {
+    if (!navigationOpen) return;
+    const toggle = document.querySelector<HTMLButtonElement>(".mobile-navigation-toggle");
+    document.getElementById("workspace-navigation")?.querySelector<HTMLButtonElement>("nav button")?.focus();
+    return () => toggle?.focus();
+  }, [navigationOpen]);
   const [selected, setSelected] = useState<Row | null>(null),
     [agentId, setAgentId] = useState("manager"),
     [prompts, setPrompts] = useState<Row[]>([]);
@@ -187,9 +204,6 @@ function App() {
       setError(String(e));
     }
   }
-  async function inspectWorkflow(id: string) {
-    await action(async () => setSelected(await request("workflows/" + id)));
-  }
   async function download(id: string) {
     const res = await fetch("/v1/artifacts/" + id + "/download", {
       headers: { Authorization: "Bearer " + token },
@@ -208,65 +222,116 @@ function App() {
   const current = pages.find((p) => p[0] === page)!;
   const selectedAgent = data.agents.find((a) => a.id === agentId);
   const ownerWrite = !owner || busy;
+  const navigationItems = (keys: string[]) => keys.map((key) => {
+    const item = pages.find(([id]) => id === key)!;
+    return (
+      <button
+        key={key}
+        className={page === key ? "current" : ""}
+        aria-current={page === key ? "page" : undefined}
+        onClick={() => {
+          setPage(key);
+          setNavigationOpen(false);
+          setSelected(null);
+          setJsonInput("");
+        }}
+      >
+        <span aria-hidden="true">{item[2]}</span>
+        {item[1]}
+        {key === "approvals" && pending.length > 0 && <em>{pending.length}</em>}
+      </button>
+    );
+  });
   if (!connected)
     return (
-      <main className="login">
-        <div className="login-art">
-          <span className="wordmark">J / B</span>
-          <p className="eyebrow">JARVIS BUSINESS</p>
-          <h1>
-            Od hipotezy
-            <br />
-            do dowodów.
-          </h1>
-          <p>
-            Twój zespół AI. Jeden przejrzysty proces.
-            <br />
-            Decyzje i budżet pod Twoją kontrolą.
-          </p>
-          <div className="orb" />
-          <small>Lokalne centrum operacyjne · Prywatne dane</small>
+      <main className="login login-access">
+        <div className="login-visual">
+          <img
+            src="/assets/jarvis-login-visor.png"
+            alt="JARVIS Business — futurystyczny hełm z opalizującym wizjerem"
+            width="1539"
+            height="1024"
+            fetchPriority="high"
+          />
         </div>
-        <form onSubmit={login}>
-          <p className="eyebrow">CENTRUM OPERACYJNE</p>
-          <h2>Połącz z JARVIS</h2>
-          <p>
-            Tokeny pozostają w pamięci tej karty. Nie zapisujemy ich w
-            przeglądarce.
-          </p>
-          <label>
-            Token dostępu
-            <input
-              type="password"
-              autoComplete="off"
-              required
-              value={authToken}
-              onChange={(e) => setAuthToken(e.target.value)}
-            />
-          </label>
-          <label>
-            Token właściciela <small>opcjonalnie, do zatwierdzania zmian</small>
-            <input
-              type="password"
-              autoComplete="off"
-              value={authOwner}
-              onChange={(e) => setAuthOwner(e.target.value)}
-            />
-          </label>
-          {error && (
-            <div role="alert" className="error">
-              {error}
-            </div>
-          )}
-          <button className="primary">Otwórz centrum →</button>
-          <small>Domyślny tryb MOCK · Płatne wykonania wyłączone</small>
-        </form>
+        <div className="login-access-panel">
+          <form className="login-access-form" onSubmit={login}>
+            <p className="eyebrow">TWOJE CENTRUM OPERACYJNE</p>
+            <h2>Połącz z JARVIS</h2>
+            <p className="login-intro">
+              Zespół agentów. Jedna przestrzeń do działania.
+            </p>
+            <label>
+              Token dostępu
+              <input
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="Wprowadź token dostępu"
+                required
+                value={authToken}
+                onChange={(e) => setAuthToken(e.target.value)}
+              />
+            </label>
+            <label>
+              <span>
+                Token właściciela <small>Opcjonalnie</small>
+              </span>
+              <input
+                type="password"
+                autoComplete="off"
+                spellCheck={false}
+                placeholder="Wprowadź token właściciela"
+                value={authOwner}
+                onChange={(e) => setAuthOwner(e.target.value)}
+              />
+              <small className="login-field-hint">
+                Wymagany do zatwierdzania zmian.
+              </small>
+            </label>
+            {error && (
+              <div role="alert" className="error">
+                {error}
+              </div>
+            )}
+            <button className="primary" type="submit">
+              Otwórz centrum <span aria-hidden="true">↗</span>
+            </button>
+            <p className="login-privacy">
+              <svg
+                width="16"
+                height="18"
+                viewBox="0 0 16 18"
+                fill="none"
+                aria-hidden="true"
+              >
+                <path
+                  d="M8 1.5 14 4v4.5c0 3.5-2.5 6-6 8-3.5-2-6-4.5-6-8V4l6-2.5Z"
+                  stroke="currentColor"
+                  strokeWidth="1.2"
+                />
+                <path
+                  d="m5 8.5 2 2 4-4"
+                  stroke="currentColor"
+                  strokeWidth="1.2"
+                />
+              </svg>
+              <span>
+                Tokeny pozostają wyłącznie w pamięci tej karty. Nie zapisujemy
+                ich w przeglądarce.
+              </span>
+            </p>
+          </form>
+        </div>
       </main>
     );
   return (
-    <div className="shell">
-      <aside>
-        <a className="brand" href="#" onClick={() => setPage("overview")}>
+    <div className={`shell command-shell${navigationOpen ? " navigation-open" : ""}`} onKeyDown={(e) => {
+      if (e.key === "Escape") setNavigationOpen(false);
+    }}>
+      {navigationOpen && <button className="navigation-backdrop" aria-label="Zamknij nawigację" onClick={() => setNavigationOpen(false)} />}
+      <aside id="workspace-navigation" aria-label="Nawigacja przestrzeni roboczej">
+        <a className="brand" href="#" onClick={(e) => { e.preventDefault(); setPage("overview"); setNavigationOpen(false); }}>
           <b>
             J<span>╱</span>B
           </b>
@@ -274,28 +339,15 @@ function App() {
             JARVIS<small>BUSINESS</small>
           </div>
         </a>
-        <p className="nav-caption">PRZESTRZEŃ ROBOCZA</p>
-        <nav>
-          {pages.map(([key, name, icon]) => (
-            <button
-              key={key}
-              className={page === key ? "current" : ""}
-              onClick={() => {
-                setPage(key);
-                setSelected(null);
-                setJsonInput("");
-              }}
-            >
-              <span>{icon}</span>
-              {name}
-              {key === "approvals" && pending.length > 0 && (
-                <em>{pending.length}</em>
-              )}
-            </button>
-          ))}
+        <nav aria-label="Główna nawigacja">
+          {navigationItems(primaryNavigation)}
+          <button className="configuration-toggle" aria-expanded={configurationOpen} aria-controls="configuration-navigation" onClick={() => setConfigurationOpen((open) => !open)}>
+            <span aria-hidden="true">⌘</span> Konfiguracja <span className="nav-chevron" aria-hidden="true">{configurationOpen ? "−" : "+"}</span>
+          </button>
+          <div id="configuration-navigation" className="configuration-navigation" hidden={!configurationOpen}>{navigationItems(configurationNavigation)}</div>
         </nav>
         <div className="sidebar-bottom">
-          <span className="status-dot" /> System lokalny
+          <span className="sidebar-session-label">PRYWATNA PRZESTRZEŃ</span>
           <small>
             {owner ? "Sesja właściciela" : "Dostęp do odczytu i zleceń"}
           </small>
@@ -313,8 +365,8 @@ function App() {
       </aside>
       <main>
         <header>
+          <button className="mobile-navigation-toggle" aria-label={navigationOpen ? "Zamknij menu" : "Otwórz menu"} aria-expanded={navigationOpen} aria-controls="workspace-navigation" onClick={() => setNavigationOpen((open) => !open)}>☰</button>
           <div>
-            <span className="eyebrow">JARVIS / PRZESTRZEŃ ROBOCZA</span>
             <h1>{current[1]}</h1>
           </div>
           <div className="header-actions">
@@ -322,30 +374,13 @@ function App() {
             <button onClick={() => action(refresh)} disabled={busy}>
               ↻ Odśwież
             </button>
-            <span className="avatar">M</span>
+            <span className="workspace-session">{owner ? "Właściciel" : "Operator"}</span>
           </div>
         </header>
-        <div className="mode-banner">
-          <span>◈</span>
-          <div>
-            <strong>
-              {data.system.mode === "LIVE"
-                ? "Kontrolowane wykonania LIVE"
-                : data.system.mode === "APPROVAL_REQUIRED"
-                  ? "Przygotowanie rzeczywistego eksperymentu — czeka na zgodę"
-                  : "Tryb MOCK — wyniki agentów są symulacją"}
-            </strong>
-            <p>
-              {data.system.mode === "LIVE"
-                ? "Każde płatne zadanie wymaga własnej akceptacji i rezerwacji budżetu."
-                : data.system.mode === "APPROVAL_REQUIRED"
-                  ? "Źródła publiczne są rzeczywiste. Zapytania do modeli wymagają klucza, akceptacji i budżetu. Status wykonania jest zapisany przy każdym wyniku."
-                  : "Obliczenia i pliki są rzeczywiste. Symulacja nie stanowi dowodu sprzedaży ani jakości modelu."}
-            </p>
-          </div>
-          <span className="banner-cost">
-            API: {data.system.paid_calls_enabled ? "wymaga zgody" : "wyłączone"}
-          </span>
+        <div className="business-mode-status" role="status">
+          <span className="mode-indicator" aria-hidden="true" />
+          <strong>{data.system.mode === "LIVE" ? "LIVE" : data.system.mode === "APPROVAL_REQUIRED" ? "Wymagana akceptacja" : "Mock · symulowane wyniki AI"}</strong>
+          <span>API: {data.system.paid_calls_enabled ? "wymaga zgody" : "płatne wywołania wyłączone"}</span>
         </div>
         {error && (
           <div role="alert" className="error">
@@ -473,15 +508,11 @@ function App() {
           </div>
         )}
         {page === "workflows" && (
-          <>
+          <div className="business-workflows">
+            <CampaignList workflows={data.workflows} request={request} perform={action} owner={!!owner} busy={busy} />
+            <details className="panel business-create-campaign">
+              <summary>＋ Nowa kampania · Mock</summary>
             <section className="panel">
-              <div className="section-title">
-                <div>
-                  <span className="eyebrow">NOWY EKSPERYMENT</span>
-                  <h2>Od researchu do prototypu</h2>
-                </div>
-                <Badge value="MOCK" />
-              </div>
               <div className="form-grid">
                 <label>
                   Nazwa eksperymentu
@@ -530,171 +561,18 @@ function App() {
                   )
                 }
               >
-                Uruchom przepływ →
+                Uruchom kampanię Mock
               </button>
             </section>
-            <section className="panel">
-              <h2>Eksperymenty</h2>
-              {data.workflows.length === 0 ? (
-                <Empty text="Nie uruchomiono jeszcze eksperymentu." />
-              ) : (
-                data.workflows.map((w) => (
-                  <div className="list-row" key={w.id}>
-                    <div>
-                      <strong>{w.brief.title}</strong>
-                      <small>
-                        {date(w.created_at)} · {w.provider}
-                      </small>
-                    </div>
-                    <Badge value={w.status} />
-                    <button onClick={() => inspectWorkflow(w.id)}>
-                      Szczegóły ↗
-                    </button>
-                    <button
-                      disabled={
-                        ownerWrite || !["running", "paused"].includes(w.status)
-                      }
-                      onClick={() =>
-                        action(() =>
-                          request("workflows/" + w.id + "/control", {
-                            action: w.status === "paused" ? "resume" : "pause",
-                          }),
-                        )
-                      }
-                    >
-                      {w.status === "paused" ? "Wznów" : "Wstrzymaj"}
-                    </button>
-                    <button
-                      className="danger"
-                      disabled={
-                        ownerWrite ||
-                        ["completed", "stopped", "failed"].includes(w.status)
-                      }
-                      onClick={() =>
-                        action(() =>
-                          request("workflows/" + w.id + "/control", {
-                            action: "stop",
-                          }),
-                        )
-                      }
-                    >
-                      Zatrzymaj
-                    </button>
-                  </div>
-                ))
-              )}
-            </section>
-            {selected?.stages && (
-              <section className="panel">
-                <div className="section-title">
-                  <h2>{selected.brief.title}</h2>
-                  <Badge value={selected.status} />
-                </div>
-                <div className="pipeline">
-                  {selected.stages.map((s: Row) => (
-                    <div key={s.stage}>
-                      <strong>{s.stage}</strong>
-                      <Badge value={s.job.status} />
-                      <details>
-                        <summary>Wynik wykonania</summary>
-                        <Json value={s.job.result || s.job.error_code} />
-                      </details>
-                    </div>
-                  ))}
-                </div>
-                <div className="comparison">
-                  {["manager", "reviewer"].map((role) => {
-                    const stage = selected.stages.find(
-                      (s: Row) => s.stage === role,
-                    );
-                    return (
-                      <article key={role}>
-                        <span className="eyebrow">
-                          NIEZALEŻNA PIERWSZA OCENA
-                        </span>
-                        <h3>{role === "manager" ? "Manager" : "Reviewer"}</h3>
-                        {stage?.job.result ? (
-                          <Json value={stage.job.result} />
-                        ) : (
-                          <p>Oczekiwanie na ocenę</p>
-                        )}
-                      </article>
-                    );
-                  })}
-                </div>
-              </section>
-            )}
-            <section className="panel">
-              <h2>Pliki produktów</h2>
-              {data.artifacts.length === 0 ? (
-                <Empty text="Pliki pojawią się po zatwierdzeniu prototypu i wykonaniu Creator Agenta." />
-              ) : (
-                data.artifacts.map((a) => (
-                  <div className="list-row" key={a.id}>
-                    <div>
-                      <strong>{a.name}</strong>
-                      <small>
-                        {a.manifest.simulation
-                          ? "Prototyp MOCK"
-                          : "Wygenerowany produkt"}{" "}
-                        · QA pliku:{" "}
-                        {a.qa.passed ? "zaliczone" : "wymaga poprawy"}
-                      </small>
-                    </div>
-                    <button onClick={() => action(() => download(a.id))}>
-                      Pobierz pakiet ZIP ↓
-                    </button>
-                  </div>
-                ))
-              )}
-            </section>
-          </>
+            </details>
+          </div>
         )}
         {page === "research" && (
-          <>
+          <div className="business-research">
+            <ResearchRanking request={request} campaign={data.campaign} sources={data.research} />
+            <details className="panel business-source-tools">
+              <summary>Źródła i narzędzia researchu ({data.research.length})</summary>
             <section className="panel">
-              <span className="eyebrow">PIERWSZA KAMPANIA · RESEARCH</span>
-              <h2>100 → 10 → 3: niezależne oceny</h2>
-              <p className="subtle">
-                {data.campaign.jobs?.length
-                  ? `${data.campaign.jobs.length}/23 zadań w ostatnim uruchomieniu.`
-                  : "Kampania przygotowana. Płatne wykonanie oczekuje na klucz i osobną zgodę właściciela."}{" "}
-                Bieżący etap przygotowuje hipotezy produktowe. Publikacja wymaga
-                zgody.
-              </p>
-              <div className="comparison">
-                {["manager", "reviewer"].map((role) => (
-                  <article key={role}>
-                    <h3>
-                      {role === "manager" ? "Manager" : "Independent Reviewer"}
-                    </h3>
-                    {data.campaign[role] ? (
-                      <Json value={data.campaign[role]} />
-                    ) : (
-                      <p>Oczekiwanie na rzeczywistą ocenę</p>
-                    )}
-                  </article>
-                ))}
-              </div>
-              {data.campaign.independent_first_inputs_equal !== null &&
-                data.campaign.independent_first_inputs_equal !== undefined && (
-                  <p>
-                    Zgodność wejść pierwszych ocen:{" "}
-                    {data.campaign.independent_first_inputs_equal
-                      ? "potwierdzona"
-                      : "wymaga sprawdzenia"}
-                  </p>
-                )}
-              {!!data.campaign.jobs?.length && (
-                <details>
-                  <summary>Wyniki i stan zadań kampanii</summary>
-                  <Json value={data.campaign.jobs} />
-                </details>
-              )}
-            </section>
-            <section className="panel">
-              <span className="eyebrow">AUTORYZOWANE ŹRÓDŁA</span>
-              <h2>Zacznij od obserwacji</h2>
               <p className="subtle">
                 Publiczny search HN dostarcza dyskusje o problemach. Nie
                 potwierdza sprzedaży ani wielkości rynku.
@@ -771,7 +649,7 @@ function App() {
               ))}
             </div>
             {!data.research.length && (
-              <Empty text="Brak zapisanych obserwacji. Nie zastępujemy ich wymyślonymi danymi." />
+              <Empty text="Brak zapisanych obserwacji." />
             )}
             {!!data.research.length && (
               <button
@@ -793,92 +671,31 @@ function App() {
                 Pokaż więcej źródeł ({data.research.length} wczytanych)
               </button>
             )}
-          </>
+            </details>
+          </div>
         )}
         {page === "approvals" && (
-          <section className="panel">
-            <h2>Decyzje wymagające Twojej autoryzacji</h2>
-            <p className="subtle">
-              Akceptacja dotyczy dokładnego zakresu i wygasa w podanym terminie.
-              Nie aktywuje innych uprawnień.
-            </p>
-            {data.approvals.length === 0 ? (
-              <Empty text="Brak wniosków o decyzję." />
-            ) : (
-              data.approvals.map((a) => (
-                <article className="approval-card" key={a.id}>
-                  <div className="section-title">
-                    <h3>{a.kind.replaceAll("_", " ")}</h3>
-                    <Badge value={a.status} />
-                  </div>
-                  <p className="subtle">Ważne do {date(a.expires_at)}</p>
-                  <Json value={a.payload} />
-                  {a.status === "pending" && (
-                    <div className="actions">
-                      <button
-                        className="primary"
-                        disabled={ownerWrite}
-                        onClick={() =>
-                          action(() =>
-                            request("approvals/" + a.id + "/decision", {
-                              decision: "approve",
-                              reason:
-                                "Owner approval from dashboard for the displayed scope",
-                            }),
-                          )
-                        }
-                      >
-                        Zatwierdź zakres
-                      </button>
-                      <button
-                        className="danger"
-                        disabled={ownerWrite}
-                        onClick={() =>
-                          action(() =>
-                            request("approvals/" + a.id + "/decision", {
-                              decision: "reject",
-                              reason: "Owner rejected from dashboard",
-                            }),
-                          )
-                        }
-                      >
-                        Odrzuć
-                      </button>
-                    </div>
-                  )}
-                </article>
-              ))
-            )}
-          </section>
+          <ApprovalsView approvals={data.approvals} owner={!!owner} busy={busy} perform={action} request={request} />
         )}
         {page === "budgets" && (
-          <>
-            <section className="stats">
-              <article>
-                <span>Plan pilotażu</span>
-                <strong>
-                  500 <small>PLN</small>
-                </strong>
-                <p>Plan nie jest zgodą na wydatki</p>
-              </article>
+          <div className="business-finances">
+            <section className="stats finance-summary">
               <article>
                 <span>Limit systemu</span>
-                <strong>${money(system?.limit_usd)}</strong>
-                <p>Trwały limit w USD</p>
+                <strong>{system ? `$${money(system.limit_usd)}` : "—"}</strong>
               </article>
               <article>
                 <span>Rezerwacje</span>
-                <strong>${money(system?.held_usd)}</strong>
-                <p>Niepewne koszty pozostają zablokowane</p>
+                <strong>{system ? `$${money(system.held_usd)}` : "—"}</strong>
               </article>
               <article>
-                <span>Rozliczone</span>
-                <strong>${money(system?.spent_usd)}</strong>
-                <p>Bez mieszania walut</p>
+                <span>Wydane na API</span>
+                <strong>{system ? `$${money(system.spent_usd)}` : "—"}</strong>
               </article>
             </section>
+            <div className="finance-context"><span>Plan pilotażu: <strong>500 PLN</strong> · wymaga osobnej zgody na wydatki.</span><span>Sprzedaż i przychody: brak podłączonych danych.</span></div>
             <section className="panel">
-              <h2>Limity i wykorzystanie</h2>
+              <h2>Budżety · USD</h2>
               <div className="table-wrap">
                 <table>
                   <thead>
@@ -893,7 +710,7 @@ function App() {
                   <tbody>
                     {data.budgets.map((b) => (
                       <tr key={b.key}>
-                        <td>{b.key}</td>
+                        <td>{b.key === "system" ? "Cały system" : data.agents.find((a) => `agent:${a.id}` === b.key)?.name || b.key}</td>
                         <td>{money(b.limit_usd)}</td>
                         <td>{money(b.held_usd)}</td>
                         <td>{money(b.spent_usd)}</td>
@@ -906,7 +723,7 @@ function App() {
                 </table>
               </div>
               <details>
-                <summary>Zmień limit jako właściciel</summary>
+                <summary>Zarządzaj limitami · właściciel</summary>
                 <p>
                   Zmiana limitu nie włącza płatnych zapytań. Nie można obniżyć
                   go poniżej kosztów i rezerwacji.
@@ -941,7 +758,7 @@ function App() {
                 </button>
               </details>
             </section>
-          </>
+          </div>
         )}
         {page === "routes" && (
           <section className="panel">
@@ -1207,13 +1024,7 @@ function App() {
             </div>
           </section>
         )}
-        <footer>
-          JARVIS Business{" "}
-          <span>
-            Decyzje oparte na dowodach. Autonomia w wyznaczonych granicach.
-          </span>
-          <small>v0.3 · DEV</small>
-        </footer>
+
       </main>
     </div>
   );

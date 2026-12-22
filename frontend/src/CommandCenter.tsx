@@ -14,15 +14,15 @@ const names: Record<string, string> = {
   learning: "Learning",
 };
 const positions: Record<string, [number, number]> = {
-  "market-research": [125, 115],
-  "financial-analyst": [365, 115],
-  manager: [590, 65],
-  "independent-reviewer": [590, 220],
-  "product-creator": [845, 115],
-  quality: [845, 365],
-  marketing: [590, 425],
-  performance: [365, 425],
-  learning: [125, 365],
+  "market-research": [315, 100],
+  "financial-analyst": [315, 250],
+  performance: [315, 400],
+  manager: [575, 100],
+  "independent-reviewer": [575, 250],
+  learning: [575, 400],
+  "product-creator": [835, 100],
+  quality: [835, 250],
+  marketing: [835, 400],
 };
 const mobilePositions: Record<string, [number, number]> = {
   "market-research": [250, 50],
@@ -512,7 +512,11 @@ export default function CommandCenter({
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
   const [newProcess, setNewProcess] = useState(false),
-    [title, setTitle] = useState("Test współpracy zespołu — Mock");
+    [title, setTitle] = useState("Kampania produktów cyfrowych — Mock");
+  const [mapView, setMapView] = useState("map");
+  const [agentQuery, setAgentQuery] = useState("");
+  const [agentFilter, setAgentFilter] = useState("all");
+  const [highlightedAgent, setHighlightedAgent] = useState<string | null>(null);
   const seen = useRef(new Set<string>()),
     warmed = useRef(false),
     disconnected = useRef(false);
@@ -595,7 +599,7 @@ export default function CommandCenter({
       await fn();
       await onChanged();
       setReload((n) => n + 1);
-      setNotice("Zapisano zmianę. Stan pochodzi z backendu.");
+      setNotice("Zapisano zmianę.");
     } catch (e) {
       setNotice("Nie udało się potwierdzić bieżącego stanu: " + String(e));
     } finally {
@@ -630,6 +634,11 @@ export default function CommandCenter({
       a.status === "pending" && new Date(a.expires_at).getTime() > Date.now(),
   );
   const mapPositions = compact ? mobilePositions : positions;
+  const matchesAgent = (a: Row) =>
+    `${a.name} ${a.model || ""} ${statusNames[a.status] || a.status}`.toLocaleLowerCase("pl-PL").includes(agentQuery.trim().toLocaleLowerCase("pl-PL")) &&
+    (agentFilter === "all" || (agentFilter === "active" ? ["running", "queued", "retrying"].includes(a.status) : ["waiting_approval", "failed", "paused"].includes(a.status)));
+  const matchingAgents = data.agents.filter(matchesAgent);
+  const activeAgents = data.agents.filter((a: Row) => a.status === "running").length;
   return (
     <div className={"command-center" + (stale ? " is-stale" : "")}>
       <div className="cc-toolbar">
@@ -637,11 +646,11 @@ export default function CommandCenter({
           <i />
           {stale
             ? "Brak łączności · dane nieaktualne"
-            : "Połączono z backendem"}
+            : "Aktualne dane"}
           <small>Odczyt {time(data.observed_at)}</small>
         </div>
         <button className="primary" onClick={() => setNewProcess(true)}>
-          ＋ Uruchom proces Mock
+          ＋ Nowa kampania · Mock
         </button>
       </div>
       {stale && (
@@ -668,7 +677,7 @@ export default function CommandCenter({
       <div className="cc-metrics">
         {[
           [
-            "Aktywne zadania",
+            "Zadania w toku",
             `${m.running}`,
             `${m.queued} zadań w kolejce`,
             "◉",
@@ -680,13 +689,13 @@ export default function CommandCenter({
             "↗",
           ],
           [
-            "Akceptacje",
+            "Do akceptacji",
             fmt(m.pending_approvals),
-            "Decyzje pozostają u właściciela",
+            "Oczekujące decyzje właściciela",
             "◇",
           ],
           [
-            "Koszt API / USD",
+            "Koszt API · USD",
             usd(m.spent_usd),
             `${usd(m.held_usd)} zarezerwowane`,
             "$",
@@ -706,7 +715,6 @@ export default function CommandCenter({
         <section className="panel collaboration-panel">
           <div className="section-title">
             <div>
-              <span className="eyebrow">AGENT ORCHESTRATION</span>
               <h2>Mapa współpracy</h2>
             </div>
             <div className="map-legend">
@@ -724,23 +732,43 @@ export default function CommandCenter({
               </span>
             </div>
           </div>
-          <div className="map-caption">
-            <span>9 ról · globalny stan zespołu</span>
-            <span>Przekazania z audytu · {data.mode}</span>
+          <div className="map-controls">
+            <label className="agent-search">
+              <span aria-hidden="true">⌕</span>
+              <input aria-label="Szukaj agenta lub modelu" placeholder="Szukaj agenta lub modelu…" value={agentQuery} onChange={(e) => setAgentQuery(e.target.value)} />
+            </label>
+            <select aria-label="Filtr statusu agentów" value={agentFilter} onChange={(e) => setAgentFilter(e.target.value)}>
+              <option value="all">Wszystkie statusy</option>
+              <option value="active">Aktywne zadania</option>
+              <option value="attention">Wymagają uwagi</option>
+            </select>
+            <div className="map-view-toggle" role="group" aria-label="Widok zespołu">
+              <button aria-pressed={mapView === "map"} onClick={() => setMapView("map")}>Mapa</button>
+              <button aria-pressed={mapView === "list"} onClick={() => setMapView("list")}>Lista</button>
+            </div>
           </div>
+          <div className="map-caption">
+            <span>{matchingAgents.length} / {data.agents.length} agentów · {activeAgents} w pracy</span>
+            <span>{stale ? "Dane nieaktualne" : "Stan backendu"} · {data.mode}</span>
+          </div>
+          {mapView === "map" && <div className="map-column-labels" aria-hidden="true"><span>JARVIS</span><span>Sygnały i wyniki</span><span>Decyzje</span><span>Realizacja</span></div>}
           <div
-            className="map-viewport"
+            className={`map-viewport view-${mapView}`}
             tabIndex={0}
             aria-label="Interaktywna mapa współpracy dziewięciu agentów"
           >
-            <div className="agent-map" data-testid="agent-map">
-              <svg
+            <div className={`agent-map${mapView === "list" ? " agent-list-view" : ""}`} data-testid="agent-map">
+              {mapView === "map" && <svg
                 className="connection-layer"
                 viewBox="0 0 1000 500"
                 preserveAspectRatio="none"
                 aria-hidden="true"
               >
                 <defs>
+                  <linearGradient id="map-flow" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%" stopColor="#9575ff" />
+                    <stop offset="100%" stopColor="#53ddd0" />
+                  </linearGradient>
                   <marker
                     id="map-arrow"
                     markerWidth="6"
@@ -774,6 +802,8 @@ export default function CommandCenter({
                       data-active={pulse ? "true" : "false"}
                       data-source={from}
                       data-target={to}
+                      data-muted={highlightedAgent && highlightedAgent !== from && highlightedAgent !== to ? "true" : "false"}
+                      data-highlighted={highlightedAgent === from || highlightedAgent === to ? "true" : "false"}
                     >
                       <path
                         d={path}
@@ -792,15 +822,19 @@ export default function CommandCenter({
                     </g>
                   );
                 })}
-              </svg>
+              </svg>}
               {data.agents.map((a: Row) => {
                 const pos = mapPositions[a.id];
-                if (!pos) return null;
+                if (!pos || (mapView === "list" && !matchesAgent(a))) return null;
                 return (
                   <button
                     key={a.id}
-                    className={`agent-node state-${a.status}`}
-                    style={{ left: `${pos[0] / 10}%`, top: `${pos[1] / 5}%` }}
+                    className={`agent-node state-${a.status}${matchesAgent(a) ? "" : " is-filtered"}`}
+                    style={mapView === "map" ? { left: `${pos[0] / 10}%`, top: `${pos[1] / 5}%` } : undefined}
+                    onMouseEnter={() => setHighlightedAgent(a.id)}
+                    onMouseLeave={() => setHighlightedAgent(null)}
+                    onFocus={() => setHighlightedAgent(a.id)}
+                    onBlur={() => setHighlightedAgent(null)}
                     onClick={() => {
                       setDetail(null);
                       setSelectedAgent(a.id);
@@ -816,6 +850,7 @@ export default function CommandCenter({
                       <code title={a.model || ""}>
                         {a.model || "Model nieustalony"}
                       </code>
+                      <span className="node-provider">{a.provider === "mock" ? "Mock · symulacja" : a.provider || "Provider nieustalony"}</span>
                     </span>
                     <span className="node-status">
                       <i />
@@ -824,32 +859,30 @@ export default function CommandCenter({
                   </button>
                 );
               })}
-              <div className="map-center-label">
+              {mapView === "map" && <div className="map-center-label">
                 <span className="core-symbol">
-                  J<span>/</span>B
+                  J/B
                 </span>
-                <span>JARVIS BUSINESS</span>
+                <span>Orkiestracja</span>
+                <strong className="core-count">{stale ? "—" : activeAgents}<small>agentów w pracy</small></strong>
                 <small>
-                  {pulses.filter((e) => e.until > Date.now()).length
-                    ? "Zarejestrowano przekazanie"
-                    : "Oczekiwanie na zdarzenia"}
+                  {stale ? "Brak łączności" : pulses.filter((e) => e.until > Date.now()).length ? "Nowe przekazanie" : data.mode}
                 </small>
-              </div>
+              </div>}
             </div>
           </div>
+          {!matchingAgents.length && <p className="map-empty" role="status">Brak agentów spełniających filtry. <button onClick={() => { setAgentQuery(""); setAgentFilter("all"); }}>Wyczyść filtry</button></p>}
           <div className="map-footnote">
             <span>
-              Linie: zależności procesu. Ruch: wyłącznie nowe przekazania
-              zapisane w backendzie.
+              Kliknij agenta, aby zobaczyć zadanie i wyniki.
             </span>
-            <span>Mock = symulowane wyniki AI</span>
+            <span>Ruch = nowe przekazanie</span>
           </div>
         </section>
         <section className="panel cc-events">
           <div className="section-title">
             <div>
-              <span className="eyebrow">ACTIVITY FEED</span>
-              <h2>Dziennik na żywo</h2>
+              <h2>Aktywność na żywo</h2>
             </div>
             <button
               className="icon-button"
@@ -914,18 +947,16 @@ export default function CommandCenter({
             )}
           </div>
           <div className="event-footer">
-            Ostatnie 120 zapisów · aktualizacja co 2 s
+            {stale ? "Brak aktualizacji" : feedPaused ? "Podgląd wstrzymany" : "Na żywo"}
             <button onClick={() => navigate("audit")}>Pełny dziennik ↗</button>
           </div>
         </section>
       </div>
       <section className="panel campaign-strip">
         <div>
-          <span className="eyebrow">BUSINESS PIPELINE</span>
           <h2>Kampania 100 → 10 → 3</h2>
           <p>
-            {campaign.seed_hypotheses} hipotez w planie ·{" "}
-            {campaign.evidence_coverage} z obserwacjami po filtrze tytułu
+            {campaign.evidence_coverage} hipotez z obserwacjami
           </p>
         </div>
         <div className="campaign-stages">
@@ -949,16 +980,14 @@ export default function CommandCenter({
           ))}
         </div>
         <small>
-          Postęp rzeczywistej kampanii. Wykonania Mock nie zwiększają tych
-          liczników. Obecny zakres: research.
+          Rzeczywista kampania · wyniki Mock poza postępem.
         </small>
       </section>
       <div className="cc-lower-grid">
         <section className="panel process-panel">
           <div className="section-title">
             <div>
-              <span className="eyebrow">WORKFLOW CONTROL</span>
-              <h2>Sterowanie procesem</h2>
+              <h2>Wybrana kampania</h2>
             </div>
             {w && <Pill status={w.status} />}
           </div>
@@ -1020,10 +1049,7 @@ export default function CommandCenter({
                   ■ Zatrzymaj proces
                 </button>
               </div>
-              <p className="subtle">
-                Wstrzymanie blokuje kolejne etapy. Bieżące ograniczone wywołanie
-                może się zakończyć.
-              </p>
+              <details><summary>Jak działa wstrzymanie?</summary><p>Blokuje kolejne etapy. Bieżące ograniczone wywołanie może się zakończyć.</p></details>
             </>
           ) : (
             <p className="empty-copy">
@@ -1037,7 +1063,6 @@ export default function CommandCenter({
               const decision = data.decisions[role];
               return (
                 <article key={role}>
-                  <span className="eyebrow">NIEZALEŻNA OCENA</span>
                   <h3>
                     {role === "manager" ? "Manager" : "Independent Reviewer"}
                   </h3>
@@ -1063,20 +1088,19 @@ export default function CommandCenter({
             })}
           </div>
           {data.independent_first_inputs_equal !== null && (
-            <small>
+            <details><summary>Niezależność ocen</summary><small>
               Identyczne wejście pierwszych ocen:{" "}
               {data.independent_first_inputs_equal
                 ? "potwierdzone"
                 : "niezgodne"}
               .
-            </small>
+            </small></details>
           )}
         </section>
         <div>
           <section className="panel compact-approvals">
             <div className="section-title">
               <div>
-                <span className="eyebrow">OWNER GATE</span>
                 <h2>Kolejka akceptacji</h2>
               </div>
               <span className="queue-count">{pending.length}</span>
@@ -1126,21 +1150,14 @@ export default function CommandCenter({
               </article>
             ))}
             {!pending.length && (
-              <p className="empty-copy">
-                Wszystkie decyzje rozpatrzone. Brak oczekujących akceptacji.
-              </p>
+              <p className="empty-copy">Brak oczekujących decyzji.</p>
             )}
             <button onClick={() => navigate("approvals")}>
               Wszystkie decyzje ↗
             </button>
           </section>
-          <section className="panel infrastructure">
-            <div className="section-title">
-              <div>
-                <span className="eyebrow">SYSTEM HEALTH</span>
-                <h2>Infrastruktura</h2>
-              </div>
-            </div>
+          <details className="panel infrastructure">
+            <summary>Stan systemu</summary>
             {[
               ["Backend API", stale ? "offline" : infra.api],
               ["PostgreSQL", stale ? "unknown" : infra.database],
@@ -1175,7 +1192,7 @@ export default function CommandCenter({
                   : Number(m.average_duration_seconds).toFixed(2) + " s"}
               </strong>
             </div>
-          </section>
+          </details>
         </div>
       </div>
       {agent && (
@@ -1197,7 +1214,7 @@ export default function CommandCenter({
         <dialog
           ref={createDialog}
           className="create-dialog"
-          aria-label="Nowy proces Mock"
+          aria-label="Nowa kampania Mock"
           onCancel={() => setNewProcess(false)}
         >
           <form
@@ -1216,16 +1233,14 @@ export default function CommandCenter({
               });
             }}
           >
-            <span className="eyebrow">BEZPŁATNY TEST ZESPOŁU</span>
-            <h2>Nowy proces Mock</h2>
+            <h2>Nowa kampania Mock</h2>
             <p>
-              Praca dziewięciu agentów z symulowanym AI. Bez zapytań OpenAI,
-              płatnych narzędzi i publikacji.
+              Symulowane oceny AI, rzeczywiste pliki. Bez płatnych wywołań i publikacji.
             </p>
             <label>
-              Nazwa procesu
+              Nazwa kampanii
               <input
-                aria-label="Nazwa procesu Mock"
+                aria-label="Nazwa kampanii Mock"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
                 required

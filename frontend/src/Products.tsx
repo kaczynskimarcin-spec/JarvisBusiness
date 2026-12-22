@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import "./products.css";
+import { statusNames } from "./CommandCenter";
 
 type Row = Record<string, any>;
 type Request = (path: string, body?: unknown, method?: string) => Promise<any>;
@@ -21,7 +22,7 @@ const statuses: Record<string, string> = {
   expired: "Decyzja wygasła",
 };
 
-function MeshPreview({ mesh }: { mesh: Row }) {
+function MeshPreview({ mesh, interactive = true }: { mesh: Row; interactive?: boolean }) {
   const ref = useRef<HTMLCanvasElement>(null);
   const [rotation, setRotation] = useState([0.65, 0.65]);
   const [zoom, setZoom] = useState(1);
@@ -91,9 +92,10 @@ function MeshPreview({ mesh }: { mesh: Row }) {
         ref={ref}
         width="640"
         height="460"
-        aria-label="Interaktywny podgląd modelu 3D"
+        aria-label={interactive ? "Interaktywny podgląd modelu 3D" : "Podgląd rzeczywistego modelu 3D"}
         role="img"
         onPointerDown={(e) => {
+          if (!interactive) return;
           drag.current = [e.clientX, e.clientY];
           e.currentTarget.setPointerCapture(e.pointerId);
         }}
@@ -114,7 +116,7 @@ function MeshPreview({ mesh }: { mesh: Row }) {
           drag.current = null;
         }}
       />
-      <div className="product-preview-controls">
+      {interactive && <div className="product-preview-controls">
         <span>Przeciągnij, aby obrócić · mm</span>
         <button
           aria-label="Oddal model"
@@ -136,9 +138,48 @@ function MeshPreview({ mesh }: { mesh: Row }) {
         >
           Reset widoku
         </button>
-      </div>
+      </div>}
     </div>
   );
+}
+
+function ProductThumbnail({ product, request, token }: { product: Row; request: Request; token: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const api = useRef(request);
+  api.current = request;
+  const [visible, setVisible] = useState(false);
+  const [preview, setPreview] = useState<Row | null>(null);
+  const [url, setUrl] = useState("");
+  const [failed, setFailed] = useState(false);
+  const file = product.files.find((f: Row) => f.media_type === "image/png") || product.files.find((f: Row) => f.media_type === "image/svg+xml") || product.files.find((f: Row) => f.name.endsWith(".stl")) || product.files[0];
+  useEffect(() => {
+    if (!ref.current) return;
+    const observer = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) { setVisible(true); observer.disconnect(); } }, { rootMargin: "120px" });
+    observer.observe(ref.current);
+    return () => observer.disconnect();
+  }, []);
+  useEffect(() => {
+    if (!visible || !file) return;
+    const controller = new AbortController();
+    let objectUrl = "";
+    setPreview(null); setUrl(""); setFailed(false);
+    (async () => {
+      const data = await api.current(`products/${product.id}/files/${file.id}/preview`);
+      if (controller.signal.aborted) return;
+      if (data.kind === "binary" && ["image/png", "image/svg+xml"].includes(file.media_type)) {
+        const response = await fetch(`/v1/products/${product.id}/files/${file.id}`, { headers: { Authorization: "Bearer " + token }, signal: controller.signal });
+        if (!response.ok) throw Error("Preview unavailable");
+        objectUrl = URL.createObjectURL(await response.blob());
+        if (controller.signal.aborted) { URL.revokeObjectURL(objectUrl); return; }
+        setUrl(objectUrl);
+      }
+      setPreview(data);
+    })().catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
+  }, [visible, product.id, file?.id, token]);
+  return <div ref={ref} className="product-thumbnail">
+    {url ? <img src={url} alt={product.title + " — podgląd pliku"} /> : preview?.kind === "mesh" ? <MeshPreview mesh={preview} interactive={false} /> : preview?.kind === "sheet" ? <div className="thumbnail-sheet" aria-label="Fragment arkusza">{preview.rows.slice(0, 5).map((row: string[], i: number) => <div key={i}>{row.slice(0, 3).map((value, j) => <span key={j}>{value}</span>)}</div>)}</div> : preview?.kind === "pdf" ? <div className="thumbnail-document"><strong>PDF · {preview.pages} str.</strong><p>{preview.text?.slice(0, 220)}</p></div> : preview?.kind === "json" ? <div className="thumbnail-workflow">{preview.value.nodes?.slice(0, 4).map((n: Row) => <span key={n.id}>{n.name}</span>)}</div> : <span className="thumbnail-placeholder">{failed ? "Podgląd niedostępny" : !file ? "HTML · pakiet do pobrania" : preview ? file.name : "Ładowanie podglądu…"}</span>}
+  </div>;
 }
 
 export default function Products({
@@ -182,6 +223,7 @@ export default function Products({
   const [tab, setTab] = useState("preview"),
     [reason, setReason] = useState("");
   const [loadingPreview, setLoadingPreview] = useState(false);
+  const [view, setView] = useState("portfolio");
   const product = products.find((p) => p.id === selected),
     file = product?.files.find((f: Row) => f.id === fileId);
   async function refresh() {
@@ -191,7 +233,6 @@ export default function Products({
     ]);
     setProducts(items);
     setTools(capability.tools);
-    setSelected((id) => id || items[0]?.id || "");
   }
   useEffect(() => {
     let active = true;
@@ -308,12 +349,8 @@ export default function Products({
   return (
     <div className="products-center">
       <div className="product-intro">
-        <div>
-          <p className="eyebrow">PRODUCT STUDIO / PRIVATE PORTFOLIO</p>
-          <h2>Od projektu do pliku.</h2>
-          <p>Rzeczywiste pliki, sprawdzalne testy i decyzja właściciela.</p>
-        </div>
-        <span className="badge">MOCK · API 0 PLN · bez publikacji</span>
+        <span className="subtle">{view === "create" ? "Ręczny prototyp" : `${products.length} produktów · portfolio prywatne`}</span>
+        <button onClick={() => { setView(view === "create" ? "portfolio" : "create"); setSelected(""); }}>{view === "create" ? "← Portfolio" : "＋ Utwórz ręcznie"}</button>
       </div>
       {error && (
         <div role="alert" className="error">
@@ -325,7 +362,7 @@ export default function Products({
           {message}
         </div>
       )}
-      <form
+      {view === "create" && <form
         className="panel product-build"
         onSubmit={(e) => {
           e.preventDefault();
@@ -336,14 +373,14 @@ export default function Products({
             });
             setJobId(result.job_id);
             setJob(null);
+            setView("portfolio");
             setMessage(
-              "Przekazano do Product Creator. Pliki powstaną w workerze.",
+              "Product Creator przygotowuje pliki.",
             );
           });
         }}
       >
         <div>
-          <p className="eyebrow">BEZPŁATNA PRACOWNIA</p>
           <h3>Nowy prototyp</h3>
           <p className="subtle">
             Receptura v1: taca użytkowa i zestaw biznesowy. Ocena AI jest
@@ -379,11 +416,7 @@ export default function Products({
               />
               <span>
                 {label}
-                <small>
-                  {tools[key]?.available
-                    ? tools[key].version || "gotowe"
-                    : "niedostępne w tym środowisku"}
-                </small>
+                {!tools[key]?.available && <small>Niedostępne</small>}
               </span>
             </label>
           ))}
@@ -427,10 +460,12 @@ export default function Products({
         >
           Utwórz rzeczywiste pliki · 0 PLN
         </button>
+        <details><summary>Narzędzia i wersje</summary><pre>{JSON.stringify(tools, null, 2)}</pre></details>
+      </form>}
         {jobId && (
           <div className="product-job" role="status">
-            <span>Zadanie: {job?.status || "queued"}</span>
-            <code>{jobId.slice(0, 8)}</code>
+            <span>{statusNames[job?.status || "queued"] || job?.status}</span>
+            <details><summary>Id zadania</summary><code>{jobId}</code></details>
             {!["succeeded", "failed"].includes(job?.status) && (
               <button
                 type="button"
@@ -449,15 +484,11 @@ export default function Products({
             )}
           </div>
         )}
-      </form>
-      <div className="product-workspace">
+      {view === "portfolio" && <div className={`product-workspace${product ? " product-show-detail" : ""}`}>
+        {!product &&
         <aside className="panel product-portfolio">
-          <div className="product-list-header">
-            <h3>Portfolio</h3>
-            <span>{products.length} prototypów</span>
-          </div>
           {!products.length && (
-            <p className="subtle">Brak produktów. Utwórz pierwszy prototyp.</p>
+            <p className="subtle">Produkty pojawią się po zakończeniu pracy agentów. Możesz też utworzyć prototyp ręcznie.</p>
           )}
           {products.map((p) => (
             <button
@@ -470,9 +501,8 @@ export default function Products({
                 setTab("preview");
               }}
             >
-              <span className="product-card-icon">◇</span>
+              <ProductThumbnail product={p} request={request} token={token} />
               <strong>{p.title}</strong>
-              <small>{new Date(p.created_at).toLocaleString("pl-PL")}</small>
               <span>
                 {p.files.length || 1} plików ·{" "}
                 {p.qa.passed ? "Testy plików OK" : "QA wymaga poprawy"}
@@ -488,16 +518,15 @@ export default function Products({
               </small>
             </button>
           ))}
-        </aside>
+        </aside>}
+        {product &&
         <section className="panel product-detail">
-          {product ? (
             <>
               <div className="product-detail-heading">
                 <div>
-                  <p className="eyebrow">
-                    ORIGINAL PRODUCT / {product.id.slice(0, 8)}
-                  </p>
+                  <button className="portfolio-back" onClick={() => setSelected("")}>← Portfolio</button>
                   <h3>{product.title}</h3>
+                  <small>{product.manifest.simulation ? "Mock · rzeczywiste pliki, symulowana ocena AI" : "Prototyp"} · nieopublikowany</small>
                 </div>
                 <button
                   disabled={busy}
@@ -593,7 +622,7 @@ export default function Products({
                                 </span>
                               ))}
                             </div>
-                            <pre>{JSON.stringify(preview.value, null, 2)}</pre>
+                            <details><summary>Dane workflow</summary><pre>{JSON.stringify(preview.value, null, 2)}</pre></details>
                           </>
                         ) : preview?.kind === "text" ? (
                           <pre>{preview.value}</pre>
@@ -610,9 +639,9 @@ export default function Products({
                             <div>
                               <strong>{f.name}</strong>
                               <small>
-                                {(f.size_bytes / 1024).toFixed(1)} KB · SHA-256{" "}
-                                {f.sha256.slice(0, 12)}…
+                                {(f.size_bytes / 1024).toFixed(1)} KB
                               </small>
+                              <details><summary>Integralność pliku</summary><code>{f.sha256}</code></details>
                             </div>
                             <button
                               disabled={busy}
@@ -685,7 +714,7 @@ export default function Products({
                                 ),
                               )}
                             </div>
-                            <small>{JSON.stringify(report.details)}</small>
+                            <details><summary>Dane walidacji</summary><pre>{JSON.stringify(report.details, null, 2)}</pre></details>
                           </article>
                         );
                       },
@@ -778,18 +807,8 @@ export default function Products({
                 </div>
               )}
             </>
-          ) : (
-            <div className="product-empty">
-              <span>◇</span>
-              <h3>Twoje produkty pojawią się tutaj</h3>
-              <p>
-                Pliki, raporty i akceptacje są przechowywane przy zadaniach
-                agentów.
-              </p>
-            </div>
-          )}
-        </section>
-      </div>
+        </section>}
+      </div>}
     </div>
   );
 }
