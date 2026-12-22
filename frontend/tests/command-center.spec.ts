@@ -159,7 +159,8 @@ test("command center: backend handoffs, owner decision, pause, resume, stop and 
     .locator(".approval-preview")
     .filter({ hasText: workflowId });
   // The scope is expandable, but its DOM contains the owner-visible workflow identifier.
-  await expect(approval).toHaveCount(1);
+  // The backend can commit just after the dashboard's five-second approval poll.
+  await expect(approval).toHaveCount(1, { timeout: 20000 });
   await approval
     .getByRole("button", { name: "Zatwierdź", exact: true })
     .click();
@@ -291,7 +292,7 @@ test("command center: backend handoffs, owner decision, pause, resume, stop and 
   const rejected = page
     .locator(".approval-preview")
     .filter({ hasText: reject.id });
-  await expect(rejected).toHaveCount(1);
+  await expect(rejected).toHaveCount(1, { timeout: 20000 });
   await rejected.getByRole("button", { name: "Odrzuć", exact: true }).click();
   await expect
     .poll(
