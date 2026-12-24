@@ -1,0 +1,189 @@
+"""Bounded declarative designs: composition is flexible; execution is host-owned."""
+
+from typing import Annotated, Literal
+
+from pydantic import Field, model_validator
+
+from app.agent_schemas import StrictModel
+
+Number = Annotated[float, Field(ge=-500, le=500, allow_inf_nan=False)]
+Size = Annotated[float, Field(gt=0, le=500, allow_inf_nan=False)]
+Name = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,23}$")]
+
+
+class NumericDatum(StrictModel):
+    key: Name
+    value: Annotated[float, Field(ge=-1000000000, le=1000000000, allow_inf_nan=False)] | None
+
+
+class SheetReferenceCase(StrictModel):
+    inputs: list[NumericDatum] = Field(min_length=1, max_length=12)
+    expected: list[NumericDatum] = Field(min_length=1, max_length=12)
+
+    @model_validator(mode="after")
+    def unique(self):
+        if any(
+            len({item.key for item in values}) != len(values)
+            for values in (self.inputs, self.expected)
+        ):
+            raise ValueError("Duplicate reference case key")
+        return self
+
+
+class AcceptanceChecks(StrictModel):
+    sheet_reference_cases: list[SheetReferenceCase] = Field(default_factory=list, max_length=8)
+    min_extents_mm: list[Size] = Field(default_factory=list, max_length=3)
+    max_extents_mm: list[Size] = Field(default_factory=list, max_length=3)
+    min_volume_mm3: float = Field(default=0, ge=0, le=125000000, allow_inf_nan=False)
+    watertight: bool = True
+    required_text: list[str] = Field(default_factory=list, max_length=12)
+    visual_criteria: list[str] = Field(default_factory=list, max_length=8)
+    visual_targets: list[Literal["stl", "step", "blend", "svg", "xlsx", "pdf", "html", "n8n"]] = (
+        Field(default_factory=list, max_length=8)
+    )
+
+    @model_validator(mode="after")
+    def bounded(self):
+        for values in (self.min_extents_mm, self.max_extents_mm):
+            if values and len(values) != 3:
+                raise ValueError("Extents require three axes")
+        if (
+            self.min_extents_mm
+            and self.max_extents_mm
+            and any(
+                low > high
+                for low, high in zip(self.min_extents_mm, self.max_extents_mm, strict=True)
+            )
+        ):
+            raise ValueError("Inverted extent requirements")
+        if any(
+            not value or len(value) > 250 for value in self.required_text + self.visual_criteria
+        ):
+            raise ValueError("Acceptance checks must be bounded and nonempty")
+        return self
+
+
+class DesignBrief(StrictModel):
+    goal: str = Field(min_length=10, max_length=1600)
+    customer: str = Field(min_length=3, max_length=300)
+    constraints: list[str] = Field(default_factory=list, max_length=8)
+    checks: AcceptanceChecks = Field(default_factory=AcceptanceChecks)
+    allowed_adapters: list[str] = Field(default_factory=list, max_length=8)
+    max_revision_rounds: int = Field(default=2, ge=0, le=3)
+
+    @model_validator(mode="after")
+    def bounded(self):
+        if any(not item or len(item) > 300 for item in self.constraints):
+            raise ValueError("Design constraints must be bounded")
+        return self
+
+
+class SolidNode(StrictModel):
+    id: Name
+    operation: Literal["box", "cylinder", "sphere", "union", "difference", "intersection"]
+    inputs: list[Name] = Field(default_factory=list, max_length=4)
+    size_mm: list[Size] = Field(default_factory=lambda: [10, 10, 10], min_length=3, max_length=3)
+    position_mm: list[Number] = Field(default_factory=lambda: [0, 0, 0], min_length=3, max_length=3)
+    rotation_deg: list[Number] = Field(
+        default_factory=lambda: [0, 0, 0], min_length=3, max_length=3
+    )
+
+
+class SolidDesign(StrictModel):
+    nodes: list[SolidNode] = Field(min_length=1, max_length=32)
+    output: Name
+
+    @model_validator(mode="after")
+    def graph(self):
+        depths, work = {}, {}
+        for node in self.nodes:
+            if node.id in depths or any(key not in depths for key in node.inputs):
+                raise ValueError("Solid nodes must form a unique topologically ordered DAG")
+            primitive = node.operation in {"box", "cylinder", "sphere"}
+            if (primitive and node.inputs) or (not primitive and len(node.inputs) < 2):
+                raise ValueError("Invalid operand count")
+            depths[node.id] = 1 + max((depths[key] for key in node.inputs), default=0)
+            work[node.id] = 1 + sum(work[key] for key in node.inputs)
+            if depths[node.id] > 10 or work[node.id] > 128:
+                raise ValueError("Solid expression depth exceeded")
+        if self.output not in depths:
+            raise ValueError("Missing solid output")
+        return self
+
+
+class SheetColumn(StrictModel):
+    key: Name
+    label: str = Field(min_length=1, max_length=80)
+    kind: Literal["text", "number", "calculated"] = "text"
+    operation: Literal["none", "add", "subtract", "multiply", "divide"] = "none"
+    operands: list[Name] = Field(default_factory=list, max_length=2)
+
+
+class SheetDesign(StrictModel):
+    columns: list[SheetColumn] = Field(min_length=1, max_length=12)
+    rows: int = Field(default=20, ge=1, le=200)
+
+    @model_validator(mode="after")
+    def expressions(self):
+        known = {}
+        for column in self.columns:
+            if column.key in known:
+                raise ValueError("Duplicate column")
+            if column.kind == "calculated":
+                if (
+                    column.operation == "none"
+                    or len(column.operands) != 2
+                    or any(
+                        known.get(key) not in {"number", "calculated"} for key in column.operands
+                    )
+                ):
+                    raise ValueError("Calculated columns need two previous numeric operands")
+            elif column.operands or column.operation != "none":
+                raise ValueError("Input columns cannot execute formulas")
+            known[column.key] = column.kind
+        return self
+
+
+class DrawingElement(StrictModel):
+    kind: Literal["rectangle", "ellipse", "line", "text"]
+    x: float = Field(ge=0, le=640, allow_inf_nan=False)
+    y: float = Field(ge=0, le=480, allow_inf_nan=False)
+    width: float = Field(default=20, gt=0, le=640, allow_inf_nan=False)
+    height: float = Field(default=20, gt=0, le=480, allow_inf_nan=False)
+    color: str = Field(default="#14665b", pattern=r"^#[0-9a-fA-F]{6}$")
+    text: str = Field(default="", max_length=200)
+
+    @model_validator(mode="after")
+    def canvas(self):
+        if self.x + self.width > 640 or self.y + self.height > 480:
+            raise ValueError("Drawing element exceeds the canvas")
+        return self
+
+
+class WorkflowLiteral(StrictModel):
+    name: Name
+    value: str = Field(max_length=200)
+
+
+class WorkflowRecord(StrictModel):
+    fields: list[WorkflowLiteral] = Field(min_length=1, max_length=12)
+
+
+class ProductDesign(StrictModel):
+    rationale: str = Field(min_length=10, max_length=1000)
+    preferred_adapters: list[Name] = Field(default_factory=list, max_length=8)
+    solid: SolidDesign | None = None
+    sheet: SheetDesign | None = None
+    drawing: list[DrawingElement] = Field(default_factory=list, max_length=64)
+    # Each stage is a bounded literal record, not n8n expressions or remote operations.
+    workflow_stages: list[WorkflowRecord] = Field(default_factory=list, max_length=8)
+
+    @model_validator(mode="after")
+    def literal_workflow(self):
+        for stage in self.workflow_stages:
+            if len({item.name for item in stage.fields}) != len(stage.fields) or any(
+                any(token in item.value for token in ("{{", "}}", "=", "sk-proj-"))
+                for item in stage.fields
+            ):
+                raise ValueError("Only bounded literal workflow stages are supported")
+        return self

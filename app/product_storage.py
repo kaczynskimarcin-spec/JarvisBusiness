@@ -76,11 +76,12 @@ def store_product(session, job, outcome, context):
             raise DomainError("product_recipe_changed", 422)
         if snapshot.get("production_plan") and snapshot["production_plan"] != plan:
             raise DomainError("product_plan_changed", 403)
-        if (
-            requested
-            and ProductSpec.model_validate(requested).model_dump(mode="json") != plan["requested"]
-        ):
-            raise DomainError("product_requested_recipe_changed", 403)
+        if requested:
+            from app.product_engine import resolve_design
+
+            approved = resolve_design(requested, result.get("generation"))
+            if approved.model_dump(mode="json") != plan["requested"]:
+                raise DomainError("product_requested_recipe_changed", 403)
         if ProductSpec.model_validate(result["generation"]) != spec:
             raise DomainError("product_result_recipe_changed", 422)
         try:

@@ -44,7 +44,12 @@ class OpenAIProvider:
             ):
                 raise ValueError("Only bounded owner-supplied inline images are permitted")
             content.extend(
-                {"type": "input_image", "image_url": item, "detail": "low"} for item in images
+                {
+                    "type": "input_image",
+                    "image_url": item,
+                    "detail": snapshot["route"]["vision"]["detail"],
+                }
+                for item in images
             )
         try:
             response = self.client.responses.create(
@@ -138,7 +143,12 @@ class OpenAIProvider:
             output = contract.model_validate_json(response.output_text)
         except (ValidationError, ValueError):
             return {**outcome, "error_code": "invalid_structured_output"}
-        return {**outcome, "status": "succeeded", "result": output.model_dump(mode="json")}
+        return {
+            **outcome,
+            "status": "succeeded",
+            "result": output.model_dump(mode="json"),
+            "visual_reviewed": bool(images),
+        }
 
     def generate_image(self, *, model, prompt, source=None):
         # Caller must reserve a separately verified image quote; never used by mock workflows.

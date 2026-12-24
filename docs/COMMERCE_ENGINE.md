@@ -1,5 +1,15 @@
 # Commerce Engine
 
+**Zmiana P0 w kodzie, jeszcze niewdrożona:** praca nad ofertą i wynikami dziedziczy
+kampanię z artefaktu. Zgoda ręcznego wydatku rezerwuje jej wspólne konto USD według
+przypiętego konserwatywnego kursu właściciela. Potwierdzenie rozlicza koszt raz;
+przekroczenie blokuje konto. Nierozliczona rezerwacja nie znika po wygaśnięciu zgody.
+Owner-only `POST /v1/commerce/publications/{id}/reconcile` przyjmuje `outcome`
+(`not_executed` albo `failed_action`), `actual_manual_spend` w walucie intentu i
+`provenance_note`. Dla niewykonanej akcji koszt musi być zero. Nie jest to potwierdzenie
+publikacji ani zgoda na automatyczne wydatki. Oferty samodzielne/historyczne bez kampanii
+zachowują poprzedni zakres, bez fikcyjnej rezerwacji wstecz. [MASTERMIND](MASTERMIND.md).
+
 Wdrożono w DEV/8100 **2026-12-24**, schemat `0007`, po backupie i odtworzeniu na
 izolowanej bazie `test-db`. Kontrola migracji, zgodności ORM, zachowania danych,
 build runtime, Ruff i odczytowe HTTP/auth przeszły. Pełnej regresji ani funkcjonalnego
@@ -176,3 +186,12 @@ zatwierdzony zakres API, pełna rezerwacja kosztu/outbox i ograniczony konektor 
 Weryfikacja konkretnych operacji Gumroad i zakresów kont pozostaje przed implementacją
 transportu; Payhip nie otrzyma nieudokumentowanej automatyzacji publikacji.
 UX/UI i pełna regresja pozostają na końcu.
+
+## Zmiana analizy wyników — kod przed walidacją i wdrożeniem
+
+Endpoint performance zachowuje listowy wynik jobów i dodaje feedback_id. Learning
+uruchamia się po Performance, a osobny Reviewer po Learning. Trace raportu obejmuje
+decyzje/wersje produktu/QA/koszty; commerce_source_id pozwala użyć tej samej obserwacji
+w eksperymencie Learning bez drugiego importu metryk. Brak danych nie daje potwierdzonego
+zysku ani poprawy strategii. Zgody na wydatki i publikację pozostają obowiązkowe.
+Nie uruchomiono tej ścieżki, testów, buildów ani API. [Szczegóły](LEARNING_LOOP.md).

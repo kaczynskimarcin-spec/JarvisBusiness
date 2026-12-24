@@ -61,11 +61,19 @@ class Issue(StrictModel):
     description: str
 
 
+class VisualCheck(StrictModel):
+    criterion_id: str = Field(max_length=32)
+    verdict: Literal["pass", "fail", "unverifiable"]
+    evidence_file_ids: list[str] = Field(min_length=1, max_length=2)
+    note: str = Field(min_length=5, max_length=400)
+
+
 class QualityOutput(CollaborativeOutput):
     verdict: Literal["pass", "fail"]
     issues: list[Issue]
     checks: list[str]
     limitations: list[str]
+    visual_checks: list[VisualCheck] = Field(default_factory=list, max_length=8)
 
 
 class MarketingOutput(CollaborativeOutput):

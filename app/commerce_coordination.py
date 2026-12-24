@@ -107,6 +107,8 @@ def start_coordination(session, offer, request, settings):
 
 
 def submit(session, offer, role, context, state, settings):
+    from app.campaign_policy import for_offer
+
     request = state["request"]
     job, _ = enqueue_agent(
         session,
@@ -123,6 +125,7 @@ def submit(session, offer, role, context, state, settings):
         ),
         f"commerce:{offer.id}:{role}",
         settings,
+        campaign_id=for_offer(session, offer),
     )
     return job
 
@@ -176,15 +179,23 @@ def advance_commerce(factory, settings):
         for offer in offers:
             try:
                 with session.begin_nested():
+                    from app.campaign_policy import for_offer, paused
+
+                    if paused(session, for_offer(session, offer)):
+                        continue
                     advance_one(session, offer, settings)
-            except DomainError as exc:
-                offer.coordination = {**offer.coordination, "phase": "blocked", "reason": exc.code}
+                    session.flush()
+            except Exception as exc:
+                from app.controller_runtime import failure_code
+
+                code = failure_code(exc)
+                offer.coordination = {**offer.coordination, "phase": "blocked", "reason": code}
                 audit(
                     session,
                     "commerce.coordination_blocked",
                     offer.id,
                     actor="worker",
-                    details={"code": exc.code},
+                    details={"code": code, "error_type": type(exc).__name__},
                 )
 
 

@@ -1,16 +1,143 @@
 {
-  "version": 1,
-  "ranking_version": "evidence-priority-v1",
-  "targets": {"discovery": 100, "deep_analysis": 10, "products": 3},
-  "max_frontier": 120,
-  "cache_hours": 24,
-  "ranking_weights": {"need": 30, "evidence": 25, "payment_intent": 20, "trend": 10, "differentiation": 10, "strategy": 5},
-  "adapters": {
-    "hn": {"enabled": true, "provider": "hn", "categories": ["utility_3d", "template", "document", "graphic", "automation", "photography"]},
-    "stackexchange.3dprinting": {"enabled": true, "provider": "stackexchange", "site": "3dprinting", "categories": ["utility_3d"]},
-    "stackexchange.photography": {"enabled": true, "provider": "stackexchange", "site": "photography", "categories": ["photography", "graphic"]},
-    "stackexchange.superuser": {"enabled": true, "provider": "stackexchange", "site": "superuser", "categories": ["template", "automation", "document"]},
-    "owner_import": {"enabled": true, "provider": "local", "categories": ["utility_3d", "template", "document", "graphic", "automation", "photography"]}
-  },
-  "limitations": ["Discussion sampling is not a representative market survey", "Search popularity is never a sales or revenue measurement", "No marketplace scraping, private sources or paid search providers", "Competitor and comparable trend data require attributed owner imports until dedicated authorized adapters are connected"]
+    "version":  2,
+    "ranking_version":  "corroborated-production-fit-v2",
+    "targets":  {
+                    "discovery":  100,
+                    "deep_analysis":  10,
+                    "products":  3
+                },
+    "max_frontier":  120,
+    "cache_hours":  24,
+    "ranking_weights":  {
+                            "need":  30,
+                            "evidence":  25,
+                            "payment_intent":  20,
+                            "trend":  10,
+                            "differentiation":  10,
+                            "strategy":  5
+                        },
+    "adapters":  {
+                     "hn":  {
+                                "enabled":  true,
+                                "provider":  "hn",
+                                "categories":  [
+                                                   "utility_3d",
+                                                   "template",
+                                                   "document",
+                                                   "graphic",
+                                                   "automation",
+                                                   "photography"
+                                               ]
+                            },
+                     "stackexchange.3dprinting":  {
+                                                      "enabled":  true,
+                                                      "provider":  "stackexchange",
+                                                      "site":  "3dprinting",
+                                                      "categories":  [
+                                                                         "utility_3d"
+                                                                     ]
+                                                  },
+                     "stackexchange.photography":  {
+                                                       "enabled":  true,
+                                                       "provider":  "stackexchange",
+                                                       "site":  "photography",
+                                                       "categories":  [
+                                                                          "photography",
+                                                                          "graphic"
+                                                                      ]
+                                                   },
+                     "stackexchange.superuser":  {
+                                                     "enabled":  true,
+                                                     "provider":  "stackexchange",
+                                                     "site":  "superuser",
+                                                     "categories":  [
+                                                                        "template",
+                                                                        "automation",
+                                                                        "document"
+                                                                    ]
+                                                 },
+                     "owner_import":  {
+                                          "enabled":  true,
+                                          "provider":  "local",
+                                          "categories":  [
+                                                             "utility_3d",
+                                                             "template",
+                                                             "document",
+                                                             "graphic",
+                                                             "automation",
+                                                             "photography"
+                                                         ]
+                                      },
+                     "hn.comments":  {
+                                         "enabled":  true,
+                                         "provider":  "hn",
+                                         "categories":  [
+                                                            "utility_3d",
+                                                            "template",
+                                                            "document",
+                                                            "graphic",
+                                                            "automation",
+                                                            "photography"
+                                                        ],
+                                         "min_interval_seconds":  2
+                                     },
+                     "hn.trend.current":  {
+                                              "enabled":  true,
+                                              "provider":  "hn",
+                                              "categories":  [
+                                                                 "utility_3d",
+                                                                 "template",
+                                                                 "document",
+                                                                 "graphic",
+                                                                 "automation",
+                                                                 "photography"
+                                                             ],
+                                              "min_interval_seconds":  2
+                                          },
+                     "hn.trend.previous":  {
+                                               "enabled":  true,
+                                               "provider":  "hn",
+                                               "categories":  [
+                                                                  "utility_3d",
+                                                                  "template",
+                                                                  "document",
+                                                                  "graphic",
+                                                                  "automation",
+                                                                  "photography"
+                                                              ],
+                                               "min_interval_seconds":  2
+                                           },
+                     "github.issues":  {
+                                           "enabled":  true,
+                                           "provider":  "github",
+                                           "categories":  [
+                                                              "utility_3d",
+                                                              "template",
+                                                              "document",
+                                                              "graphic",
+                                                              "automation"
+                                                          ],
+                                           "min_interval_seconds":  65
+                                       },
+                     "github.repositories":  {
+                                                 "enabled":  true,
+                                                 "provider":  "github",
+                                                 "categories":  [
+                                                                    "utility_3d",
+                                                                    "template",
+                                                                    "document",
+                                                                    "graphic",
+                                                                    "automation"
+                                                                ],
+                                                 "min_interval_seconds":  65
+                                             }
+                 },
+    "limitations":  [
+                        "Public discussion and repository sampling is not a representative market survey",
+                        "Discussion frequency and stars never establish purchases, market size or revenue",
+                        "No marketplace scraping, private sources or paid search; marketplace price catalogs require authorized connectors or owner-attributed imports",
+                        "Text prices are unverified mentions; dollar symbols alone do not identify currency",
+                        "Product recommendations require current corroboration, documented economics, production dependencies and independent decisions; zero qualifying products is valid",
+                        "Adapter availability means implemented public API access, not a successful live connectivity check"
+                    ]
 }

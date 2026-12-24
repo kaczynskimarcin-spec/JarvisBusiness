@@ -1,28 +1,18 @@
 from decimal import Decimal
 from typing import Literal
+from uuid import UUID
 
 from pydantic import Field, model_validator
 
 from app.agent_schemas import Money, StrictModel
+from app.finance_contracts import EconomicsInput
 from app.product_specs import ProductSpec
 from app.research_contracts import MarketSignal
 
 
-class EconomicsInput(StrictModel):
-    currency: Literal["PLN"] = "PLN"
-    price: Money | None = None
-    fee_fraction: Decimal | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
-    fixed_fee: Money | None = None
-    variable_cost: Money | None = None
-    marketing_per_unit: Money | None = None
-    refund_fraction: Decimal | None = Field(default=None, ge=0, le=1, allow_inf_nan=False)
-    tax_per_unit: Money | None = None
-    fixed_cost: Money | None = None
-    hours: Money | None = None
-    hourly_rate: Money | None = None
-
-
 class WorkflowCreate(StrictModel):
+    change_version_id: UUID | None = None
+    change_variant: Literal["baseline", "candidate"] = "candidate"
     title: str = Field(min_length=3, max_length=128)
     niches: list[str] = Field(min_length=1, max_length=10)
     economics: EconomicsInput = Field(default_factory=EconomicsInput)

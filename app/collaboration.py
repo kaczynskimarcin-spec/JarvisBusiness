@@ -127,7 +127,15 @@ def add_tasks(session, workflow, proposals, *, parent=None, phase="work"):
         if p.generation and owner_recipe:
             from app.product_specs import ProductSpec
 
-            if p.generation != ProductSpec.model_validate(owner_recipe):
+            owner_spec = ProductSpec.model_validate(owner_recipe)
+            if owner_spec.design_brief:
+                if (
+                    p.generation.design_brief != owner_spec.design_brief
+                    or p.generation.requirements != owner_spec.requirements
+                ):
+                    raise DomainError("owner_product_scope_locked", 403)
+                p.generation = owner_spec.model_copy(update={"design": p.generation.design})
+            elif p.generation != owner_spec:
                 raise DomainError("owner_product_recipe_locked", 403)
         if any(key not in graph for key in p.depends_on):
             raise DomainError("task_dependency_not_found", 422)
@@ -397,6 +405,21 @@ def build_context(session, workflow, task):
         if task.phase == "revision":
             context["parent_artifact_id"] = context.get("previous_product", {}).get("artifact_id")
             context["version_note"] = task.goal[:400]
+        if task.specification.get("design_failure_of"):
+            failed = session.get(TeamTask, uuid.UUID(task.specification["design_failure_of"]))
+            from app.models import Run
+
+            run = session.scalar(
+                select(Run).where(Run.job_id == failed.job_id).order_by(Run.attempt.desc()).limit(1)
+            )
+            context["previous_product"] = run.result or {} if run else {}
+            context["feedback"] = {
+                "execution_error": session.get(Job, failed.job_id).error_code,
+                "instruction": (
+                    "Repair the declarative design or choose an available "
+                    "authorized adapter; do not weaken the brief."
+                ),
+            }
     if task.kind in {"performance", "learning"}:
         context["metrics"] = performance_metrics(workflow.brief["performance"])
     if task.kind == "learning":
@@ -674,7 +697,13 @@ def freeze_pair(session, workflow, pair):
 
 def ready(session, task):
     return all(
-        previous.status == "succeeded" and (edge.condition == "completed" or previous.accepted)
+        (previous.status == "succeeded" and (edge.condition == "completed" or previous.accepted))
+        or (
+            previous.status == "failed"
+            and edge.condition == "completed"
+            and task.kind == "creation"
+            and task.specification.get("design_failure_of") == str(previous.id)
+        )
         for edge, previous in dependencies(session, task)
     )
 
@@ -845,12 +874,29 @@ def handle_conflict(session, workflow, pair, topic="initial-assessments"):
 
 
 def revise_product(session, workflow, quality):
-    if quality.revision >= workflow.brief.get("max_revision_rounds", 2):
-        escalate(session, workflow, "product_revision_limit")
-        return
     creator = next((t for _, t in dependencies(session, quality) if t.kind == "creation"), None)
     if creator is None:
         raise DomainError("quality_requires_product_dependency")
+    visual = task_result(session, quality).get("visual_review", {})
+    if visual.get("required") and visual.get("status") == "not_performed" and visual.get("images"):
+        escalate(session, workflow, "visual_review_not_available")
+        return
+    generation = (
+        creator.specification.get("generation")
+        or workflow.brief.get("generation")
+        or task_result(session, creator).get("generation")
+    )
+    from app.product_specs import ProductSpec
+
+    spec = ProductSpec.model_validate(generation) if generation else None
+    limit = (
+        min(workflow.brief.get("max_revision_rounds", 2), spec.design_brief.max_revision_rounds)
+        if spec and spec.design_brief
+        else workflow.brief.get("max_revision_rounds", 2)
+    )
+    if quality.revision >= limit:
+        escalate(session, workflow, "product_revision_limit")
+        return
     if len(tasks_for(session, workflow)) + 2 > workflow.max_steps:
         escalate(session, workflow, "product_revision_step_limit")
         return
@@ -860,7 +906,8 @@ def revise_product(session, workflow, quality):
         "product_creator",
         "creation",
         "Revise the original product against the attached Quality issues; preserve provenance "
-        "and the bounded recipe. Explain any issue that cannot be fixed within these tools.",
+        "and the immutable design brief. Adapt geometry, content and allowed tools; "
+        "explain any issue that cannot be fixed within these capabilities.",
         deps=[creator, quality],
         phase="revision",
         completed=True,
@@ -868,7 +915,7 @@ def revise_product(session, workflow, quality):
     revision.revision = quality.revision + 1
     revision.specification = {
         **revision.specification,
-        "generation": creator.specification.get("generation"),
+        "generation": generation,
         "revision_of": creator.specification.get("revision_of", str(creator.id)),
     }
     check = create_internal(
@@ -923,6 +970,90 @@ def revise_product(session, workflow, quality):
         f"quality:{quality.id}:revision",
         task=quality,
     )
+
+
+def revise_failed_design(session, workflow, task, job):
+    """New bounded task after a known-billed design failure, never an uncertain API retry."""
+    from app.models import CostEntry, Run
+    from app.product_specs import ProductSpec
+
+    generation = task.specification.get("generation") or workflow.brief.get("generation")
+    if not generation or not ProductSpec.model_validate(generation).design_brief:
+        return False
+    spec = ProductSpec.model_validate(generation)
+    limit = min(workflow.brief.get("max_revision_rounds", 2), spec.design_brief.max_revision_rounds)
+    if task.revision >= limit or len(tasks_for(session, workflow)) + 2 > workflow.max_steps:
+        return False
+    if not (job.error_code or "").startswith(
+        ("product_", "dynamic_design_", "design_", "invalid_product_")
+    ):
+        return False
+    cost = session.scalar(
+        select(CostEntry)
+        .join(Run, Run.id == CostEntry.run_id)
+        .where(Run.job_id == job.id)
+        .order_by(Run.attempt.desc())
+        .limit(1)
+    )
+    if not cost or cost.amount is None or cost.state not in {"known", "reconciled"}:
+        return False
+    revision = create_internal(
+        session,
+        workflow,
+        "product_creator",
+        "creation",
+        (
+            "Repair the recorded design execution failure within the same "
+            "brief and available adapters."
+        ),
+        deps=[task],
+        phase="revision",
+        completed=True,
+    )
+    revision.revision = task.revision + 1
+    revision.specification = {
+        **revision.specification,
+        "generation": generation,
+        "design_failure_of": str(task.id),
+        "revision_of": task.specification.get("revision_of", str(task.id)),
+        "acceptance_criteria": task.specification.get("acceptance_criteria", []),
+    }
+    quality_exists = False
+    for consumer in tasks_for(session, workflow):
+        if consumer.id == revision.id or consumer.status != "pending":
+            continue
+        for edge, previous in dependencies(session, consumer):
+            if previous.id == task.id:
+                session.delete(edge)
+                session.add(
+                    TaskDependency(
+                        task_id=consumer.id, depends_on_id=revision.id, condition=edge.condition
+                    )
+                )
+                quality_exists |= consumer.kind == "quality"
+                if consumer.kind == "quality":
+                    consumer.revision = max(consumer.revision, revision.revision)
+    if not quality_exists:
+        check = create_internal(
+            session,
+            workflow,
+            "quality",
+            "quality",
+            "Independently validate the repaired artifact against its frozen design brief.",
+            deps=[revision],
+            phase="revision",
+        )
+        check.revision = revision.revision
+    task.specification = {**task.specification, "superseded_by": str(revision.id)}
+    audit(
+        session,
+        "product.design_replanned",
+        workflow.id,
+        actor="worker",
+        job_id=job.id,
+        details={"revision": revision.revision, "error_code": job.error_code},
+    )
+    return True
 
 
 def process_result(session, workflow, task, job):
@@ -1106,6 +1237,10 @@ def admit(session, workflow, task, settings):
     )
     request = AgentJobCreate(
         agent_id=task.agent_id,
+        change_version_id=workflow.brief.get("change_version_id")
+        if task.agent_id == "manager"
+        else None,
+        change_variant=workflow.brief.get("change_variant", "candidate"),
         text=json.dumps(context, ensure_ascii=False),
         provider=workflow.provider,
         complexity=task.specification.get("complexity", 1),
@@ -1228,7 +1363,8 @@ def advance_adaptive(session, workflow, settings):
                 agent_id=task.agent_id,
                 simulation=workflow.provider == "mock",
             )
-            escalate(session, workflow, "task_failed:" + (job.error_code or "unknown"))
+            if not (task.kind == "creation" and revise_failed_design(session, workflow, task, job)):
+                escalate(session, workflow, "task_failed:" + (job.error_code or "unknown"))
         if workflow.status != "running":
             return
     session.flush()

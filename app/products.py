@@ -124,6 +124,8 @@ def quality_context(session, artifact_id):
         "recipe_version": artifact.manifest.get("recipe_version"),
         "provenance": [str(value)[:150] for value in artifact.manifest.get("provenance", [])[:3]],
         "content_scope": "technical dossier; no complete visual or usability review",
+        "design_brief": generation.get("design_brief"),
+        "design": generation.get("design"),
     }
     return product, summary
 
@@ -133,6 +135,15 @@ def acceptance_digest(session, artifact):
     jobs = quality_jobs(session, artifact.id)
     if not report["passed"] or not jobs or jobs[0].result.get("verdict") != "pass":
         raise DomainError("product_quality_required", 409)
+    generation = artifact.manifest.get("generation") or {}
+    criteria = ((generation.get("design_brief") or {}).get("checks") or {}).get(
+        "visual_criteria", []
+    )
+    if criteria and (
+        jobs[0].execution_snapshot["route"]["provider"] == "mock"
+        or not jobs[0].result.get("visual_review", {}).get("passed")
+    ):
+        raise DomainError("independent_visual_quality_required", 409)
     payload = {
         "artifact_id": str(artifact.id),
         "qa": report,

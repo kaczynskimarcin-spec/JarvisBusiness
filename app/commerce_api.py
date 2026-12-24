@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 from app.commerce_adapters import catalog
 from app.commerce_contracts import (
     CommerceCoordination,
+    ManualSpendReconciliation,
     OfferCreate,
     PublicationReceipt,
     PublicationRequest,
@@ -166,6 +167,16 @@ def router(factory, settings, owner):
     def sales(request: SalesImport):
         with factory.begin() as session:
             return source_view(import_sales(session, request))
+
+    @api.post("/publications/{publication_id}/reconcile", dependencies=owner_only)
+    def reconcile(publication_id: uuid.UUID, request: ManualSpendReconciliation):
+        from app.commerce_engine import reconcile_manual_spend
+
+        with factory.begin() as session:
+            row = reconcile_manual_spend(
+                session, get_publication(session, publication_id, lock=True), request
+            )
+            return publication_view(row)
 
     @api.post("/offers/{offer_id}/performance", dependencies=owner_only)
     def performance(offer_id: uuid.UUID, request: CommerceCoordination):

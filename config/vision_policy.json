@@ -1,0 +1,8 @@
+{
+  "version": 1,
+  "enabled": false,
+  "models": {},
+  "source": "https://developers.openai.com/api/docs/guides/images-vision",
+  "status": "owner_verified_per_model_image_token_ceiling_required_before_paid_vision",
+  "limits": {"max_images": 2, "max_side": 512, "max_encoded_bytes": 350000}
+}

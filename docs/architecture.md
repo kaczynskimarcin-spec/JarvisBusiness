@@ -1,5 +1,74 @@
 # Architektura JARVIS Business
 
+## Aktualizacja operacyjna — Pilot 001
+
+2026-12-24 wdrożono zaległy kod P0/P1 w DEV/8100 i wykonano backup/restore na osobnej
+bazie test-db oraz `upgrade head` do 0007. Ograniczony Pilot Mock zakończono na analizie
+decyzją właściciela; produkcja nie została zatwierdzona. Nie jest to pełny odbiór
+architektury. [Raport](PILOT_001.md), [aktualny stan](MASTERMIND.md).
+Poniższe opisy stanu „przed wdrożeniem” zachowują kontekst wcześniejszych iteracji.
+
+Docelowy podział jest logiczny: **Core** udostępnia wykonanie, rejestry, kontrakty,
+budżety, akceptacje, audyt i mechanizm pamięci; **Business** posiada strategię,
+dziewięć ról i silniki domenowe. **Personal** to wyłącznie przyszły konsument Core,
+z oddzielnymi danymi, sekretami i politykami. Nie zaimplementowano Personal ani
+automatycznej wymiany kontekstów. Szczegóły granic i kolejności w MASTERMIND.
+
+## Poprawki P0 w kodzie — przed walidacją i wdrożeniem
+
+Stan DEV poniższych silników opisuje wdrożenie `6750d09`/`0007`. Nowe poprawki P0 nie
+zostały uruchomione. Aktualny plan i archiwum dowodów: [MASTERMIND](MASTERMIND.md).
+
+`campaign_policy.py` przypina do istniejącego ResearchPortfolio jeden provider,
+deadline, limit wszystkich zadań i koszty. Nie dodaje kontrolera grafu: workflow nadal
+wykonuje istniejące `collaboration.py`, a Commerce ograniczony adapter czterech zadań.
+Wspólne admission w `enqueue_agent` wiąże snapshot z kampanią i odrzuca zmianę providera,
+przekroczenie limitu albo wejście łączące różne kampanie. Kolejne etapy zachowują
+idempotencję, niezależne pierwsze oceny i zgodę właściciela.
+
+Nowe handoffy researchu wybierają provider z polityki portfela; domyślnie Mock/0.
+OpenAI wymaga osobnego `campaign_execution` oraz dotychczasowych zgód job_execution,
+LIVE, flagi płatnych wywołań i kontroli cen/FX. Harmonogramy nie tworzą realnych kampanii.
+Samodzielne zadania i historyczne snapshoty zachowują istniejące zabezpieczenia.
+
+`BudgetAccount(campaign:{id})` jest dodatkowym kontem istniejącego Budget Managera.
+Sortowana kolejność blokad obejmuje agent, campaign, job i system. Rezerwacja próby
+oraz rozliczenie uwzględniają wszystkie te konta; niepewny koszt pozostaje zatrzymany.
+Ręczne wydatki powiązanego Commerce rezerwują konto kampanii po zgodzie właściciela.
+Kurs waluty to jawny konserwatywny parametr tej zgody, nie aktywna integracja FX.
+Brak potwierdzenia wykonania nie zwalnia rezerwacji; właściciel raportuje koszt lub
+rozlicza niewykonaną/nieudaną akcję. Nie ma automatycznego transportu publikacji.
+
+Finalizacja oddziela savepoint efektów od rozliczenia kosztów. Błąd efektu wycofuje
+cały lokalny zapis biznesowy, zachowując koszt i audyt. `controller_runtime.py` izoluje
+wyjątki i importy kontrolerów; savepointy pojedynczych rekordów ograniczają wadliwe
+workflow, oferty, ewaluacje, akceptacje i próby. Awaria samej bazy nadal podlega recovery.
+Nie dodano DDL, frameworków ani zależności; schemat pozostaje `0007`.
+
+## Dynamiczne projektowanie — kod przed walidacją i wdrożeniem
+
+`product_design.py` określa niezmienny brief i typowany projekt kompozycyjny.
+`ProductSpec` zachowuje legacy oraz nową ścieżkę declarative-product-v1. Creator proponuje
+implementację; host normalizuje ją względem niezmiennego briefu i requirements.
+`ProductionAdapter.design_builder/design_outputs/design_component` wiążą kompilator,
+rzeczywiste pliki i wymagany komponent bez importowania kodu wskazanego przez model.
+`dynamic_products.py` i `native_design.py` wykonują bounded CSG, arkusze i grafikę;
+`design_validation.py` sprawdza zapisane pliki według wymagań konkretnego produktu.
+
+Pętla wykorzystuje istniejące TeamTask/Creator ↔ Quality, wersje i kolejkę. Znany-kosztowo
+błąd wykonania projektu może utworzyć ograniczoną naprawę; failed pozostaje w historii,
+a zależność terminalna jest dozwolona tylko przez marker hosta dla tej konkretnej naprawy.
+Nie zmieniono limitów kampanii, gate właściciela, weta ani niezależnych pierwszych ocen.
+
+`visual_quality.py` ładuje własne pliki, sprawdza hashe i przypina obrazy do snapshotu.
+Router wymaga możliwości vision, aktualnego modelowego quote i miejsca w rezerwowanym
+limicie wejścia. `vision_policy.json` domyślnie wyłączony; bez quote nie ma płatnego
+admission. Worker przekazuje rzeczywiste obrazy do Responses; host odróżnia wykonanie
+multimodalne od Mock i sprawdza referencje oraz komplet kryteriów. Brak podglądu/rendererów
+nie udaje pozytywnego wyniku. Schemat wyjściowy jest przypięty hashem do nowych zadań.
+
+Nie uruchomiono tej ścieżki, testów ani buildów. [Kontrakt i granice](DYNAMIC_PRODUCTS.md).
+
 ## Commerce Engine — DEV, podstawowa kontrola uruchomienia
 
 `commerce_adapters.py` definiuje rozszerzalny kontrakt i rzeczywiste lokalne buildery
@@ -336,3 +405,40 @@ Testy używają osobnej sieci i bazy `jarvis_test` z tmpfs, bez portów hosta.
 GitHub Actions uruchamia rzeczywisty PostgreSQL. DEV app pracuje jako UID 10001,
 z read-only filesystem, tmpfs, bez capabilities i bez Docker socket. n8n nie dostaje
 sekretu API JARVIS; przykładowy harmonogram sprawdza tylko publiczny endpoint readiness.
+
+## Market Research P1 — kod przed walidacją i wdrożeniem
+
+PublicResearch -> zarejestrowane adaptery -> istniejące SourceObservation/ResearchSourceState
+-> market_intelligence -> research_viability -> istniejący workflow/Financial Analyst
+-> niezależne pierwsze oceny Managera i Reviewera -> owner gate -> Product Engine.
+Zapytania weryfikujące niosą candidate_id, nie tworzą wyłącznie nowych nazw nisz.
+Współdzielony finance_contracts.EconomicsInput i calculate_finance obsługują datowane,
+udokumentowane założenia w PLN/USD/EUR/GBP bez automatycznego FX. Brak danych nie jest
+zerem kosztu. Wynik stresowy to scenariusz, nie wynik finansowy. Zmiana założeń po
+analizie wymaga nowej niezależnej oceny; dotychczasowe referencje pozostają w historii.
+
+Ranking łączy aktualne wieloźródłowe potrzeby z katalogiem produkcyjnym i jego polityką.
+Brak adaptera/dependencji blokuje produkt, a wykrycie zależności nie dowodzi wykonania.
+Wymagane są dowody zapłaty, rozpoznanie alternatyw, niesprzeczne sygnały, ekonomika,
+niezależne oceny i zgody. Zero kwalifikowanych produktów jest poprawną decyzją.
+Learning otrzymuje referencje kwalifikacji jako hipotezy w istniejącej pamięci.
+Nie zmieniono DDL, harmonogramów, UI ani aktywacji providerów. Nie wykonano testów,
+buildów, pobierania danych badawczych ani płatnego API. Szczegóły: [Research P1](RESEARCH_EVIDENCE.md).
+
+## Zależna pętla Commerce i wersjonowane ulepszenia — kod przed odbiorem
+
+Commerce results -> Performance job -> Learning job -> Independent Reviewer job.
+commerce_feedback używa istniejącej SharedExperience i kolejki. Raporty SourceObservation
+wiążą ofertę, wersję produktu, QA, workflow, kampanię, decyzje, prompty, modele, narzędzia
+i wersje konfiguracji. BusinessOutcome.commerce_source_id przypina eksperyment do
+kanonicznego raportu, bez powielania sprzedaży; nie dowodzi przyczynowości.
+
+PromptVersion/LearningProposal pozostają rejestrem instrukcji. learning_changes zapisuje
+wersje w SharedExperience: wagi routingu, wybór już dozwolonych narzędzi i ograniczenia
+nowych workflow. Owner zatwierdza ograniczony pilot z zamrożonymi checks. Host porównuje
+prawdziwe joby/workflow przez istniejące check_result, Run/CostEntry i business_comparison.
+learning_review wiąże finalne review z hashem pomiarów. Aktywacja i rollback mają osobne
+zgody i kontrolę baseline; rollback blokuje efekty z wycofanej wersji z zachowaniem kosztu.
+Nie zmieniono DDL, UI, uprawnień, modeli/providerów/cen ani limitów budżetu. Strategia
+lub nowe konektory pozostają rekomendacją wymagającą implementacji hosta. Bez testów,
+buildów, wdrożenia i płatnego API. [Kontrakty i ograniczenia](LEARNING_LOOP.md).

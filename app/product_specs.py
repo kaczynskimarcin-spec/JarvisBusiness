@@ -5,6 +5,7 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from app.agent_schemas import StrictModel
+from app.product_design import DesignBrief, ProductDesign
 
 
 class ProductRequirements(StrictModel):
@@ -58,7 +59,11 @@ class ProductSpec(StrictModel):
     formats: list[
         Literal["html", "blender", "openscad", "cadquery", "xlsx", "pdf", "svg", "n8n"]
     ] = Field(default_factory=lambda: ["html"], min_length=1, max_length=8)
-    template: Literal["utility-tray-and-business-kit-v1"] = "utility-tray-and-business-kit-v1"
+    template: Literal["utility-tray-and-business-kit-v1", "declarative-product-v1"] = (
+        "utility-tray-and-business-kit-v1"
+    )
+    design_brief: DesignBrief | None = None
+    design: ProductDesign | None = None
     dimensions: TrayDimensions = Field(default_factory=TrayDimensions)
     worksheet_rows: int = Field(default=20, ge=5, le=200)
     workflow_fields: list[WorkflowField] = Field(
@@ -69,6 +74,14 @@ class ProductSpec(StrictModel):
 
     @model_validator(mode="after")
     def unique(self):
+        if self.design_brief is not None:
+            self.template = "declarative-product-v1"
+            if self.requirements is None:
+                raise ValueError("Dynamic products require explicit deliverable requirements")
+        if self.template == "declarative-product-v1" and self.design_brief is None:
+            raise ValueError("Dynamic products require an immutable design brief")
+        if self.design is not None and self.design_brief is None:
+            raise ValueError("Design proposals require a design brief")
         if self.selection == "auto" and self.requirements is None:
             raise ValueError("Automatic technology selection requires product requirements")
         if len(set(self.formats)) != len(self.formats):

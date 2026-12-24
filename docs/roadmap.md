@@ -1,5 +1,55 @@
 # Roadmapa: fundamenty → autonomia → technologie → funkcjonalności
 
+## Aktualizacja po wdrożeniu i Pilot 001
+
+Zaległe P0/P1 wdrożono w DEV/8100 z backupem, restore na oddzielnej bazie test-db,
+migracją do 0007 i podstawową kontrolą. Pilot Mock zakończył 11 zadań analitycznych;
+właściciel odrzucił prototyp i zakończył przebieg. Nie wykonano QA, oferty ani Learning.
+[Raport i wycena](PILOT_001.md). Opisy poniżej zachowują stan wcześniejszych iteracji.
+
+Najbliższy zakres: trafne i aktualne dane researchu oraz ekonomika, osobno zlecona
+walidacja P0/P1 i nowa zgoda przed prototypem lub kosztem API. Dalej kontrolowany
+pełny cykl biznesowy. Docelowy Core/Business/Personal opisano w MASTERMIND;
+Personal nie jest implementowany. Pełna regresja pozostaje odłożona.
+
+## Plan po audycie — 2026-12-24
+
+Poprawki P0 są w kodzie, **bez testów, buildów i wdrożenia**. Obejmują atomowość
+efektów przy zachowaniu rozliczeń, izolację awarii kontrolerów, wspólną politykę
+kampanii i jej konto budżetowe, dziedziczenie providera oraz zgody właściciela.
+Najpierw osobno zlecona walidacja tych ścieżek, potem bezpieczne wdrożenie DEV.
+Historia odbiorów poniżej nie stanowi walidacji tych zmian.
+
+Dynamiczny Product Creator ma nowy, niewdrożony kod: język kompozycyjny, dobór adapterów,
+niezmienny brief, walidację zależną od wymagań i ograniczone poprawki. Przygotowano
+multimodalne QA; quote obrazów nadal wyłączony, bez płatnych wywołań lub potwierdzenia
+wykonania. Najpierw walidacja kontraktów, eksportów, izolacji, pętli i budżetów oraz
+zgodności artefaktów legacy. Szczegóły: [dynamiczne produkty](DYNAMIC_PRODUCTS.md).
+
+Market Research P1 ma nowy kod bez walidacji: publiczne issues/repozytoria, pełniejsze
+dyskusje, porównywalne okresy HN, wieloźródłowe bramki, datowanie, udokumentowane
+scenariusze finansowe oraz kwalifikację według Product Engine. Brak danych nie wymusza
+wyboru. Najpierw osobno zlecony odbiór adapterów i limitów, cross-postów, starych dat,
+sprzeczności, brakującej ekonomiki/technologii i ponownej niezależnej oceny po zmianie
+założeń. Nie podłączono danych ofertowych/transakcyjnych marketplace.
+[Kontrakty i ograniczenia P1](RESEARCH_EVIDENCE.md).
+
+Domknięta w kodzie pętla Commerce → Performance → Learning → Independent Reviewer
+oraz wersje ulepszeń są **niewdrożone i niezweryfikowane wykonaniem**. Do odbioru:
+zależności i idempotencja, trace decyzji/QA/kosztów, kanoniczne raporty eksperymentów,
+zamrożone kryteria pilotażu, aktualność finalnego review, aktywacje pod blokadą,
+rollback i odmowa aktywacji Mock/brakujących pomiarów. Zakres zmian wykonawczych jest
+ograniczony; nowe technologie/strategia nadal wymagają osobnej implementacji i zgody.
+[Kontrakty i ograniczenia Learning](LEARNING_LOOP.md).
+
+P1: wykonalny typ produktu i zweryfikowane użytkowe QA, walidacja nowych dowodów/ekonomiki
+oraz odbiór zależnej analizy Commerce i przypisania sprzedaży do eksperymentów Learning.
+Następnie kontrolowany eksperyment do 10 PLN po osobnej zgodzie. Transporty sprzedaży,
+elastyczniejszy podział budżetu i dalsze technologie dopiero po sprawdzeniu fundamentów.
+Pełny zakres i kryteria odbioru: [MASTERMIND](MASTERMIND.md).
+
+## Wdrożona baza przed poprawkami P0
+
 Aktualizacja: **2026-12-24**. DEV obejmuje istniejący silnik, dziewięć ról, adaptacyjny
 graf, wspólną pamięć i Learning. Najnowszy katalog kompetencji, rozszerzenie routingu,
 wybór narzędzi i mierzalne plany ulepszeń są **wdrożone z podstawową kontrolą uruchomienia**.

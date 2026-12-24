@@ -1,5 +1,15 @@
 # Pracownia produktów — Product Creator i Quality
 
+## Dynamiczny Product Engine — zmiana przed wdrożeniem
+
+Dodano projektowanie przez `ProductSpec.design_brief` i deklaratywny `design`,
+kompozycję brył, kolumn/formuł i grafiki oraz niezależną walidację zależną od wymagań.
+Poprawki korzystają z istniejącego workflow i budżetów. Przygotowano multimodalne QA
+z obrazami zapisanych artefaktów, lecz vision_policy pozostaje wyłączony bez owner quote.
+Brak testów, buildów, rzeczywistego wykonania narzędzi i zmian UX/UI tej iteracji.
+Poniższy opis legacy nie ogranicza nowej ścieżki. [Kontrakt i granice](DYNAMIC_PRODUCTS.md),
+[aktualny plan](MASTERMIND.md).
+
 ## Zakres
 
 Pracownia tworzy prawdziwe pliki bez OpenAI, opłat i publikacji. Decyzje i treści Mock

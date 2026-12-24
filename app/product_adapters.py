@@ -3,7 +3,7 @@
 import json
 import shutil
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from html import escape
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -23,6 +23,9 @@ class ProductionAdapter:
     executable: str | None = None
     editable: bool = True
     version: str = "1"
+    design_builder: Callable | None = None
+    design_outputs: tuple[str, ...] = ()
+    design_component: str | None = None
 
     def probe(self):
         dependencies, missing = {}, []
@@ -54,6 +57,9 @@ class ProductionAdapter:
             "deliverables": list(self.deliverables),
             "outputs": list(self.outputs),
             "editable": self.editable,
+            "declarative_design": self.design_builder is not None,
+            "design_outputs": list(self.design_outputs),
+            "design_component": self.design_component,
         }
 
 
@@ -180,7 +186,7 @@ for adapter in (
         ("xlsx",),
         ("expense-tracker.xlsx",),
         lambda p, s, w: {"expense-tracker.xlsx": _xlsx(s, p["title"])},
-        packages=("openpyxl",),
+        packages=("openpyxl", "Pillow"),
     ),
     ProductionAdapter(
         "pdf",
@@ -190,14 +196,14 @@ for adapter in (
         packages=("reportlab", "pypdf"),
         editable=False,
     ),
-    ProductionAdapter("svg", ("svg",), ("tray-drawing.svg",), svg_files),
+    ProductionAdapter("svg", ("svg",), ("tray-drawing.svg",), svg_files, packages=("Pillow",)),
     ProductionAdapter("n8n", ("n8n",), ("workflow.n8n.json",), workflow_files),
     ProductionAdapter(
         "openscad",
         ("stl", "scad"),
         ("openscad.stl", "tray.scad", "dimensions.json"),
         lambda p, s, w: native_files("openscad", s, w),
-        packages=("trimesh",),
+        packages=("trimesh", "Pillow"),
         executable="openscad",
     ),
     ProductionAdapter(
@@ -205,7 +211,7 @@ for adapter in (
         ("stl", "step"),
         ("cadquery.stl", "cadquery.step", "generate-cadquery.py", "dimensions.json"),
         lambda p, s, w: native_files("cadquery", s, w),
-        packages=("cadquery", "trimesh"),
+        packages=("cadquery", "trimesh", "Pillow"),
     ),
     ProductionAdapter(
         "blender",
@@ -216,4 +222,21 @@ for adapter in (
         executable="blender",
     ),
 ):
+    from app.dynamic_products import build as build_design
+    from app.dynamic_products import outputs as design_outputs
+
+    component = {
+        "xlsx": "sheet",
+        "svg": "drawing",
+        "n8n": "workflow_stages",
+        "openscad": "solid",
+        "cadquery": "solid",
+        "blender": "solid",
+    }.get(adapter.id)
+    adapter = replace(
+        adapter,
+        design_builder=lambda p, s, w, adapter_id=adapter.id: build_design(adapter_id, p, s, w),
+        design_outputs=tuple(sorted(design_outputs(adapter.id))),
+        design_component=component,
+    )
     register_adapter(adapter)

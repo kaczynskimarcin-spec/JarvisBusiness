@@ -67,12 +67,16 @@ def start(session, proposal_id, request, settings):
         raise DomainError("twenty_evaluation_cases_required")
     if request.case_checks and len(request.case_checks) != len(cases):
         raise DomainError("evaluation_checks_mismatch", 422)
-    if request.max_cost_per_case_usd * (2 * len(cases)) > request.max_total_cost_usd:
+    if request.max_cost_per_case_usd * (2 * len(cases) + 1) > request.max_total_cost_usd:
         raise DomainError("evaluation_total_budget_exceeded", 422)
     baseline = session.get(Agent, proposal.agent_id).active_prompt_id
     if baseline is None or baseline == proposal.prompt_id:
         raise DomainError("distinct_active_baseline_required", 409)
     pairs = []
+    source = session.get(Job, proposal.source_job_id)
+    campaign_id = (
+        (source.execution_snapshot or {}).get("campaign", {}).get("id") if source else None
+    )
     deadline = session.scalar(select(func.now())) + timedelta(seconds=request.deadline_seconds)
     for index, case in enumerate(cases):
         pair = {}
@@ -92,6 +96,7 @@ def start(session, proposal_id, request, settings):
                 settings,
                 evaluation_prompt=prompt_id,
                 evaluation_deadline=deadline,
+                campaign_id=campaign_id,
             )
             pair[label] = str(job.id)
         pairs.append(pair)
@@ -115,6 +120,7 @@ def start(session, proposal_id, request, settings):
         "min_business_sales": request.min_business_sales,
         "business_currency": request.business_currency,
         "max_total_cost_usd": str(request.max_total_cost_usd),
+        "review_cost_cap": str(request.max_cost_per_case_usd),
         "deadline": deadline.isoformat(),
         "min_case_score": request.min_case_score,
         "business_deadline": (
@@ -223,9 +229,9 @@ def grade(session, proposal_id, request=None):
         row.candidate_score >= proposal.evaluation.get("min_case_score", 0)
         for row in request.grades
     )
-    total_cost_ok = baseline_cost + candidate_cost <= Decimal(
-        proposal.evaluation.get("max_total_cost_usd", "1000000")
-    )
+    total_cost_ok = baseline_cost + candidate_cost + Decimal(
+        proposal.evaluation.get("review_cost_cap", "0")
+    ) <= Decimal(proposal.evaluation.get("max_total_cost_usd", "1000000"))
     passed = (
         improved
         and cost_ok
@@ -344,7 +350,7 @@ def automatic_grades(session, proposal):
     return EvaluationGrades(grades=grades)
 
 
-def advance_evaluations(factory):
+def advance_evaluations(factory, settings=None):
     """Score finished pairs in the existing worker; never schedules extra API calls."""
     with factory.begin() as session:
         proposals = session.scalars(
@@ -361,63 +367,76 @@ def advance_evaluations(factory):
             .limit(10)
         ).all()
         for proposal in proposals:
-            now = session.scalar(select(func.now()))
-            if proposal.evaluation["status"] == "waiting_business":
-                if now >= datetime.fromisoformat(proposal.evaluation["business_deadline"]):
-                    proposal.evaluation = {
-                        **proposal.evaluation,
-                        "status": "failed",
-                        "passed": False,
-                        "reason": "business_deadline",
-                    }
-                continue
-            ids = [
-                uuid.UUID(value) for pair in proposal.evaluation["pairs"] for value in pair.values()
-            ]
-            statuses = session.scalars(select(Job.status).where(Job.id.in_(ids))).all()
-            if (
-                any(status not in {"succeeded", "failed"} for status in statuses)
-                and datetime.fromisoformat(proposal.evaluation["deadline"]) <= now
-            ):
-                for job in session.scalars(
-                    select(Job).where(Job.id.in_(ids)).order_by(Job.id).with_for_update()
-                ):
-                    if job.status not in {"succeeded", "failed"}:
-                        job.cancel_requested = True
-                        if job.status != "running":
-                            job.status, job.error_code = "failed", "evaluation_deadline"
-                proposal.evaluation = {
-                    **proposal.evaluation,
-                    "passed": False,
-                    "status": "failed",
-                    "reason": "evaluation_deadline",
-                }
-                continue
-            if "failed" in statuses:
-                proposal.evaluation = {
-                    **proposal.evaluation,
-                    "passed": False,
-                    "status": "failed",
-                    "reason": "evaluation_job_failed",
-                }
-                from app.learning_memory import refresh_proposal_lessons
-
-                refresh_proposal_lessons(session, proposal)
-                continue
-            if len(statuses) != len(ids) or any(status != "succeeded" for status in statuses):
-                continue
-            if not proposal.evaluation.get("automatic"):
-                continue
             try:
                 with session.begin_nested():
-                    grade(session, proposal.id)
-            except DomainError as exc:
+                    advance_evaluation(session, proposal)
+                    session.flush()
+            except Exception as exc:
+                from app.controller_runtime import failure_code
+
                 proposal.evaluation = {
                     **proposal.evaluation,
                     "passed": False,
                     "status": "failed",
-                    "reason": exc.code,
+                    "reason": failure_code(exc),
                 }
-                from app.learning_memory import refresh_proposal_lessons
+                audit(
+                    session,
+                    "learning.evaluation_controller_failed",
+                    proposal.id,
+                    actor="worker",
+                    details={"code": failure_code(exc), "error_type": type(exc).__name__},
+                )
+    if settings is not None:
+        from app.learning_review import advance_reviews
 
-                refresh_proposal_lessons(session, proposal)
+        advance_reviews(factory, settings)
+
+
+def advance_evaluation(session, proposal):
+    now = session.scalar(select(func.now()))
+    if proposal.evaluation["status"] == "waiting_business":
+        if now >= datetime.fromisoformat(proposal.evaluation["business_deadline"]):
+            proposal.evaluation = {
+                **proposal.evaluation,
+                "status": "failed",
+                "passed": False,
+                "reason": "business_deadline",
+            }
+        return
+    ids = [uuid.UUID(value) for pair in proposal.evaluation["pairs"] for value in pair.values()]
+    statuses = session.scalars(select(Job.status).where(Job.id.in_(ids))).all()
+    if (
+        any(status not in {"succeeded", "failed"} for status in statuses)
+        and datetime.fromisoformat(proposal.evaluation["deadline"]) <= now
+    ):
+        for job in session.scalars(
+            select(Job).where(Job.id.in_(ids)).order_by(Job.id).with_for_update()
+        ):
+            if job.status not in {"succeeded", "failed"}:
+                job.cancel_requested = True
+                if job.status != "running":
+                    job.status, job.error_code = "failed", "evaluation_deadline"
+        proposal.evaluation = {
+            **proposal.evaluation,
+            "passed": False,
+            "status": "failed",
+            "reason": "evaluation_deadline",
+        }
+        return
+    if "failed" in statuses:
+        proposal.evaluation = {
+            **proposal.evaluation,
+            "passed": False,
+            "status": "failed",
+            "reason": "evaluation_job_failed",
+        }
+        from app.learning_memory import refresh_proposal_lessons
+
+        refresh_proposal_lessons(session, proposal)
+        return
+    if len(statuses) != len(ids) or any(status != "succeeded" for status in statuses):
+        return
+    if not proposal.evaluation.get("automatic"):
+        return
+    grade(session, proposal.id)

@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.errors import DomainError
-from app.models import Job, LearningProposal, SourceObservation
+from app.models import Job, LearningProposal, SharedExperience, SourceObservation
 from app.registry import audit
 
 
@@ -17,28 +17,122 @@ def record_outcome(session, proposal_id, request):
     proposal = session.scalar(
         select(LearningProposal).where(LearningProposal.id == proposal_id).with_for_update()
     )
-    if not proposal or not proposal.evaluation.get("baseline_prompt_id"):
+    change = (
+        session.scalar(
+            select(SharedExperience)
+            .where(SharedExperience.id == proposal_id, SharedExperience.kind == "improvement")
+            .with_for_update()
+        )
+        if not proposal
+        else None
+    )
+    if (
+        not proposal
+        and not change
+        or proposal
+        and not proposal.evaluation.get("baseline_prompt_id")
+    ):
         raise DomainError("evaluation_not_started")
     job = session.get(Job, request.job_id)
     expected = (
-        proposal.evaluation["baseline_prompt_id"]
-        if request.variant == "baseline"
-        else str(proposal.prompt_id)
+        (
+            proposal.evaluation["baseline_prompt_id"]
+            if request.variant == "baseline"
+            else str(proposal.prompt_id)
+        )
+        if proposal
+        else None
     )
     if (
         not job
         or job.status != "succeeded"
-        or job.agent_id != proposal.agent_id
-        or job.execution_snapshot.get("prompt_id") != expected
+        or job.agent_id != (proposal.agent_id if proposal else change.content["target"])
+        or proposal
+        and job.execution_snapshot.get("prompt_id") != expected
+        or change
+        and job.execution_snapshot.get("change_pilot")
+        != {"id": str(change.id), "variant": request.variant}
         or job.execution_snapshot["route"]["provider"] == "mock"
     ):
         raise DomainError("real_outcome_prompt_attribution_required", 422)
     now = session.scalar(select(func.now()))
     if request.period_end > now:
         raise DomainError("future_business_outcome", 422)
-    data = {"schema": "v1", "proposal_id": str(proposal.id), **request.model_dump(mode="json")}
+    subject_id = proposal.id if proposal else change.id
+    data = {
+        "schema": "v1",
+        "proposal_id": str(subject_id),
+        **request.model_dump(
+            mode="json", exclude={"commerce_source_id"} if not request.commerce_source_id else set()
+        ),
+    }
+    if change and (
+        change.content.get("evaluation", {}).get("finalized") or not request.commerce_source_id
+    ):
+        raise DomainError("unfinalized_canonical_commerce_experiment_required")
+    if request.commerce_source_id:
+        source = session.scalar(
+            select(SourceObservation)
+            .where(SourceObservation.id == request.commerce_source_id)
+            .with_for_update()
+        )
+        commerce = source.provenance.get("commerce_outcome", {}) if source else {}
+        trace = source.provenance.get("commerce_attribution", {}) if source else {}
+        expected_values = {
+            "platform": request.platform,
+            "period_start": request.period_start.isoformat(),
+            "period_end": request.period_end.isoformat(),
+            "currency": request.currency,
+            "sales": request.sales,
+            "views": request.views,
+        }
+        if (
+            not commerce
+            or any(commerce.get(key) != value for key, value in expected_values.items())
+            or job.id not in {uuid.UUID(item["job_id"]) for item in trace.get("decisions", [])}
+            or request.product != commerce.get("product_id")
+        ):
+            raise DomainError("commerce_experiment_attribution_mismatch")
+        if (
+            Decimal(commerce["revenue"]) != request.revenue
+            or Decimal(commerce["refunds"]) != request.refunds
+            or Decimal(commerce["fees"]) + Decimal(commerce["other_cost"]) != request.cost
+        ):
+            raise DomainError("commerce_experiment_metrics_mismatch")
+        existing_data = source.provenance.get("learning_outcome")
+        if existing_data and existing_data != data:
+            raise DomainError("commerce_report_already_assigned")
+        if existing_data == data:
+            return source
+        if proposal and (
+            proposal.evaluation.get("status") in {"reviewed", "failed"}
+            or proposal.evaluation.get("business_deadline")
+            and now > datetime.fromisoformat(proposal.evaluation["business_deadline"])
+        ):
+            raise DomainError("evaluation_finalized_or_expired")
+        outcome = SourceObservation.provenance["learning_outcome"]
+        if session.scalar(
+            select(SourceObservation.id)
+            .where(
+                outcome["proposal_id"].astext == str(subject_id),
+                outcome["experiment"].astext == request.experiment,
+                outcome["variant"].astext == request.variant,
+            )
+            .limit(1)
+        ):
+            raise DomainError("business_observation_conflict")
+        source.provenance = {**source.provenance, "learning_outcome": data}
+        if proposal and proposal.evaluation.get("status") == "waiting_business":
+            proposal.evaluation = {**proposal.evaluation, "status": "running"}
+        audit(
+            session,
+            "learning.commerce_experiment_linked",
+            source.id,
+            details={"proposal_id": str(subject_id)},
+        )
+        return source
     fingerprint = hashlib.sha256(
-        f"learning-outcome:{proposal.id}:{request.experiment}:{request.variant}".encode()
+        f"learning-outcome:{subject_id}:{request.experiment}:{request.variant}".encode()
     ).hexdigest()
     existing = session.scalar(
         select(SourceObservation).where(SourceObservation.fingerprint == fingerprint)

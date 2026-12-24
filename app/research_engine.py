@@ -2,6 +2,7 @@
 
 import copy
 import hashlib
+import json
 import uuid
 from datetime import timedelta
 
@@ -9,19 +10,32 @@ from sqlalchemy import func, or_, select
 
 from app.capabilities import load_config
 from app.errors import DomainError
-from app.market_intelligence import analyze_opportunity, candidate_from_source
+from app.market_intelligence import (
+    analyze_opportunity,
+    candidate_from_source,
+    hypothesis_terms,
+    relevant_to,
+)
 from app.models import Approval, Artifact, Job, ResearchPortfolio, SourceObservation, Workflow
 from app.registry import audit
 from app.research import normalize
 from app.research_contracts import PortfolioCreate
 from app.research_sources import canonical_url, collect_sources, describe_sources
+from app.research_viability import qualify
 from app.team_memory import remember
 from app.workflow_schemas import WorkflowCreate
 from app.workflows import create_workflow
 
 
 def create_portfolio(session, request, key):
-    digest = hashlib.sha256(request.model_dump_json().encode()).hexdigest()
+    from app.campaign_policy import CampaignExecution
+
+    excluded = {"execution"} if request.execution == CampaignExecution() else set()
+    if not request.economics:
+        excluded.add("economics")
+    if request.targets is None:
+        excluded.add("targets")
+    digest = hashlib.sha256(request.model_dump_json(exclude=excluded).encode()).hexdigest()
     lock_key = int.from_bytes(
         hashlib.sha256(("research:" + key).encode()).digest()[:8], signed=True
     )
@@ -34,6 +48,9 @@ def create_portfolio(session, request, key):
             raise DomainError("idempotency_conflict")
         return existing
     config = load_config("research_engine.json")
+    targets = request.targets.model_dump() if request.targets else config["targets"]
+    if any(value > config["targets"][key] for key, value in targets.items()):
+        raise DomainError("research_targets_exceed_policy", 422)
     available = {item["id"] for item in describe_sources()["adapters"] if item["available"]}
     if not set(request.adapters) <= available:
         raise DomainError("research_adapter_unavailable", 422)
@@ -68,8 +85,9 @@ def create_portfolio(session, request, key):
             "queries_processed": 0,
             "revision": 0,
             "last_collection": None,
-            "targets": config["targets"],
-            "analysis_cohort": "mock",
+            "targets": targets,
+            "analysis_cohort": request.execution.provider,
+            "execution": request.execution.model_dump(mode="json"),
             "api_cost_usd": "0",
         },
     )
@@ -80,6 +98,9 @@ def create_portfolio(session, request, key):
 
 
 def ranking(session, portfolio):
+    from app.product_engine import production_options
+
+    options = production_options()
     candidates = portfolio.state["candidates"]
     ids = {uuid.UUID(value) for candidate in candidates for value in candidate["evidence_ids"]}
     niches = [candidate["niche"] for candidate in candidates]
@@ -101,18 +122,25 @@ def ranking(session, portfolio):
     by_id = {str(row.id): row for row in rows}
     now = session.scalar(select(func.now()))
     ranked = [
-        analyze_opportunity(
-            candidate,
-            list(
-                {
-                    str(row.id): row
-                    for row in (
-                        [by_id[value] for value in candidate["evidence_ids"] if value in by_id]
-                        + [row for row in rows if normalize(row.niche) == candidate["niche"]]
-                    )
-                }.values()
+        qualify(
+            analyze_opportunity(
+                candidate,
+                list(
+                    {
+                        str(row.id): row
+                        for row in (
+                            [by_id[value] for value in candidate["evidence_ids"] if value in by_id]
+                            + [row for row in rows if normalize(row.niche) == candidate["niche"]]
+                        )
+                    }.values()
+                ),
+                now,
+            ),
+            portfolio.state.get("economics", portfolio.state["request"].get("economics", {})).get(
+                candidate["id"]
             ),
             now,
+            options,
         )
         for candidate in candidates
     ]
@@ -120,7 +148,12 @@ def ranking(session, portfolio):
 
 
 def queue_key(item):
-    return item["adapter"] + ":" + normalize(item["query"])
+    return (
+        item["adapter"]
+        + ":"
+        + normalize(item["query"])
+        + (":" + item["candidate_id"] if item.get("candidate_id") else "")
+    )
 
 
 def advance_portfolio(session, portfolio, *, max_requests=1):
@@ -161,11 +194,14 @@ def advance_portfolio(session, portfolio, *, max_requests=1):
         state["visited"].append(queue_key(item))
         seen_queries = set(state["visited"]) | {queue_key(pending) for pending in state["frontier"]}
         for source in result["sources"]:
-            candidate = candidate_from_source(source, item["category"])
+            parent = candidates.get(item.get("candidate_id"))
+            if parent and not relevant_to(parent, source):
+                continue
+            candidate = parent or candidate_from_source(source, item["category"])
             if candidate is None:
                 continue
             origin = canonical_url(source.url)
-            existing = next(
+            existing = parent or next(
                 (value for value in candidates.values() if origin in value.get("origins", [])), None
             )
             if existing is not None:
@@ -176,21 +212,30 @@ def advance_portfolio(session, portfolio, *, max_requests=1):
                 continue
             candidate["evidence_ids"] = list(
                 dict.fromkeys(candidate["evidence_ids"] + [str(source.id)])
-            )[:12]
-            candidate["origins"] = list(dict.fromkeys(candidate.get("origins", []) + [origin]))[:12]
+            )[:32]
+            candidate["origins"] = list(dict.fromkeys(candidate.get("origins", []) + [origin]))[:32]
             candidates[candidate["id"]] = candidate
             # Query expansion is anchored to a retrieved title, not a fabricated niche count.
             analysis = analyze_opportunity(candidate, [source], now)
-            if not analysis["need_signals"]:
+            if parent or not analysis["need_signals"]:
                 continue
             for adapter in request.adapters:
                 if candidate["category"] not in config["adapters"][adapter]["categories"]:
                     continue
-                for query in (candidate["niche"], candidate["niche"][:105] + " alternative"):
+                anchor = " ".join(hypothesis_terms(candidate["niche"]))
+                if len(anchor) < 3:
+                    continue
+                queries = (
+                    (anchor, anchor + " price", anchor + " alternative")
+                    if adapter == "hn.comments"
+                    else (anchor,)
+                )
+                for query in queries:
                     expanded = {
                         "query": query[:128],
                         "category": candidate["category"],
                         "adapter": adapter,
+                        "candidate_id": candidate["id"],
                     }
                     if (
                         queue_key(expanded) not in seen_queries
@@ -198,16 +243,13 @@ def advance_portfolio(session, portfolio, *, max_requests=1):
                     ):
                         state["frontier"].append(expanded)
                         seen_queries.add(queue_key(expanded))
-        if len(candidates) >= state["targets"]["discovery"]:
-            break
     state["candidates"] = list(candidates.values())
     state["revision"] += 1
     portfolio.state = state
-    complete = len(candidates) >= state["targets"]["discovery"]
     exhausted = not state["frontier"] or state["queries_processed"] >= request.max_requests
     if expired:
         portfolio.status = "expired"
-    elif complete or exhausted:
+    elif exhausted:
         portfolio.status = "analysis_ready" if candidates else "insufficient_evidence"
     remember(
         session,
@@ -238,7 +280,18 @@ def advance_portfolio(session, portfolio, *, max_requests=1):
 
 
 def start_analysis(session, portfolio):
-    if portfolio.state["analysis_workflows"]:
+    from app.campaign_policy import check_scope, policy, request_activation
+
+    try:
+        check_scope(session, portfolio)
+    except DomainError as exc:
+        if exc.code != "campaign_owner_approval_required":
+            raise
+        # Keep collected evidence committed while waiting for the owner's decision.
+        request_activation(session, portfolio, actor="system")
+        return portfolio
+    execution = policy(portfolio)
+    if portfolio.state["analysis_workflows"] and portfolio.status == "analyzing":
         return portfolio
     if portfolio.status != "analysis_ready":
         raise DomainError("research_analysis_not_ready")
@@ -247,9 +300,12 @@ def start_analysis(session, portfolio):
         portfolio.status = "expired"
         return portfolio
     state = copy.deepcopy(portfolio.state)
-    selected = [value for value in ranking(session, portfolio) if value["deep_analysis_eligible"]][
+    ranked = ranking(session, portfolio)
+    selected = [value for value in ranked if value["deep_analysis_eligible"]][
         : state["targets"]["deep_analysis"]
     ]
+    existing_candidates = {link["candidate_id"] for link in state["analysis_workflows"]}
+    selected = [value for value in selected if value["id"] not in existing_candidates]
     for candidate in selected:
         workflow = create_workflow(
             session,
@@ -257,17 +313,29 @@ def start_analysis(session, portfolio):
                 title=(portfolio.title[:70] + " / " + candidate["niche"])[:128],
                 niches=[candidate["niche"]],
                 purpose="research",
-                provider="mock",
-                max_cost_usd="0",
+                provider=execution.provider,
+                max_cost_usd=min(execution.max_cost_usd, execution.max_job_cost_usd * 16),
                 max_steps=16,
+                economics=candidate["economics"]["base"].get("inputs", {}),
             ),
-            f"research:{portfolio.id}:{candidate['id']}",
+            f"research:{portfolio.id}:{candidate['id']}"
+            + (
+                ":"
+                + str(len(state.get("analysis_history", [])))
+                + ":"
+                + hashlib.sha256(
+                    json.dumps(candidate["economics"], sort_keys=True).encode()
+                ).hexdigest()[:16]
+                if state.get("analysis_history")
+                else ""
+            ),
         )
         workflow.brief = {
             **workflow.brief,
             "research_portfolio_id": str(portfolio.id),
             "research_candidate_id": candidate["id"],
             "research_evidence_ids": candidate["evidence_ids"],
+            "research_economics": candidate["economics"],
             "research_hypothesis": {
                 key: candidate[key] for key in ("category", "ranking_version", "priority_score")
             },
@@ -276,12 +344,41 @@ def start_analysis(session, portfolio):
             {"candidate_id": candidate["id"], "workflow_id": str(workflow.id)}
         )
     portfolio.state = state
-    portfolio.status = "analyzing" if selected else "insufficient_evidence"
+    portfolio.status = "analyzing" if state["analysis_workflows"] else "insufficient_evidence"
+    learning_record = {
+        "summary": (
+            "Research qualification: abstain when evidence, economics or production is insufficient"
+        ),
+        "research_portfolio_id": str(portfolio.id),
+        "record_state": "hypothesis",
+        "verification": "host_current_evidence_gates",
+        "analysis_provider": execution.provider,
+        "business_outcome": None,
+        "canonical_source_table": "source_observations",
+        "candidates": [
+            {
+                "id": value["id"],
+                "evidence_ids": value["evidence_ids"],
+                "product_eligible": value["product_eligible"],
+                "blockers": value["product_blockers"],
+            }
+            for value in ranked[:100]
+        ],
+    }
+    record_hash = hashlib.sha256(json.dumps(learning_record, sort_keys=True).encode()).hexdigest()[
+        :20
+    ]
+    remember(
+        session,
+        f"research:qualification:{portfolio.id}:{record_hash}",
+        "experience",
+        learning_record,
+    )
     audit(
         session,
         "research.analysis_handoff",
         portfolio.id,
-        details={"workflows": len(selected), "provider": "mock"},
+        details={"workflows": len(selected), "provider": execution.provider},
     )
     return portfolio
 
@@ -301,6 +398,13 @@ def compact_opportunity(candidate):
             "product_brief",
             "unknowns",
             "conflicting_payment_signals",
+            "verification",
+            "production_fit",
+            "economics",
+            "product_eligible",
+            "product_blockers",
+            "complaint_signals",
+            "reported_prices",
         )
     }
     result["competition"] = {
@@ -335,6 +439,8 @@ def compact_opportunity(candidate):
 
 
 def portfolio_view(session, portfolio):
+    from app.campaign_policy import view as campaign_view
+
     ranked = ranking(session, portfolio)
     children, shortlist = [], []
     for link in portfolio.state["analysis_workflows"]:
@@ -374,7 +480,14 @@ def portfolio_view(session, portfolio):
                 },
             }
         )
-        if recommended and workflow.status == "completed":
+        current = next((value for value in ranked if value["id"] == link["candidate_id"]), None)
+        if (
+            recommended
+            and workflow.status == "completed"
+            and current
+            and current["product_eligible"]
+            and workflow.brief.get("research_economics") == current["economics"]
+        ):
             shortlist.append(
                 {
                     **link,
@@ -423,6 +536,7 @@ def portfolio_view(session, portfolio):
         "status": portfolio.status,
         "deadline": portfolio.deadline.isoformat(),
         "targets": portfolio.state["targets"],
+        "campaign": campaign_view(session, portfolio),
         "progress": {
             "discovered": len(ranked),
             "deep_analysis_started": len(children),
@@ -436,6 +550,10 @@ def portfolio_view(session, portfolio):
         "ranking": ranked,
         "analyses": children,
         "product_shortlist": shortlist,
+        "selection_status": "qualified_candidates_require_owner"
+        if shortlist
+        else "no_qualified_products",
+        "analysis_history": portfolio.state.get("analysis_history", []),
         "analysis_status": "completed"
         if children and all(child["status"] == "completed" for child in children)
         else "pending_or_incomplete",
@@ -457,6 +575,10 @@ def portfolio_view(session, portfolio):
 
 
 def start_product(session, portfolio, request):
+    from app.campaign_policy import check_scope, policy
+
+    check_scope(session, portfolio)
+    execution = policy(portfolio)
     state = copy.deepcopy(portfolio.state)
     existing = next(
         (
@@ -481,18 +603,27 @@ def start_product(session, portfolio, request):
     candidate = next(
         value for value in ranking(session, portfolio) if value["id"] == request.candidate_id
     )
-    if not candidate["deep_analysis_eligible"]:
-        raise DomainError("research_evidence_expired")
+    if not candidate["product_eligible"]:
+        raise DomainError("research_product_evidence_or_capability_insufficient")
+    from app.product_engine import plan_production
+
+    if (
+        not request.generation.requirements
+        or request.generation.requirements.category != candidate["category"]
+    ):
+        raise DomainError("research_product_category_mismatch", 422)
+    plan_production(request.generation)  # Availability/coverage only; no tool execution.
     workflow = create_workflow(
         session,
         WorkflowCreate(
             title=("Private prototype / " + candidate["niche"])[:128],
             niches=[candidate["niche"]],
             purpose="experiment",
-            provider="mock",
-            max_cost_usd="0",
+            provider=execution.provider,
+            max_cost_usd=min(execution.max_cost_usd, execution.max_job_cost_usd * 20),
             max_steps=20,
             generation=request.generation,
+            economics=candidate["economics"]["base"].get("inputs", {}),
         ),
         f"research-product:{portfolio.id}:{candidate['id']}",
     )
@@ -501,6 +632,7 @@ def start_product(session, portfolio, request):
         "research_portfolio_id": str(portfolio.id),
         "research_candidate_id": candidate["id"],
         "research_evidence_ids": candidate["evidence_ids"],
+        "research_economics": candidate["economics"],
         "research_hypothesis": {
             key: candidate[key] for key in ("category", "ranking_version", "priority_score")
         },
@@ -515,7 +647,7 @@ def start_product(session, portfolio, request):
         "research.product_handoff",
         portfolio.id,
         actor="owner",
-        details={"workflow_id": str(workflow.id), "provider": "mock"},
+        details={"workflow_id": str(workflow.id), "provider": execution.provider},
     )
     return workflow
 
@@ -523,6 +655,8 @@ def start_product(session, portfolio, request):
 def scheduled_tick(session, schedule, now):
     """Existing schedule approval/interval gate runs before entering here."""
     request = PortfolioCreate.model_validate(schedule.template["portfolio"])
+    if request.execution.provider != "mock":
+        raise DomainError("real_campaign_requires_explicit_owner_creation", 403)
     if schedule.template.get("mode") == "incremental":
         previous = session.scalar(
             select(ResearchPortfolio)
@@ -549,14 +683,17 @@ def scheduled_tick(session, schedule, now):
     if portfolio.status == "analysis_ready":
         start_analysis(session, portfolio)
     if schedule.template.get("mode") == "strategy":
+        from app.campaign_policy import policy
+
+        execution = policy(portfolio)
         workflow = create_workflow(
             session,
             WorkflowCreate(
                 title="Research strategy review",
                 niches=[seed.query for seed in request.seeds],
                 purpose="strategy",
-                provider="mock",
-                max_cost_usd="0",
+                provider=execution.provider,
+                max_cost_usd=min(execution.max_cost_usd, execution.max_job_cost_usd * 16),
             ),
             f"research-strategy:{schedule.id}:{slot}",
         )
@@ -584,7 +721,27 @@ def research_context(session, brief, sources):
             "category": brief.get("research_hypothesis", {}).get("category", "utility_3d"),
             "evidence_ids": [str(row.id) for row in related],
         }
-        result.append(compact_opportunity(analyze_opportunity(candidate, related, now)))
+        evaluated = qualify(analyze_opportunity(candidate, related, now), None, now)
+        # Preserve the frozen, owner-documented scenario used by Finance and both first assessments.
+        if brief.get("research_economics"):
+            evaluated["economics"] = brief["research_economics"]
+            evaluated["product_blockers"] = [
+                blocker
+                for blocker in evaluated["product_blockers"]
+                if blocker != "documented_current_positive_economics_required"
+            ]
+            from datetime import datetime
+
+            if (
+                not evaluated["economics"].get("viable_scenario")
+                or not evaluated["economics"].get("valid_until")
+                or datetime.fromisoformat(evaluated["economics"]["valid_until"]) <= now
+            ):
+                evaluated["product_blockers"].append(
+                    "documented_current_positive_economics_required"
+                )
+            evaluated["product_eligible"] = not evaluated["product_blockers"]
+        result.append(compact_opportunity(evaluated))
     return {"opportunities": result, "scope": "bounded_input_sources", "not_sales_forecast": True}
 
 

@@ -8,6 +8,9 @@ from app.registry import create_prompt
 
 
 def persist_result(session, job, outcome):
+    from app.learning_changes import validate_bundle
+
+    validate_bundle(session, job)
     result = outcome["result"]
     snapshot = job.execution_snapshot
     from app.models import Agent
@@ -103,6 +106,9 @@ def persist_result(session, job, outcome):
                 {"severity": "critical", "description": "Deterministic artifact checks failed"}
             )
         result["limitations"].append("Rendered visual inspection is not verified by file checks")
+        from app.visual_quality import record_visual
+
+        record_visual(result, outcome, snapshot)
     workflow_id = uuid.UUID(snapshot["workflow_id"]) if snapshot.get("workflow_id") else None
     if role == "product_creator":
         from app.product_storage import store_product

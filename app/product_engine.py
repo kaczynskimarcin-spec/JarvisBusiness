@@ -35,6 +35,10 @@ def engine_fingerprint():
         "product_sandbox.py",
         "product_validation.py",
         "product_storage.py",
+        "product_design.py",
+        "dynamic_products.py",
+        "native_design.py",
+        "design_validation.py",
     )
     catalog = load_config("capabilities.json")
     return fingerprint(
@@ -73,6 +77,9 @@ def production_options():
             "missing": info["missing"],
             "deliverables": info["adapter"]["deliverables"],
             "editable": info["adapter"]["editable"],
+            "declarative_design": info["adapter"]["declarative_design"],
+            "design_outputs": info["adapter"]["design_outputs"],
+            "limitations": "Bounded data compiler; no arbitrary code or remote tool execution",
         }
         for name, info in capabilities().items()
     ]
@@ -95,6 +102,19 @@ def plan_production(spec):
     def covers(names):
         adapters = [ADAPTERS[name] for name in names]
         outputs = set().union(*(set(a.deliverables) for a in adapters))
+        if spec.design_brief:
+            outputs |= {
+                filename.rsplit(".", 1)[-1]
+                for name in names
+                for filename in ADAPTERS[name].design_outputs
+            }
+            if (
+                spec.requirements
+                and spec.requirements.render
+                and category == "utility_3d"
+                and "blender" not in names
+            ):
+                return False
         return needed <= outputs and (
             not spec.requirements
             or not spec.requirements.editable
@@ -102,8 +122,14 @@ def plan_production(spec):
         )
 
     if spec.selection == "auto":
-        candidates = sorted(name for name, info in available.items() if info["available"])
-        preferred = spec.requirements.preferred_adapters
+        candidates = sorted(
+            name
+            for name, info in available.items()
+            if info["available"] and design_supports(spec, name)
+        )
+        preferred = (
+            spec.design.preferred_adapters if spec.design else []
+        ) or spec.requirements.preferred_adapters
         order = policy["priorities"][category]
         ranked = []
         for count in range(1, min(len(candidates), spec.requirements.max_adapters) + 1):
@@ -120,7 +146,12 @@ def plan_production(spec):
         selected = list(min(ranked)[2])
     else:
         selected = list(spec.formats)
-        if any(name not in available or not available[name]["available"] for name in selected):
+        if any(
+            name not in available
+            or not available[name]["available"]
+            or not design_supports(spec, name)
+            for name in selected
+        ):
             raise DomainError("product_tool_unavailable", 422)
         if not covers(selected):
             raise DomainError("product_deliverables_not_covered", 422)
@@ -140,6 +171,34 @@ def plan_production(spec):
         "dependencies": {name: available[name] for name in selected},
     }
     return {**plan, "id": fingerprint(plan)}
+
+
+def design_supports(spec, name):
+    if not spec.design_brief:
+        return True
+    allowed = spec.design_brief.allowed_adapters
+    if allowed and name not in allowed:
+        return False
+    if spec.design is None:
+        return False
+    adapter = ADAPTERS[name]
+    return bool(
+        adapter.design_builder
+        and (not adapter.design_component or getattr(spec.design, adapter.design_component, None))
+    )
+
+
+def resolve_design(envelope, proposal):
+    """The model may change implementation, never the owner's goal or acceptance tests."""
+    owner = ProductSpec.model_validate(envelope)
+    candidate = ProductSpec.model_validate(proposal) if proposal else None
+    if not owner.design_brief:
+        return owner
+    if candidate is None or candidate.design is None:
+        raise DomainError("dynamic_design_required", 422)
+    if candidate.design_brief != owner.design_brief or candidate.requirements != owner.requirements:
+        raise DomainError("product_design_scope_changed", 403)
+    return owner.model_copy(update={"design": candidate.design})
 
 
 def validate_plan(plan):
@@ -183,9 +242,13 @@ def build_files(product, spec, *, plan=None):
         started = time.monotonic()
         try:
             with ProductSandbox() as sandbox:
-                produced = adapter.builder(product, spec, sandbox)
+                if spec.design_brief:
+                    produced = adapter.design_builder(product, spec, sandbox)
+                else:
+                    produced = adapter.builder(product, spec, sandbox)
                 commands = list(sandbox.commands)
-            if set(produced) != set(adapter.outputs):
+            expected = set(adapter.design_outputs) if spec.design_brief else set(adapter.outputs)
+            if set(produced) != expected:
                 raise DomainError("product_adapter_output_mismatch", 422)
             for filename, content in produced.items():
                 if (
@@ -231,7 +294,7 @@ def build_files(product, spec, *, plan=None):
         "plan": plan,
         "receipt": receipt,
         "tools": plan["dependencies"],
-        "recipe_version": "1",
+        "recipe_version": "declarative-v1" if spec.design_brief else "1",
     }
 
 
@@ -255,6 +318,8 @@ def prepare_product(outcome, snapshot, text):
         or outcome["result"].get("generation")
     )
     if requested or plan:
+        if requested and ProductSpec.model_validate(requested).design_brief:
+            requested = resolve_design(requested, outcome["result"].get("generation"))
         plan = plan or plan_production(requested)
         spec = validate_plan(plan)
         outcome["result"]["generation"] = spec.model_dump(mode="json")

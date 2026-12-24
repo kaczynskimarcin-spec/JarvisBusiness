@@ -30,7 +30,10 @@ STAGES = {
 
 
 def create_workflow(session, request, key):
-    digest = hashlib.sha256(request.model_dump_json().encode()).hexdigest()
+    excluded = (
+        {"change_version_id", "change_variant"} if request.change_version_id is None else set()
+    )
+    digest = hashlib.sha256(request.model_dump_json(exclude=excluded).encode()).hexdigest()
     session.execute(
         select(
             func.pg_advisory_xact_lock(
@@ -44,6 +47,17 @@ def create_workflow(session, request, key):
             raise DomainError("idempotency_conflict")
         return existing
     brief = request.model_dump(mode="json")
+    from app.capabilities import fingerprint, load_config
+
+    brief["strategy_version"] = fingerprint(load_config("business_strategy.json"))
+    from app.learning_changes import bundle
+
+    changes = bundle(session, "manager", request.change_version_id, request.change_variant)
+    process = changes.get("process")
+    if process:
+        for field, value in process["patch"].items():
+            brief[field] = min(brief[field], value)
+        brief["change_versions"] = {"process": process}
     brief["niches"] = list(dict.fromkeys(normalize(value)[:128] for value in request.niches))
     if not all(brief["niches"]):
         raise DomainError("empty_niche", 422)
@@ -107,9 +121,20 @@ def advance_workflows(factory, settings):
         for workflow in workflows:
             try:
                 with session.begin_nested():
+                    from app.campaign_policy import check_scope, for_workflow, paused, portfolio
+
+                    campaign_id = for_workflow(session, workflow.id)
+                    if paused(session, campaign_id):
+                        continue
+                    if campaign_id:
+                        check_scope(session, portfolio(session, campaign_id))
                     advance_one(session, workflow, settings)
-            except DomainError as exc:
-                workflow.status, workflow.error_code = "failed", exc.code
+                    session.flush()
+            except Exception as exc:
+                from app.controller_runtime import failure_code
+
+                code = failure_code(exc)
+                workflow.status, workflow.error_code = "failed", code
                 if workflow.brief.get("orchestration") == "adaptive":
                     from app.team_memory import remember
 
@@ -117,7 +142,7 @@ def advance_workflows(factory, settings):
                         session,
                         f"workflow:{workflow.id}:failed",
                         "failure",
-                        {"summary": exc.code},
+                        {"summary": code},
                         workflow_id=workflow.id,
                         simulation=workflow.provider == "mock",
                     )
@@ -126,7 +151,7 @@ def advance_workflows(factory, settings):
                     "workflow.failed",
                     workflow.id,
                     actor="worker",
-                    details={"code": exc.code},
+                    details={"code": code, "error_type": type(exc).__name__},
                 )
 
 
@@ -179,6 +204,10 @@ def advance_one(session, workflow, settings):
         )
         request = AgentJobCreate(
             agent_id=agent_id,
+            change_version_id=workflow.brief.get("change_version_id")
+            if agent_id == "manager"
+            else None,
+            change_variant=workflow.brief.get("change_variant", "candidate"),
             text=json.dumps(context, ensure_ascii=False),
             complexity=complexity,
             provider=workflow.provider,

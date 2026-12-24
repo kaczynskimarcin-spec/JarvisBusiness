@@ -1,6 +1,7 @@
 from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -82,6 +83,8 @@ class ToolInvocation(StrictModel):
 
 
 class AgentJobCreate(StrictModel):
+    change_version_id: UUID | None = None
+    change_variant: Literal["baseline", "candidate"] = "candidate"
     agent_id: Slug
     text: str = Field(min_length=1, max_length=65536)
     complexity: int = Field(default=1, ge=1, le=3)
@@ -128,7 +131,7 @@ class RouteCreate(StrictModel):
     input_per_million: Money
     cached_input_per_million: Money
     output_per_million: Money
-    max_input_tokens: int = Field(default=16384, ge=4096, le=16384)
+    max_input_tokens: int = Field(default=16384, ge=4096, le=65536)
     max_output_tokens: int = Field(default=512, ge=64, le=4096)
     priority: int = Field(default=100, ge=0, le=1000)
     enabled: bool = False

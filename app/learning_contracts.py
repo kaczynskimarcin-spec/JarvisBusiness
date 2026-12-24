@@ -56,7 +56,14 @@ class ImprovementPlan(StrictModel):
                 "platform_selection",
                 "portfolio_selection",
             },
-            "process": {"task_order", "acceptance_criteria", "handoff_contract", "feedback_policy"},
+            "process": {
+                "task_order",
+                "acceptance_criteria",
+                "handoff_contract",
+                "feedback_policy",
+                "max_revision_rounds",
+                "max_conflict_rounds",
+            },
             "routing": {
                 "quality_weight",
                 "cost_weight",
@@ -139,6 +146,7 @@ class ResultCheck(StrictModel):
 
 
 class BusinessOutcome(StrictModel):
+    commerce_source_id: uuid.UUID | None = None
     experiment: Slug
     variant: Literal["baseline", "candidate"]
     job_id: uuid.UUID
@@ -147,7 +155,7 @@ class BusinessOutcome(StrictModel):
     period_start: datetime
     period_end: datetime
     currency: str = Field(pattern=r"^[A-Z]{3}$")
-    views: int = Field(ge=0, le=1_000_000_000)
+    views: int | None = Field(default=None, ge=0, le=1_000_000_000)
     sales: int = Field(ge=0, le=1_000_000_000)
     revenue: Money
     cost: Money
@@ -161,7 +169,11 @@ class BusinessOutcome(StrictModel):
             raise ValueError("Timezone required")
         self.period_start = self.period_start.astimezone(UTC)
         self.period_end = self.period_end.astimezone(UTC)
-        if self.period_end <= self.period_start or self.sales > self.views:
+        if (
+            self.period_end <= self.period_start
+            or self.views is not None
+            and self.sales > self.views
+        ):
             raise ValueError("Invalid period or counts")
         if self.refunds > self.revenue:
             raise ValueError("Refunds exceed revenue")

@@ -133,6 +133,18 @@ class PublicationReceipt(StrictModel):
         return self
 
 
+class ManualSpendReconciliation(StrictModel):
+    outcome: Literal["not_executed", "failed_action"]
+    actual_manual_spend: Money
+    provenance_note: str = Field(min_length=20, max_length=1000)
+
+    @model_validator(mode="after")
+    def no_spend_without_action(self):
+        if self.outcome == "not_executed" and self.actual_manual_spend:
+            raise ValueError("An unexecuted action has zero actual spend")
+        return self
+
+
 class SalesImport(StrictModel):
     publication_id: uuid.UUID
     report_reference: str = Field(min_length=1, max_length=128)

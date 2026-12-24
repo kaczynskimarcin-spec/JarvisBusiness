@@ -5,7 +5,7 @@ import io
 import json
 import uuid
 import zipfile
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import PurePosixPath
 
@@ -342,6 +342,11 @@ def request_publication(session, offer, request, key):
         "system_budget_reserved": False,
         "target_product_id": target.receipt["external_product_id"] if target else None,
     }
+    from app.campaign_policy import manual_quote
+
+    quote = manual_quote(session, offer, profile.currency, request.maximum_manual_spend)
+    if quote:
+        intent["campaign_budget"] = quote
     approval = Approval(
         id=uuid.uuid4(),
         kind="commerce_publication",
@@ -349,6 +354,10 @@ def request_publication(session, offer, request, key):
         expires_at=session.scalar(select(func.now()))
         + timedelta(seconds=request.expires_in_seconds),
     )
+    if quote:
+        approval.expires_at = min(
+            approval.expires_at, datetime.fromisoformat(quote["campaign"]["deadline"])
+        )
     session.add(approval)
     session.flush()
     publication = CommercePublication(
@@ -381,6 +390,9 @@ def apply_publication_approval(session, approval):
         raise DomainError("commerce_publication_scope_changed")
     if approval.status == "approved":
         publication_checks(session, offer, withdrawal=publication.intent["action"] == "withdraw")
+        from app.campaign_policy import reserve_manual
+
+        reserve_manual(session, publication)
     publication.status = {
         "approved": "approved_manual",
         "rejected": "rejected",
@@ -391,7 +403,8 @@ def apply_publication_approval(session, approval):
 def authorized_publication(session, publication):
     approval = session.get(Approval, publication.approval_id)
     if (
-        not approval
+        publication.status != "approved_manual"
+        or not approval
         or approval.status != "approved"
         or approval.expires_at <= session.scalar(select(func.now()))
         or approval.payload != publication.intent
@@ -399,6 +412,11 @@ def authorized_publication(session, publication):
         raise DomainError("commerce_publication_not_authorized", 403)
     offer = get_offer(session, publication.offer_id)
     publication_checks(session, offer, withdrawal=publication.intent["action"] == "withdraw")
+    if publication.intent.get("campaign_budget"):
+        from app.campaign_policy import check_scope, portfolio
+
+        expected = publication.intent["campaign_budget"]["campaign"]
+        check_scope(session, portfolio(session, expected["id"]), expected)
     return offer
 
 
@@ -430,8 +448,11 @@ def record_publication(session, publication, request):
         raise DomainError("commerce_external_product_changed")
     if not get_adapter(offer.platform).accepts_receipt_url(str(request.url)):
         raise DomainError("commerce_external_origin_not_supported", 422)
+    from app.campaign_policy import settle_manual
+
     if request.actual_manual_spend > Decimal(publication.intent["maximum_manual_spend"]):
-        raise DomainError("commerce_reported_spend_exceeds_approval", 422)
+        audit(session, "commerce.manual_approval_exceeded", publication.id)
+    settle_manual(session, publication, request.actual_manual_spend)
     publication.receipt = data
     publication.status = (
         "owner_reported_withdrawn"
@@ -464,6 +485,23 @@ def record_publication(session, publication, request):
         },
     )
     audit(session, "commerce.publication_reported", publication.id)
+    return publication
+
+
+def reconcile_manual_spend(session, publication, request):
+    data = {"manual_reconciliation": request.model_dump(mode="json")}
+    if publication.receipt is not None:
+        if publication.receipt != data:
+            raise DomainError("commerce_publication_receipt_conflict", 409)
+        return publication
+    if publication.status != "approved_manual":
+        raise DomainError("commerce_publication_not_authorized", 403)
+    from app.campaign_policy import settle_manual
+
+    settle_manual(session, publication, request.actual_manual_spend)
+    publication.receipt = data
+    publication.status = "owner_reported_" + request.outcome
+    audit(session, "commerce.manual_action_reconciled", publication.id)
     return publication
 
 

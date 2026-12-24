@@ -54,6 +54,7 @@ class QualityInput(EvidenceInput):
     product: dict = Field(default_factory=dict)
     artifact_qa: dict = Field(default_factory=dict)
     artifact_id: str | None = None
+    visual_context: dict = Field(default_factory=dict)
 
 
 class MarketingInput(EvidenceInput):

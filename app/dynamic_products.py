@@ -1,0 +1,313 @@
+"""Deterministic compilers for declarative products; no eval, shell or user code."""
+
+import io
+import json
+from html import escape
+from pathlib import Path
+
+from app.errors import DomainError
+
+NATIVE = Path(__file__).with_name("native_design.py").resolve()
+
+
+def outputs(adapter):
+    return {
+        "design.json",
+        *{
+            "html": ("original-workbook.html",),
+            "pdf": ("workbook.pdf",),
+            "svg": ("drawing.svg", "graphic-preview.png"),
+            "xlsx": ("workbook.xlsx", "sheet-preview.png"),
+            "n8n": ("workflow.n8n.json",),
+            "openscad": ("openscad.stl", "design.scad", "openscad-preview.png"),
+            "cadquery": (
+                "cadquery.stl",
+                "cadquery.step",
+                "generate-cadquery.py",
+                "cadquery-preview.png",
+            ),
+            "blender": ("blender.stl", "product.blend", "render.png", "generate-blender.py"),
+        }[adapter],
+    }
+
+
+def formulae(sheet):
+    from openpyxl.utils import get_column_letter
+
+    columns = {
+        column.key: get_column_letter(index + 1) for index, column in enumerate(sheet.columns)
+    }
+    result = {}
+    for row in range(2, sheet.rows + 2):
+        for column in sheet.columns:
+            if column.kind != "calculated":
+                continue
+            left, right = [f"{columns[key]}{row}" for key in column.operands]
+            operator = {"add": "+", "subtract": "-", "multiply": "*", "divide": "/"}[
+                column.operation
+            ]
+            expression = f"ROUND({left}{operator}{right},4)"
+            if column.operation == "divide":
+                expression = f'IF({right}=0,"",{expression})'
+            result[f"{columns[column.key]}{row}"] = f'IF(OR({left}="",{right}=""),"",{expression})'
+            result[f"{columns[column.key]}{row}"] = "=" + result[f"{columns[column.key]}{row}"]
+    return result
+
+
+def png(image):
+    buffer = io.BytesIO()
+    image.save(buffer, format="PNG")
+    return buffer.getvalue()
+
+
+def sheet_files(spec):
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.utils import get_column_letter
+    from openpyxl.worksheet.datavalidation import DataValidation
+    from PIL import Image, ImageDraw
+
+    book = Workbook()
+    sheet = book.active
+    sheet.title = "Product"
+    design = spec.design.sheet
+    sheet.append([column.label for column in design.columns])
+    for cell in sheet[1]:
+        cell.data_type = "s"
+        cell.font, cell.fill = (
+            Font(color="FFFFFF", bold=True),
+            PatternFill("solid", fgColor="14665B"),
+        )
+    for column, item in enumerate(design.columns, 1):
+        letter = get_column_letter(column)
+        sheet.column_dimensions[letter].width = 22
+        if item.kind == "number":
+            rule = DataValidation(
+                type="decimal", operator="between", formula1="-1000000000", formula2="1000000000"
+            )
+            rule.showErrorMessage = True
+            sheet.add_data_validation(rule)
+            rule.add(f"{letter}2:{letter}{design.rows + 1}")
+    for address, formula in formulae(design).items():
+        sheet[address] = formula
+    for row in range(2, design.rows + 2):
+        for index, column in enumerate(design.columns, 1):
+            sheet.cell(row, index).number_format = "@" if column.kind == "text" else "0.0000"
+    sheet.freeze_panes, sheet.auto_filter.ref = (
+        "A2",
+        f"A1:{get_column_letter(len(design.columns))}{design.rows + 1}",
+    )
+    buffer = io.BytesIO()
+    book.save(buffer)
+    image = Image.new("RGB", (640, 480), "white")
+    draw = ImageDraw.Draw(image)
+    draw.text((10, 10), "Workbook column projection; formulas not recalculated", fill="black")
+    for index, column in enumerate(design.columns):
+        y = 40 + index * 32
+        draw.rectangle((10, y, 630, y + 28), outline="#14665b")
+        draw.text((18, y + 7), column.label + " [" + column.kind + "]", fill="black")
+    return {"workbook.xlsx": buffer.getvalue(), "sheet-preview.png": png(image)}
+
+
+def drawing_files(spec):
+    from PIL import Image, ImageDraw
+
+    image = Image.new("RGB", (640, 480), "white")
+    draw = ImageDraw.Draw(image)
+    elements = ['<rect width="640" height="480" fill="#ffffff"/>']
+    for item in spec.design.drawing:
+        x, y = item.x, item.y
+        x1, y1 = min(640, x + item.width), min(480, y + item.height)
+        if item.kind in {"rectangle", "ellipse"}:
+            getattr(draw, item.kind)((x, y, x1, y1), fill=item.color)
+            if item.kind == "rectangle":
+                elements.append(
+                    f'<rect x="{x}" y="{y}" width="{x1 - x}" height="{y1 - y}" '
+                    f'fill="{item.color}"/>'
+                )
+            else:
+                elements.append(
+                    f'<ellipse cx="{(x + x1) / 2}" cy="{(y + y1) / 2}" '
+                    f'rx="{(x1 - x) / 2}" ry="{(y1 - y) / 2}" fill="{item.color}"/>'
+                )
+        elif item.kind == "line":
+            draw.line((x, y, x1, y1), fill=item.color, width=2)
+            elements.append(
+                f'<line x1="{x}" y1="{y}" x2="{x1}" y2="{y1}" '
+                f'stroke="{item.color}" stroke-width="2"/>'
+            )
+        else:
+            draw.text((x, y), item.text, fill=item.color)
+            elements.append(
+                f'<text x="{x}" y="{y + 10}" fill="{item.color}" '
+                f'font-size="10">{escape(item.text)}</text>'
+            )
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 480">'
+        + "".join(elements)
+        + "</svg>"
+    )
+    return {"drawing.svg": svg.encode(), "graphic-preview.png": png(image)}
+
+
+def workflow_files(spec, title):
+    stages = spec.design.workflow_stages
+    nodes = [
+        {
+            "id": "manual",
+            "name": "Manual start",
+            "type": "n8n-nodes-base.manualTrigger",
+            "typeVersion": 1,
+            "position": [0, 0],
+            "parameters": {},
+        }
+    ]
+    connections = {}
+    for index, stage in enumerate(stages, 1):
+        name = f"Record {index}"
+        connections[nodes[-1]["name"]] = {"main": [[{"node": name, "type": "main", "index": 0}]]}
+        nodes.append(
+            {
+                "id": f"record-{index}",
+                "name": name,
+                "type": "n8n-nodes-base.set",
+                "typeVersion": 3.4,
+                "position": [index * 200, 0],
+                "parameters": {
+                    "assignments": {
+                        "assignments": [
+                            {
+                                "id": f"field-{i}",
+                                "name": item.name,
+                                "value": item.value,
+                                "type": "string",
+                            }
+                            for i, item in enumerate(stage.fields)
+                        ]
+                    },
+                    "options": {},
+                },
+            }
+        )
+    return {
+        "workflow.n8n.json": json.dumps(
+            {
+                "name": title[:100],
+                "active": False,
+                "settings": {"executionOrder": "v1"},
+                "nodes": nodes,
+                "connections": connections,
+            },
+            indent=2,
+        ).encode()
+    }
+
+
+def scad(design):
+    modules = []
+    for node in design.nodes:
+        if node.operation == "box":
+            w, d, h = node.size_mm
+            body = f"translate([-{w / 2},-{d / 2},0]) cube([{w},{d},{h}]);"
+        elif node.operation == "sphere":
+            body = f"sphere(d={node.size_mm[0]},$fn=32);"
+        elif node.operation == "cylinder":
+            body = f"cylinder(d={node.size_mm[0]},h={node.size_mm[2]},$fn=32);"
+        else:
+            body = (
+                node.operation + "(){" + "".join("node_" + key + "();" for key in node.inputs) + "}"
+            )
+        modules.append(
+            f"module node_{node.id}(){{translate({json.dumps(node.position_mm)}) "
+            f"rotate({json.dumps(node.rotation_deg)}){{{body}}}}}"
+        )
+    return (
+        "// Trusted declarative CSG compiler. Units: mm.\n"
+        + "\n".join(modules)
+        + f"\nnode_{design.output}();"
+    ).encode()
+
+
+def mesh_preview(data):
+    import trimesh
+    from PIL import Image, ImageDraw
+
+    mesh = trimesh.load(io.BytesIO(data), file_type="stl", force="mesh", process=True)
+    if len(mesh.faces) > 50000:
+        raise DomainError("design_mesh_complexity_exceeded", 422)
+    image = Image.new("RGB", (640, 480), "white")
+    draw = ImageDraw.Draw(image)
+    draw.text((8, 8), "Actual STL projections: XY / XZ; not a photorealistic render", fill="black")
+    for offset, axes in ((0, (0, 1)), (320, (0, 2))):
+        points = mesh.vertices[:, axes]
+        low, high = points.min(axis=0), points.max(axis=0)
+        scale = 280 / max(float((high - low).max()), 0.001)
+        points = (points - low) * scale
+        for face in mesh.faces:
+            coords = [
+                (offset + 18 + float(points[index][0]), 440 - float(points[index][1]))
+                for index in face
+            ]
+            draw.polygon(coords, outline="#14665b")
+    return png(image)
+
+
+def build(adapter, product, spec, sandbox):
+    if spec.design is None:
+        raise DomainError("dynamic_design_required", 422)
+    design = spec.design.model_dump(mode="json")
+    common = {"design.json": json.dumps(design, sort_keys=True).encode()}
+    if adapter == "xlsx":
+        produced = sheet_files(spec)
+    elif adapter == "svg":
+        produced = drawing_files(spec)
+    elif adapter == "n8n":
+        produced = workflow_files(spec, product["title"])
+    elif adapter in {"html", "pdf"}:
+        from app.product_recipes import _pdf
+        from app.tools import build_product
+
+        produced = (
+            {"workbook.pdf": _pdf(product)}
+            if adapter == "pdf"
+            else {"original-workbook.html": build_product(product)[0].encode()}
+        )
+    else:
+        sandbox.write("design.json", common["design.json"])
+        if adapter == "openscad":
+            source = scad(spec.design.solid)
+            sandbox.write("design.scad", source)
+            sandbox.run("openscad", ["-o", "openscad.stl", "design.scad"])
+            produced = {"design.scad": source, "openscad.stl": sandbox.read("openscad.stl")}
+        else:
+            args = (
+                [
+                    "--background",
+                    "--factory-startup",
+                    "--disable-autoexec",
+                    "--python-exit-code",
+                    "1",
+                    "--threads",
+                    "2",
+                    "--python",
+                    str(NATIVE),
+                    "--",
+                    "blender",
+                    "design.json",
+                ]
+                if adapter == "blender"
+                else ["-I", str(NATIVE), "cadquery", "design.json"]
+            )
+            sandbox.run(adapter, args)
+            names = (
+                ("blender.stl", "render.png")
+                if adapter == "blender"
+                else ("cadquery.stl", "cadquery.step")
+            )
+            produced = {name: sandbox.read(name) for name in names}
+            if adapter == "blender":
+                produced["product.blend"] = sandbox.read("tray.blend")
+            produced["generate-" + adapter + ".py"] = NATIVE.read_bytes()
+        if adapter != "blender":
+            produced[adapter + "-preview.png"] = mesh_preview(produced[adapter + ".stl"])
+    return {**produced, **common}

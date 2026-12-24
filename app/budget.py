@@ -4,7 +4,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
 from app.errors import DomainError
-from app.models import BudgetAccount, BudgetReservation
+from app.models import BudgetAccount, BudgetReservation, Job
 
 ZERO = Decimal("0")
 
@@ -28,7 +28,12 @@ def ensure_account(session, key, limit=ZERO):
 
 
 def locked_accounts(session, agent_id, job_id):
-    keys = sorted(["system", f"agent:{agent_id}", f"job:{job_id}"])
+    keys = ["system", f"agent:{agent_id}", f"job:{job_id}"]
+    job = session.get(Job, job_id)
+    campaign = (job.execution_snapshot or {}).get("campaign") if job else None
+    if campaign:
+        keys.append("campaign:" + campaign["id"])
+    keys.sort()
     return [
         session.scalar(select(BudgetAccount).where(BudgetAccount.key == key).with_for_update())
         for key in keys

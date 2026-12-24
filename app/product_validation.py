@@ -47,6 +47,10 @@ def validate_workflow(data):
 
 
 def validate_file(name, content, spec):
+    if spec.get("design_brief"):
+        from app.design_validation import validate_dynamic_file
+
+        return validate_dynamic_file(name, content, spec)
     checks = {"nonempty": bool(content), "bounded": len(content) <= 8_000_000}
     detail = {}
     try:
@@ -177,7 +181,10 @@ def validate_bundle(files, spec):
     reports = {name: validate_file(name, content, spec) for name, content in files.items()}
     from app.product_adapters import ADAPTERS
 
-    expected = set().union(*(set(ADAPTERS[f].outputs) for f in spec["formats"]))
+    if spec.get("design_brief"):
+        expected = set().union(*(set(ADAPTERS[name].design_outputs) for name in spec["formats"]))
+    else:
+        expected = set().union(*(set(ADAPTERS[f].outputs) for f in spec["formats"]))
     complete = set(files) == expected
     return {
         "passed": complete and bool(reports) and all(r["passed"] for r in reports.values()),

@@ -12,7 +12,11 @@ from app.errors import DomainError
 from app.models import Job, LearningProposal, ModelRoute
 
 
-def policy_fingerprint():
+def policy_fingerprint(session=None):
+    if session is not None:
+        from app.learning_changes import scope_hash
+
+        return scope_hash(session, "routing")
     return fingerprint(
         {
             "policy": load_config("routing_policy.json"),
@@ -72,8 +76,13 @@ def measured_quality(session, agent, provider, prompt_id, complexity, since):
     }
 
 
-def choose_route(session, agent, request, prompt, output_schema):
+def choose_route(session, agent, request, prompt, output_schema, *, visual=None):
     policy = load_config("routing_policy.json")
+    from app.learning_changes import bundle
+
+    changes = bundle(session, agent.id, request.change_version_id, request.change_variant)
+    if changes.get("routing"):
+        policy["weights"] = changes["routing"]["patch"]["weights"]
     catalog = load_config("models.json")
     validate_competencies(agent, request.required_competencies)
     complexity = max(request.complexity, policy["role_min_complexity"].get(agent.role, 1))
@@ -81,7 +90,9 @@ def choose_route(session, agent, request, prompt, output_schema):
         load_config("capabilities.json")["roles"].get(agent.role, [])[:1]
     )
     model_capabilities = {"structured_outputs", *request.required_model_capabilities}
-    profile_hash = policy_fingerprint()
+    if visual and visual["images"]:
+        model_capabilities.add("vision")
+    profile_hash = policy_fingerprint(session)
     routes = session.scalars(
         select(ModelRoute).where(
             ModelRoute.enabled.is_(True),
@@ -113,7 +124,16 @@ def choose_route(session, agent, request, prompt, output_schema):
         .limit(policy["history_window"])
     ).all()
     candidates = []
+    vision_quote_missing = False
     for route in routes:
+        vision = None
+        if visual and visual["images"] and route.provider != "mock":
+            from app.visual_quality import vision_quote
+
+            vision = vision_quote(route.model, now)
+            if vision is None:
+                vision_quote_missing = True
+                continue
         if request.provider != "mock" and route.price_valid_until <= now:
             continue
         alias, metadata = next(
@@ -161,7 +181,10 @@ def choose_route(session, agent, request, prompt, output_schema):
                     {
                         "instructions": prompt.content,
                         "input": request.text,
-                        "schema": structured_schema(output_schema),
+                        # Mock performs local validation and sends no schema to a model.
+                        "schema": structured_schema(output_schema)
+                        if route.provider != "mock"
+                        else {},
                     },
                     ensure_ascii=False,
                     separators=(",", ":"),
@@ -169,7 +192,12 @@ def choose_route(session, agent, request, prompt, output_schema):
             )
             + 2048
         )
-        if size > route.max_input_tokens:
+        image_tokens = len(visual["images"]) * vision["image_tokens_upper_bound"] if vision else 0
+        if route.provider == "mock":
+            # The deterministic Mock consumes the JSON input only, not instructions/schema
+            # or a remote protocol envelope. Retain the same limit on its actual payload.
+            size = len(request.text.encode())
+        if size + image_tokens > route.max_input_tokens:
             continue
         upper = money(
             (
@@ -215,12 +243,15 @@ def choose_route(session, agent, request, prompt, output_schema):
                 output_limit,
                 metadata,
                 decision,
+                vision,
             )
         )
     if not candidates:
+        if vision_quote_missing:
+            raise DomainError("owner_verified_vision_quote_required", 403)
         raise DomainError("no_affordable_route")
     selected = min(candidates, key=lambda row: row[:5])
-    _, _, estimate, _, _, route, output_limit, metadata, decision = selected
+    _, _, estimate, _, _, route, output_limit, metadata, decision, vision = selected
     return {
         "id": route.id,
         "provider": route.provider,
@@ -238,4 +269,6 @@ def choose_route(session, agent, request, prompt, output_schema):
         "price_valid_until": route.price_valid_until.isoformat(),
         "reservation_usd": str(estimate),
         "reasoning_effort": metadata.get("reasoning_effort"),
+        "vision": vision,
+        "vision_quote_verified": vision is not None,
     }

@@ -2,6 +2,7 @@
 
 import html
 import json
+import re
 import time
 import urllib.parse
 from datetime import UTC, datetime
@@ -43,7 +44,8 @@ class PublicResearch:
             {
                 "site": SITES[site][0],
                 "q": query,
-                "pagesize": 3,
+                "pagesize": 6,
+                "filter": "withbody",
                 "sort": "relevance",
                 "order": "desc",
             }
@@ -55,7 +57,7 @@ class PublicResearch:
         if data.get("error_id"):
             return {"status": "provider_error", "sources": []}
         sources = []
-        for item in data.get("items", [])[:3]:
+        for item in data.get("items", [])[:6]:
             link = item.get("link", "")
             if not link.startswith("https://" + SITES[site][1] + "/questions/"):
                 continue
@@ -65,22 +67,31 @@ class PublicResearch:
                 {
                     "url": link,
                     "title": title,
-                    "excerpt": title,
+                    "excerpt": html.unescape(re.sub(r"<[^>]+>", " ", str(item.get("body", ""))))[
+                        :2000
+                    ]
+                    or title,
                     "evidence_type": "public_discussion",
                     "provider": "Stack Exchange " + site,
                     "author": author,
+                    "author_key": "stackexchange:"
+                    + str(item.get("owner", {}).get("user_id", "unknown")),
+                    "source_family": "stackexchange",
                     "license": item.get("content_license", "Check source license"),
                     "published_at": item.get("creation_date"),
                     "retrieved_at": datetime.now(UTC).isoformat(),
                     "search_url": url,
-                    "limitations": "Question title only; relevance needs review; no sales evidence",
+                    "limitations": (
+                        "Public question, not a verified purchase; "
+                        "preserve attribution and source license"
+                    ),
                 }
             )
         return {"status": "ok", "sources": sources, "quota_remaining": data.get("quota_remaining")}
 
-    def hn(self, query):
+    def hn(self, query, *, comments=False):
         url = "https://hn.algolia.com/api/v1/search?" + urllib.parse.urlencode(
-            {"query": query, "tags": "story", "hitsPerPage": 3}
+            {"query": query, "tags": "comment" if comments else "story", "hitsPerPage": 6}
         )
         data = self.fetch(url)
         return {
@@ -88,16 +99,142 @@ class PublicResearch:
             "sources": [
                 {
                     "url": "https://news.ycombinator.com/item?id=" + str(item["objectID"]),
-                    "title": html.unescape(str(item.get("title") or "Untitled"))[:512],
-                    "excerpt": html.unescape(str(item.get("title") or "Untitled"))[:512],
+                    "title": html.unescape(
+                        str(item.get("title") or item.get("story_title") or "Public discussion")
+                    )[:512],
+                    "excerpt": html.unescape(
+                        re.sub(
+                            r"<[^>]+>",
+                            " ",
+                            str(
+                                item.get("comment_text")
+                                or item.get("story_text")
+                                or item.get("title")
+                                or ""
+                            ),
+                        )
+                    )[:2000],
                     "evidence_type": "public_discussion",
                     "provider": "Hacker News via Algolia",
+                    "author_key": "hn:" + str(item.get("author", "unknown")),
+                    "source_family": "hn",
+                    "origin_url": item.get("url") if not comments else None,
                     "published_at": item.get("created_at"),
                     "retrieved_at": datetime.now(UTC).isoformat(),
                     "search_url": url,
                     "limitations": "Discussion title only; not verified purchases or demand",
                 }
-                for item in data.get("hits", [])[:3]
+                for item in data.get("hits", [])[:6]
                 if str(item.get("objectID", "")).isdigit()
+            ],
+        }
+
+    def github(self, query, *, repositories=False):
+        # Only plain keywords enter the fixed, public unauthenticated search scope.
+        keywords = " ".join(re.findall(r"[\w-]+", query, re.UNICODE))[:128]
+        qualifier = (
+            "in:name,description,readme fork:false" if repositories else "is:issue in:title,body"
+        )
+        endpoint = "repositories" if repositories else "issues"
+        url = (
+            "https://api.github.com/search/"
+            + endpoint
+            + "?"
+            + urllib.parse.urlencode(
+                {"q": keywords + " " + qualifier, "per_page": 6, "sort": "updated", "order": "desc"}
+            )
+        )
+        data = self.fetch(url)
+        sources = []
+        for item in data.get("items", [])[:6]:
+            link = str(item.get("html_url", ""))
+            if not link.startswith("https://github.com/"):
+                continue
+            sources.append(
+                {
+                    "url": link,
+                    "title": str(item.get("full_name") if repositories else item.get("title", ""))[
+                        :512
+                    ],
+                    "excerpt": str(
+                        (item.get("description") if repositories else item.get("body")) or ""
+                    )[:2000],
+                    "evidence_type": "public_discussion",
+                    "provider": "GitHub public REST",
+                    "source_family": "github",
+                    "author_key": "github:"
+                    + str(
+                        ((item.get("owner") if repositories else item.get("user")) or {}).get(
+                            "login", "unknown"
+                        )
+                    ),
+                    "published_at": item.get("updated_at")
+                    if repositories
+                    else item.get("created_at"),
+                    "updated_at": item.get("updated_at"),
+                    "repository": item.get("full_name")
+                    if repositories
+                    else str(item.get("repository_url", "")).removeprefix(
+                        "https://api.github.com/repos/"
+                    ),
+                    "competitor_entity": item.get("full_name") if repositories else None,
+                    "search_url": url,
+                    "sample_incomplete": bool(data.get("incomplete_results")),
+                    "license": "Source-specific; metadata/reference only, no project copying",
+                    "limitations": (
+                        "OSS alternative or issue, not verified buyer demand, "
+                        "free commercial price, or sales"
+                    ),
+                }
+            )
+        return {"status": "ok", "sources": sources, "retry_seconds": 65}
+
+    def hn_trend(self, query, *, previous=False):
+        # Two complete adjacent 28-day periods, aligned to UTC day; no rolling overlap.
+        end = int(self.clock()) // 86400 * 86400 - (28 * 86400 if previous else 0)
+        start = end - 28 * 86400
+        url = "https://hn.algolia.com/api/v1/search?" + urllib.parse.urlencode(
+            {
+                "query": query,
+                "tags": "story",
+                "hitsPerPage": 0,
+                "numericFilters": f"created_at_i>={start},created_at_i<{end}",
+            }
+        )
+        data = self.fetch(url)
+        count = data.get("nbHits")
+        if data.get("exhaustiveNbHits") is False:
+            return {"status": "incomplete_measurement", "sources": []}
+        if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+            raise ValueError("Missing comparable count")
+        return {
+            "status": "ok",
+            "sources": [
+                {
+                    "url": url,
+                    "title": "HN discussion frequency: " + query,
+                    "excerpt": (
+                        f"{count} matching stories in a complete 28-day window; "
+                        "attention, not sales"
+                    ),
+                    "provider": "Hacker News via Algolia",
+                    "source_family": "hn",
+                    "published_at": datetime.fromtimestamp(end, UTC).isoformat(),
+                    "market_signals": [
+                        {
+                            "kind": "trend",
+                            "quote": str(count),
+                            "metric": "matching_stories",
+                            "value": count,
+                            "unit": "stories",
+                            "scope": "hn:" + query,
+                            "period_start": datetime.fromtimestamp(start, UTC).isoformat(),
+                            "period_end": datetime.fromtimestamp(end, UTC).isoformat(),
+                        }
+                    ],
+                    "limitations": (
+                        "Search index frequency only; not market size, growth, purchases or revenue"
+                    ),
+                }
             ],
         }

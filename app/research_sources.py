@@ -53,9 +53,22 @@ class DiscussionAdapter:
         return client.stackexchange(query, self.site) if self.site else client.hn(query)
 
 
+class PublicAPIAdapter:
+    def __init__(self, method, **options):
+        self.method, self.options = method, options
+
+    def search(self, query, client):
+        return getattr(client, self.method)(query, **self.options)
+
+
 # Extension is by reviewed host code plus configuration, never a request import path.
 ADAPTERS: dict[str, SourceAdapter] = {
     "hn": DiscussionAdapter(),
+    "hn.comments": PublicAPIAdapter("hn", comments=True),
+    "hn.trend.current": PublicAPIAdapter("hn_trend"),
+    "hn.trend.previous": PublicAPIAdapter("hn_trend", previous=True),
+    "github.issues": PublicAPIAdapter("github"),
+    "github.repositories": PublicAPIAdapter("github", repositories=True),
     "stackexchange.3dprinting": DiscussionAdapter("3dprinting"),
     "stackexchange.photography": DiscussionAdapter("photography"),
     "stackexchange.superuser": DiscussionAdapter("superuser"),
@@ -158,6 +171,9 @@ def collect_sources(session, adapter_id, query, *, client=None):
             )
         except (ValueError, TypeError, OverflowError):
             delay = 900
+        reset = exc.response.headers.get("X-RateLimit-Reset", "")
+        if reset.isdigit():
+            delay = max(delay, int(reset) - now.timestamp())
         result = {"status": "source_error", "sources": [], "retry_seconds": max(900, delay)}
     except (httpx2.HTTPError, ValueError, TypeError, KeyError):
         # No raw response, URL, exception text or secrets in audit/memory.
@@ -168,6 +184,7 @@ def collect_sources(session, adapter_id, query, *, client=None):
         if spec["provider"] == "stackexchange"
         else 1
     )
+    cooldown = max(cooldown, spec.get("min_interval_seconds", 1))
     if result["status"] != "ok":
         cooldown = max(cooldown, result.get("retry_seconds", 900))
     provider.state = {"resume_at": (now + timedelta(seconds=cooldown)).isoformat()}
@@ -205,6 +222,8 @@ def collect_sources(session, adapter_id, query, *, client=None):
                         if k not in {"url", "title", "excerpt", "evidence_type"}
                     },
                     "adapter": adapter_id,
+                    "collection_schema": "public-api-v2",
+                    "source_family": spec["provider"],
                     "first_observed_at": now.isoformat(),
                     "content_hash": digest,
                     "verification": "public_statement_unverified",

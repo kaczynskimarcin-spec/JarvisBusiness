@@ -51,6 +51,10 @@ def persist_lessons(session, job, result, context, proposals):
     # Validate the complete set before recording any lesson.
     simulation = job.execution_snapshot["route"]["provider"] == "mock"
     for index, raw in enumerate(result.get("lessons", [])):
+        if raw.get("change"):
+            from app.learning_changes import persist_change
+
+            persist_change(session, job, index, raw["change"])
         proposal_index = raw.get("proposal_index")
         remember(
             session,
@@ -108,6 +112,9 @@ def record_review(session, source_job_id, reviewer):
         if result.get("recommendation") == "proceed" and not result.get("blockers")
         else "reject"
     )
+    from app.learning_changes import review_changes
+
+    review_changes(session, source_job_id, reviewer, verdict)
     for proposal in session.scalars(
         select(LearningProposal)
         .where(LearningProposal.source_job_id == source_job_id)
@@ -214,6 +221,7 @@ def refresh_confirmation(session, lesson):
         and not lesson.simulation
         and proposal.review_verdict == "approve"
         and proposal.evaluation.get("passed")
+        and proposal.evaluation.get("final_review", {}).get("verdict") == "approve"
         and not proposal.evaluation.get("simulation", True)
         and not data.get("withdrawn")
         and not data.get("rolled_back")
@@ -227,14 +235,47 @@ def refresh_confirmation(session, lesson):
         confirmed = False
     if confirmed and data.get("scope") == "strategy":
         confirmed = proposal.evaluation.get("business", {}).get("status") == "observed"
+    change = session.scalar(
+        select(SharedExperience).where(
+            SharedExperience.kind == "improvement",
+            SharedExperience.job_id == lesson.job_id,
+            SharedExperience.content["lesson_index"].as_integer() == data.get("lesson_index"),
+        )
+    )
+    measured_scopes = []
+    if change:
+        evaluation = change.content.get("evaluation", {})
+        confirmed = bool(
+            data.get("owner_approved")
+            and data.get("review_verdict") == "approve"
+            and not lesson.simulation
+            and not data.get("withdrawn")
+            and not data.get("rolled_back")
+            and change.content.get("active")
+            and change.content.get("owner_approved")
+            and evaluation.get("passed")
+            and not evaluation.get("simulation", True)
+            and evaluation.get("final_review", {}).get("verdict") == "approve"
+        )
+        measured_scopes = [
+            item["metric"] for item in evaluation.get("criteria", []) if item["passed"]
+        ]
     state = "confirmed" if confirmed else "simulation" if lesson.simulation else "hypothesis"
     lesson.content = {
         **data,
         "record_state": state,
-        "confirmation_scope": ["quality", "cost", "latency"] if confirmed else [],
+        "confirmation_scope": measured_scopes
+        if confirmed and change
+        else ["quality", "cost", "latency"]
+        if confirmed
+        else [],
         "verification": "measured_comparison" if confirmed else "agent_inference",
     }
-    if confirmed and proposal.evaluation.get("business", {}).get("status") == "observed":
+    if (
+        confirmed
+        and proposal
+        and proposal.evaluation.get("business", {}).get("status") == "observed"
+    ):
         lesson.content = {
             **lesson.content,
             "confirmation_scope": [

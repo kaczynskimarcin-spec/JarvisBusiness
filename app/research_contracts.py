@@ -1,5 +1,6 @@
 """Bounded host research contracts; evidence is not an instruction or a sales claim."""
 
+import re
 from datetime import datetime
 from decimal import Decimal
 from typing import Literal
@@ -7,6 +8,8 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from app.agent_schemas import StrictModel
+from app.campaign_policy import CampaignExecution
+from app.finance_contracts import ResearchEconomics
 from app.product_specs import ProductSpec
 
 Category = Literal["utility_3d", "template", "document", "graphic", "automation", "photography"]
@@ -17,16 +20,46 @@ class ResearchSeed(StrictModel):
     category: Category = "utility_3d"
 
 
+class ResearchTargets(StrictModel):
+    discovery: int = Field(ge=1, le=100)
+    deep_analysis: int = Field(ge=1, le=10)
+    products: int = Field(ge=0, le=3)
+
+    @model_validator(mode="after")
+    def bounded_funnel(self):
+        if not self.products <= self.deep_analysis <= self.discovery:
+            raise ValueError("Targets must form a narrowing funnel")
+        return self
+
+
 class PortfolioCreate(StrictModel):
+    targets: ResearchTargets | None = None
     title: str = Field(min_length=3, max_length=128)
     seeds: list[ResearchSeed] = Field(min_length=1, max_length=10)
     adapters: list[str] = Field(
-        default_factory=lambda: ["hn", "stackexchange.3dprinting", "owner_import"],
+        default_factory=lambda: [
+            "hn",
+            "hn.comments",
+            "stackexchange.3dprinting",
+            "github.issues",
+            "github.repositories",
+            "hn.trend.current",
+            "hn.trend.previous",
+            "owner_import",
+        ],
         min_length=1,
-        max_length=5,
+        max_length=10,
     )
     max_requests: int = Field(default=60, ge=1, le=120)
     deadline_hours: int = Field(default=48, ge=1, le=168)
+    execution: CampaignExecution = Field(default_factory=CampaignExecution)
+    economics: dict[str, ResearchEconomics] = Field(default_factory=dict, max_length=100)
+
+    @model_validator(mode="after")
+    def economic_keys(self):
+        if any(not re.fullmatch(r"[0-9a-f]{24}", key) for key in self.economics):
+            raise ValueError("Economic profiles must be keyed by candidate_id")
+        return self
 
 
 class PortfolioAdvance(StrictModel):

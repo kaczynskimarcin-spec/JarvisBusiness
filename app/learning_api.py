@@ -27,6 +27,80 @@ def view(row):
 def router(factory, owner):
     api = APIRouter()
 
+    from app.learning_changes import ChangePairs, ChangePilot
+
+    @api.get("/learning/changes")
+    def changes():
+        with factory() as session:
+            return [
+                view(row)
+                for row in session.scalars(
+                    select(SharedExperience)
+                    .where(SharedExperience.kind == "improvement")
+                    .order_by(SharedExperience.created_at.desc())
+                    .limit(100)
+                )
+            ]
+
+    @api.post("/learning/changes/{change_id}/pilot", dependencies=[Depends(owner)])
+    def pilot(change_id: uuid.UUID, request: ChangePilot):
+        from app.learning_changes import get_change, request_pilot
+
+        with factory.begin() as session:
+            return view(request_pilot(session, get_change(session, change_id, lock=True), request))
+
+    @api.post("/learning/changes/{change_id}/evaluation", dependencies=[Depends(owner)])
+    def evaluate_change(change_id: uuid.UUID, request: ChangePairs):
+        from app.learning_changes import get_change, grade_change
+
+        with factory.begin() as session:
+            return view(grade_change(session, get_change(session, change_id, lock=True), request))
+
+    @api.post("/learning/changes/{change_id}/outcomes", dependencies=[Depends(owner)])
+    def change_outcome(change_id: uuid.UUID, request: BusinessOutcome):
+        with factory.begin() as session:
+            return {
+                "source_id": str(record_outcome(session, change_id, request).id),
+                "verification": "owner_attested_canonical_commerce",
+            }
+
+    @api.post("/learning/changes/{change_id}/activation", dependencies=[Depends(owner)])
+    def activate_change(change_id: uuid.UUID, request: LessonActivation):
+        from app.learning_changes import get_change
+        from app.learning_changes import request_activation as change_activation
+
+        with factory.begin() as session:
+            return view(
+                change_activation(
+                    session, get_change(session, change_id, lock=True), request.expires_in_seconds
+                )
+            )
+
+    @api.post("/learning/changes/{change_id}/rollback", dependencies=[Depends(owner)])
+    def rollback_change(change_id: uuid.UUID, request: LessonActivation):
+        from app.learning_changes import get_change
+        from app.learning_changes import request_activation as change_activation
+
+        with factory.begin() as session:
+            return view(
+                change_activation(
+                    session,
+                    get_change(session, change_id, lock=True),
+                    request.expires_in_seconds,
+                    rollback=True,
+                )
+            )
+
+    @api.get("/learning/commerce-feedback/{feedback_id}")
+    def feedback(feedback_id: uuid.UUID):
+        from app.commerce_feedback import view as feedback_view
+
+        with factory() as session:
+            row = session.get(SharedExperience, feedback_id)
+            if not row or row.kind != "commerce_feedback":
+                raise DomainError("commerce_feedback_not_found", 404)
+            return {**feedback_view(row), "context": row.content["input"]["commerce_context"]}
+
     @api.get("/learning/analysis")
     def analysis(simulation: bool = False, days: int = Query(default=30, ge=1, le=90)):
         with factory() as session:

@@ -2,6 +2,8 @@
 
 ```text
 app/
+  campaign_policy.py          Wspólny zakres portfela, provider, zgody i konto kampanii
+  controller_runtime.py       Izolacja kontrolerów i ich importów; bez nowego grafu
   agent_api.py                 API rejestrów i zespołu; istniejąca autoryzacja
   agent_schemas.py             Kontrakty silnika, konfiguracji i akceptacji
   role_inputs.py              Wejścia dziewięciu ról
@@ -35,6 +37,11 @@ app/
   capabilities.py             Katalog kompetencji, wybór narzędzi i kontrola adapterów
   model_router.py             Ranking modeli: trudność, kompetencje, jakość i koszt
   product_engine.py           Planowanie i orkiestracja adapterów produkcyjnych
+  product_design.py           Typowany język projektów i niezmienne kryteria odbioru
+  dynamic_products.py         Zaufane kompilatory kompozycji CAD, arkuszy, grafiki i workflow
+  native_design.py            Interpreter danych CAD wewnątrz ograniczonego procesu
+  design_validation.py        Niezależne kontrole według wymagań dynamicznego produktu
+  visual_quality.py           Obrazy z artefaktów, quote tokenów i multimodalne QA
   product_adapters.py         Jawny rejestr technologii, zależności i wyjść
   product_recipes.py          Istniejące kontrolowane receptury dokumentów i arkuszy
   product_sandbox.py          Ograniczone polecenia natywne i katalog roboczy
@@ -51,6 +58,7 @@ app/
   models.py                   Modele SQLAlchemy istniejącej bazy PostgreSQL
   command_center.py           Dane istniejącego centrum operacyjnego
 config/                       Strategia, role, modele i ceny
+  vision_policy.json          Wyłączona do czasu właścicielskiej weryfikacji limitów obrazów
   commerce_platforms.json      Oficjalne źródła zasad/opłat, limity i stan integracji
   research_engine.json        Źródła, limity frontier, TTL i wersja rankingu hipotez
   capabilities.json           Wersjonowane kompetencje i stan integracji narzędzi
@@ -74,3 +82,23 @@ narzędzia ani nie udziela uprawnień. `collaboration.py` działa transakcyjnie 
 kolejce. Pełny protokół, kompatybilność i stan wdrożenia opisuje
 [adaptacyjna współpraca](agent-collaboration.md).
 Wizja, decyzje, stan wdrożenia i roadmapa: [MASTERMIND](MASTERMIND.md).
+
+### Market Research P1 (kod niewdrożony)
+
+- app/finance_contracts.py — wspólny EconomicsInput, datowane założenia i pochodzenie pól.
+- app/research_viability.py — ekonomika bazowa/stresowa przez istniejący kalkulator,
+  dopasowanie do aktualnego Product Engine i blokady rekomendacji.
+- app/public_research.py / research_sources.py — publiczne dyskusje, issues,
+  repozytoria i porównywalne miary uwagi; wspólny cache i backoff PostgreSQL.
+- app/market_intelligence.py — kotwice zapytań, aktualność, wieloźródłowa weryfikacja,
+  oddzielenie wzmianki cenowej od oferty/sprzedaży.
+- docs/RESEARCH_EVIDENCE.md — kontrakty, ograniczenia i przyszły odbiór P1.
+
+### Domknięcie Learning (kod niewdrożony)
+
+- app/commerce_feedback.py — zależny przebieg Performance/Learning/Reviewer i trace decyzji.
+- app/learning_changes.py — wersje konfiguracji w istniejącej pamięci, ograniczone pilotaże,
+  hostowe pomiary, aktywacja i rollback przez istniejące zgody.
+- app/learning_review.py — finalne niezależne review dowodów dla promptów i konfiguracji.
+- app/learning_outcomes.py — przypisanie kanonicznego raportu Commerce do eksperymentu.
+- docs/LEARNING_LOOP.md — zakres wykonawczy, endpointy, ograniczenia i przyszły odbiór.

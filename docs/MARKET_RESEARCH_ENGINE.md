@@ -1,5 +1,19 @@
 # Market Research Engine
 
+Aktualny kod P1 (przed walidacją i wdrożeniem) rozszerza publiczne źródła, wiązanie
+zapytań z hipotezami, wieloźródłową kwalifikację, datowanie, ekonomikę i wykonalność
+Product Engine. Nie wymusza rekomendacji przy braku danych. Szczegóły kontraktów,
+źródeł i ograniczeń: [Dowody i ekonomika researchu](RESEARCH_EVIDENCE.md).
+
+**Poprawki P0 w kodzie, przed walidacją i wdrożeniem:** `PortfolioCreate.execution`
+określa `provider` (domyślnie mock), `max_cost_usd`, `max_job_cost_usd`, `max_jobs`
+oraz `manual_spend_rates_usd`. Handoffy analiz/produktów dziedziczą tę politykę.
+OpenAI wymaga zgody `campaign_execution` wnioskowanej przez owner-only
+`POST /v1/research/portfolios/{id}/activation`, a następnie istniejących zgód na zadania.
+Gdy analiza czeka na zgodę kampanii, zebrane źródła pozostają zapisane; po zatwierdzeniu
+właściciel ponownie zleca `/analysis`. Nie aktywowano żadnej rzeczywistej kampanii.
+Szczegóły wspólnego budżetu, limitów i zakresu kompatybilności: [MASTERMIND](MASTERMIND.md).
+
 Stan: **wdrożony w DEV/8100 z podstawową kontrolą uruchomienia, 2026-12-24**.
 Wykonano backup, odtworzenie i kontrolę migracji na kopii test-db, zastosowano `0006`
 w DEV z zachowaniem wcześniejszych danych. Build, Ruff, zdrowie usług i odczytowe HTTP/auth

@@ -48,6 +48,9 @@ def decide(session, approval_id, decision):
 
             invalidate_rollback(session, uuid.UUID(original.payload["prompt_id"]))
         elif proposal:
+            from app.learning_review import require_review
+
+            require_review(session, proposal.evaluation)
             if (
                 proposal.review_verdict != "approve"
                 or not proposal.evaluation.get("passed")
@@ -63,6 +66,14 @@ def decide(session, approval_id, decision):
                 raise DomainError("evaluation_baseline_no_longer_active", 409)
         agent.active_prompt_id = prompt.id
         agent.prompt_revision += 1
+    elif approval.kind in {"learning_change_activation", "learning_change_rollback"}:
+        from app.learning_changes import apply_activation
+
+        apply_activation(session, approval)
+    elif approval.kind == "campaign_execution":
+        from app.campaign_policy import apply_activation
+
+        apply_activation(session, approval)
     elif approval.kind == "job_execution":
         job = session.scalar(select(Job).where(Job.id == approval.job_id).with_for_update())
         if job is None or job.status != "waiting_approval":
@@ -104,22 +115,45 @@ def expire_pending(session):
         .limit(100)
     ).all()
     for approval in approvals:
-        approval.status = "expired"
-        if approval.job_id:
-            job = session.get(Job, approval.job_id)
-            if job and job.status == "waiting_approval":
-                job.status, job.error_code = "failed", "approval_expired"
-        elif approval.kind == "commerce_publication":
-            from app.commerce_engine import apply_publication_approval
+        try:
+            with session.begin_nested():
+                approval.status = "expired"
+                if approval.job_id:
+                    job = session.get(Job, approval.job_id)
+                    if job and job.status == "waiting_approval":
+                        job.status, job.error_code = "failed", "approval_expired"
+                elif approval.kind == "commerce_publication":
+                    from app.commerce_engine import apply_publication_approval
 
-            apply_publication_approval(session, approval)
-        elif approval.kind == "collaboration_resolution":
-            from app.collaboration import apply_resolution
+                    apply_publication_approval(session, approval)
+                elif approval.kind == "campaign_execution":
+                    from app.campaign_policy import apply_activation
 
-            apply_resolution(session, approval)
-        elif approval.kind in {"workflow_product", "schedule_activation"}:
-            from app.workflows import apply_approval
+                    apply_activation(session, approval)
+                elif approval.kind == "collaboration_resolution":
+                    from app.collaboration import apply_resolution
 
-            apply_approval(session, approval)
+                    apply_resolution(session, approval)
+                elif approval.kind in {"workflow_product", "schedule_activation"}:
+                    from app.workflows import apply_approval
+
+                    apply_approval(session, approval)
+                session.flush()
+        except Exception as exc:
+            from app.controller_runtime import failure_code
+
+            # Expiry remains effective even if a stale linked controller cannot advance.
+            approval.status = "expired"
+            if approval.job_id:
+                job = session.get(Job, approval.job_id)
+                if job and job.status == "waiting_approval":
+                    job.status, job.error_code = "failed", "approval_expired"
+            audit(
+                session,
+                "approval.expiry_hook_failed",
+                approval.id,
+                actor="worker",
+                details={"code": failure_code(exc), "error_type": type(exc).__name__},
+            )
         audit(session, "approval.expired", approval.id, actor="worker", job_id=approval.job_id)
     return len(approvals)

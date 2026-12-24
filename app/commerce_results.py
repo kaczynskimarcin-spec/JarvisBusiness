@@ -1,7 +1,6 @@
 """Owner-attested, nonoverlapping sales reports in the canonical source registry."""
 
 import hashlib
-import json
 import uuid
 from datetime import timedelta
 from decimal import Decimal
@@ -9,12 +8,10 @@ from decimal import Decimal
 from sqlalchemy import DateTime, cast, func, select
 from sqlalchemy.dialects.postgresql import insert
 
-from app.agent_schemas import AgentJobCreate
 from app.capabilities import fingerprint
 from app.commerce_adapters import get_adapter
-from app.commerce_engine import get_offer, offer_context
+from app.commerce_engine import get_offer
 from app.errors import DomainError
-from app.execution import enqueue_agent
 from app.models import CommercePublication, SourceObservation, Workflow
 from app.registry import audit
 from app.research import normalize
@@ -23,6 +20,8 @@ from app.tools import performance_metrics
 
 
 def import_sales(session, request):
+    from app.commerce_feedback import attribution
+
     publication = session.get(CommercePublication, request.publication_id)
     if not publication or publication.status not in {
         "owner_reported_live",
@@ -111,6 +110,7 @@ def import_sales(session, request):
                 "commerce_outcome": data,
                 "verification": "owner_attested",
                 "artifact_id": artifact["artifact_id"],
+                "commerce_attribution": attribution(session, offer),
                 "market_signals": [
                     {
                         "kind": "sale",
@@ -202,45 +202,16 @@ def sales_metrics(session, *, offer_id=None, since=None):
 
 
 def analyze_results(session, offer, request, settings):
-    report = sales_metrics(session, offer_id=offer.id)
-    if not report["groups"]:
-        raise DomainError("commerce_observed_results_required")
-    if len(report["groups"]) != 1:
-        raise DomainError("commerce_single_currency_analysis_required")
-    group = report["groups"][0]
-    context = {
-        "metrics": group["metrics"],
-        "commerce_context": {
-            **offer_context(offer),
-            "currency": group["currency"],
-            "source_ids": group["source_ids"][:20],
-            "attribution": "owner_attested",
-            "limitations": report["limitations"],
-        },
-    }
-    digest = fingerprint(
+    from app.commerce_feedback import start
+    from app.models import Job
+
+    feedback = start(session, offer, request, settings)
+    return [
         {
-            "offer_id": str(offer.id),
-            "sources": group["source_ids"],
-            "request": request.model_dump(mode="json"),
+            "agent_id": role,
+            "job_id": job_id,
+            "status": session.get(Job, uuid.UUID(job_id)).status,
+            "feedback_id": feedback["feedback_id"],
         }
-    )[:24]
-    jobs = []
-    for agent_id in ("performance", "learning"):
-        job, _ = enqueue_agent(
-            session,
-            AgentJobCreate(
-                agent_id=agent_id,
-                text=json.dumps(context),
-                provider=request.provider,
-                max_cost_usd=request.max_cost_usd_per_job,
-                max_attempts=1,
-                complexity=3 if agent_id == "learning" else 1,
-                max_output_tokens=4096,
-                stage=f"commerce-results:{offer.id}:{agent_id}",
-            ),
-            f"commerce-results:{digest}:{agent_id}",
-            settings,
-        )
-        jobs.append({"agent_id": agent_id, "job_id": str(job.id), "status": job.status})
-    return jobs
+        for role, job_id in feedback["jobs"].items()
+    ]

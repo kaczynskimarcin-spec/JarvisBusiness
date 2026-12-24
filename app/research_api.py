@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Header
 from sqlalchemy import func, select
 
 from app.errors import DomainError
+from app.finance_contracts import ResearchEconomics
 from app.models import Approval, ResearchPortfolio, Schedule
 from app.registry import audit
 from app.research_contracts import PortfolioAdvance, PortfolioCreate, ResearchProductRequest
@@ -66,6 +67,20 @@ def router(factory, owner):
         with factory() as session:
             return portfolio_view(session, get_portfolio(session, portfolio_id))
 
+    @api.post("/portfolios/{portfolio_id}/activation", dependencies=owner_only)
+    def activate(portfolio_id: uuid.UUID):
+        from app.campaign_policy import request_activation
+
+        with factory.begin() as session:
+            row = request_activation(session, get_portfolio(session, portfolio_id, lock=True))
+            session.flush()
+            return {
+                "approval_id": str(row.id),
+                "status": row.status,
+                "expires_at": row.expires_at,
+                "scope": row.payload,
+            }
+
     @api.post("/portfolios/{portfolio_id}/advance", dependencies=owner_only)
     def advance(portfolio_id: uuid.UUID, request: PortfolioAdvance):
         with factory.begin() as session:
@@ -91,9 +106,63 @@ def router(factory, owner):
             )
             return {
                 "workflow_id": str(workflow.id),
-                "simulation": True,
+                "simulation": workflow.provider == "mock",
                 "publication": "not_authorized",
             }
+
+    @api.put("/portfolios/{portfolio_id}/economics/{candidate_id}", dependencies=owner_only)
+    def economics(portfolio_id: uuid.UUID, candidate_id: str, request: ResearchEconomics):
+        from app.models import Workflow
+
+        with factory.begin() as session:
+            row = get_portfolio(session, portfolio_id, lock=True)
+            now = session.scalar(select(func.now()))
+            if row.status in {"paused", "stopped", "expired"} or row.deadline <= now:
+                raise DomainError("research_control_not_allowed")
+            if candidate_id not in {value["id"] for value in row.state["candidates"]}:
+                raise DomainError("research_candidate_not_found", 404)
+            if any(link["candidate_id"] == candidate_id for link in row.state["product_workflows"]):
+                raise DomainError("research_product_already_started")
+            profiles = row.state.get("economics", row.state["request"].get("economics", {}))
+            value = request.model_dump(mode="json")
+            if profiles.get(candidate_id) == value:
+                return portfolio_view(session, row)
+            links = [
+                link
+                for link in row.state["analysis_workflows"]
+                if link["candidate_id"] == candidate_id
+            ]
+            for link in links:
+                workflow = session.get(Workflow, uuid.UUID(link["workflow_id"]))
+                if workflow and workflow.status not in {
+                    "completed",
+                    "failed",
+                    "stopped",
+                    "rejected",
+                    "expired",
+                }:
+                    raise DomainError("research_analysis_in_progress")
+            history = row.state.get("analysis_history", [])
+            if len(history) + len(links) > 50:
+                raise DomainError("research_reanalysis_limit")
+            row.state = {
+                **row.state,
+                "economics": {**profiles, candidate_id: value},
+                "analysis_history": history + links,
+                "analysis_workflows": [
+                    link for link in row.state["analysis_workflows"] if link not in links
+                ],
+            }
+            if row.status != "discovering":
+                row.status = "analysis_ready"
+            audit(
+                session,
+                "research.economics_updated",
+                row.id,
+                actor="owner",
+                details={"candidate_id": candidate_id},
+            )
+            return portfolio_view(session, row)
 
     @api.post("/schedules/{schedule_id}/advance")
     def scheduled_advance(schedule_id: str):
@@ -141,18 +210,31 @@ def router(factory, owner):
     def control(portfolio_id: uuid.UUID, request: Control):
         with factory.begin() as session:
             row = get_portfolio(session, portfolio_id, lock=True)
-            if request.action == "pause" and row.status == "discovering":
+            if request.action == "pause" and row.status not in {"paused", "stopped", "expired"}:
+                row.state = {**row.state, "resume_status": row.status}
                 row.status = "paused"
             elif request.action == "resume" and row.status == "paused":
-                row.status = "discovering"
-            elif request.action == "stop" and row.status in {
-                "discovering",
-                "paused",
-                "analysis_ready",
-            }:
+                row.status = row.state.get("resume_status", "discovering")
+            elif request.action == "stop" and row.status not in {"stopped", "expired"}:
                 row.status = "stopped"
             else:
                 raise DomainError("research_control_not_allowed")
+            if request.action == "stop":
+                from app.models import Job
+
+                jobs = session.scalars(
+                    select(Job)
+                    .where(
+                        Job.execution_snapshot["campaign"]["id"].astext == str(row.id),
+                        Job.status.notin_(["succeeded", "failed"]),
+                    )
+                    .order_by(Job.id)
+                    .with_for_update()
+                ).all()
+                for job in jobs:
+                    job.cancel_requested = True
+                    if job.status != "running":
+                        job.status, job.error_code = "failed", "campaign_stopped"
             audit(session, "research." + row.status, row.id, actor="owner")
             return portfolio_view(session, row)
 

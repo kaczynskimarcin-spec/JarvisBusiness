@@ -21,10 +21,10 @@ from app.models import (
 
 
 def team_analysis(session, *, simulation=False, days=30):
-    from app.capabilities import fingerprint, load_config
-    from app.collaboration_contracts import POLICY
+    from app.capabilities import fingerprint
     from app.commerce_engine import commerce_summary
     from app.commerce_results import sales_metrics
+    from app.learning_changes import scope_hash
     from app.model_router import policy_fingerprint
     from app.research_engine import research_summary
 
@@ -129,9 +129,9 @@ def team_analysis(session, *, simulation=False, days=30):
                     .limit(50)
                 )
             },
-            "routing": policy_fingerprint(),
-            "tools": fingerprint(load_config("capabilities.json")),
-            "process": fingerprint({"policy": POLICY}),
+            "routing": policy_fingerprint(session),
+            "tools": scope_hash(session, "tools"),
+            "process": scope_hash(session, "process"),
             "strategy": fingerprint(strategy),
         },
         "window_days": days,

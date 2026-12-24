@@ -14,7 +14,7 @@ from app.db import build_engine, check_ready, session_factory
 from app.errors import DomainError
 from app.logging_config import configure_logging
 from app.providers import MockProvider, RetryableProviderError
-from app.queue import Claim, claim_job, finish_job, recover_expired
+from app.queue import Claim, claim_job, finish_job
 from app.schemas import MockInput
 
 logger = logging.getLogger(__name__)
@@ -53,7 +53,13 @@ def _child(
                     timeout=max(0.1, runtime._job_timeout - 1),
                 )
                 try:
-                    outcome = provider.execute(snapshot, payload["text"], key)
+                    images = [
+                        item["data_url"]
+                        for item in (snapshot.get("visual_input") or {}).get("images", [])
+                    ]
+                    outcome = provider.execute(
+                        snapshot, payload["text"], key, images=images or None
+                    )
                 finally:
                     provider.close()
             from app.product_factory import prepare_product
@@ -178,19 +184,10 @@ def main():
         while not stopping:
             try:
                 check_ready(engine)
-                from app.approvals import expire_pending
-                from app.workflows import advance_workflows
+                from app.controller_runtime import advance_controllers
 
-                with factory.begin() as session:
-                    expire_pending(session)
-                advance_workflows(factory, settings)
-                from app.commerce_coordination import advance_commerce
-
-                advance_commerce(factory, settings)
-                from app.evaluations import advance_evaluations
-
-                advance_evaluations(factory)
-                recover_expired(factory)
+                # Failure in one controller must not prevent lease recovery or claim.
+                advance_controllers(factory, settings)
                 claim = claim_job(
                     factory,
                     worker_id,
