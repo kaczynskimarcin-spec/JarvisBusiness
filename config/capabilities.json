@@ -1,5 +1,16 @@
 {
-  "version": "capabilities-v1",
+  "version": "capabilities-v2",
+  "production": {
+    "version": "product-selection-v1",
+    "priorities": {
+      "utility_3d": ["openscad", "cadquery", "blender"],
+      "template": ["xlsx", "html"],
+      "document": ["pdf", "html"],
+      "graphic": ["svg", "blender"],
+      "automation": ["n8n"],
+      "bundle": ["openscad", "cadquery", "blender", "xlsx", "pdf", "svg", "html", "n8n"]
+    }
+  },
   "tasks": {
     "planning": ["manager"],
     "reconciliation": ["manager", "independent_reviewer"],

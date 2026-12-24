@@ -6,6 +6,11 @@ wybór narzędzi i mierzalne plany ulepszeń są **wdrożone z podstawową kontr
 Nie wykonano pełnej walidacji funkcjonalnej ani regresji. Historyczne odbiory ich nie
 zastępują. Stan środowiska: [MASTERMIND](MASTERMIND.md).
 
+Modularny Product Engine wdrożono 2026-12-24: adaptery, dobór technologii, ograniczone
+wykonanie, niezmienne wersje, Quality i metryki Learning. Podstawowy smoke potwierdził
+dwie wersje małego STL OpenSCAD i odrębne kontrole Quality (4 zadania Mock).
+To ograniczona kontrola uruchomienia, nie pełna walidacja adapterów i odporności.
+
 1. **Fundamenty inteligencji:** dopracować pomiary kompetencji i jakości, konfigurację
    kandydatów modeli oraz wyjaśnialny routing z twardymi limitami. Nowy katalog narzędzi
    musi wskazywać rzeczywisty adapter i stan integracji. Kolejka, akceptacje i PostgreSQL
@@ -19,6 +24,10 @@ zastępują. Stan środowiska: [MASTERMIND](MASTERMIND.md).
    istniejące receptury Blender/OpenSCAD/CadQuery, openpyxl, PDF/SVG i n8n oraz kontrolę
    plików i obrazu. Następnie konektory rzeczywistych wyników sprzedaży. Zewnętrzne zapisy
    wymagają idempotencji/outboxa i uzgodnienia po awarii; publikacja pozostaje zatwierdzana.
+   Dla wdrożonego Product Engine uzgodniona kontrola pozostałych adapterów, zależności,
+   sandboxu, równoległych wersji i zgodności starszych artefaktów; następnie nowe receptury.
+   Rozszerzać rzeczywistą produkcję użytkowych 3D, szablonów, dokumentów, grafiki i n8n.
+   Arbitrary CAD, fotografia i obrazy AI nie są gotowymi integracjami tego silnika.
 4. **Funkcjonalności biznesowe:** kontroler portfela 100 → 10 → 3, deduplikacja okazji,
    porównywalne dowody, ranking i prywatne prototypy użytkowych produktów 3D oraz innych
    skalowalnych produktów cyfrowych dla rynku globalnego i anglojęzycznego. Uczenie na

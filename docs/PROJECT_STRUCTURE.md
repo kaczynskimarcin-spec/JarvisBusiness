@@ -22,6 +22,15 @@ app/
   execution.py                Snapshot, routing, uprawnienia, budżet i enqueue
   capabilities.py             Katalog kompetencji, wybór narzędzi i kontrola adapterów
   model_router.py             Ranking modeli: trudność, kompetencje, jakość i koszt
+  product_engine.py           Planowanie i orkiestracja adapterów produkcyjnych
+  product_adapters.py         Jawny rejestr technologii, zależności i wyjść
+  product_recipes.py          Istniejące kontrolowane receptury dokumentów i arkuszy
+  product_sandbox.py          Ograniczone polecenia natywne i katalog roboczy
+  product_storage.py          Niezmienne wersje w Artifact/ArtifactFile, zapis atomowy
+  product_factory.py          Zgodna fasada dotychczasowego generatora
+  product_specs.py            Typowane parametry, wymagania i wybór technologii
+  product_validation.py       Walidacja rzeczywistych plików i kompletności paczki
+  products.py                 Istniejące portfolio, wersje, Quality i akceptacje
   queue.py                    Claim/finalize, dzierżawa, fencing i idempotencja
   worker.py                   Ograniczony czasowo proces wykonania
   agent_results.py            Walidacja i zapis wyników, plików oraz pamięci

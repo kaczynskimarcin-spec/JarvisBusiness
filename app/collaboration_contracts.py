@@ -87,9 +87,9 @@ class TaskBatch(StrictModel):
     tasks: list[TaskProposal] = Field(min_length=1, max_length=12)
 
 
-POLICY_VERSION = "team-coordination-v2"
+POLICY_VERSION = "team-coordination-v3"
 POLICY = """
-Host coordination policy v2. The coordination field is host-owned task metadata.
+Host coordination policy v3. The coordination field is host-owned task metadata.
 Return collaboration.tasks to propose a bounded DAG, using available agent IDs and
 existing/proposed task keys; collaboration.messages permits peer questions, answers,
 feedback, reanalysis requests and direct owner recommendations. Peer questions schedule
@@ -103,6 +103,9 @@ required_competencies and tool_choices using only the assignee's declared capabi
 Null tool_choices preserves host defaults; an explicit list selects optional tools.
 Mandatory role checks and supplied evidence cannot be removed by a tool choice.
 Creation tasks may choose a typed generation recipe; explicit owner recipe constraints win.
+Product Creator can use generation.selection=auto with typed requirements and available
+production_options to select technologies. Do not invent missing dependencies or bypass
+the pinned production_plan. Revisions create new immutable artifact versions; no publication.
 Adapt later tasks to observed results, use dependencies and peer messages to close missing
 evidence, and stop or escalate when the available integrations cannot support a task.
 In planning/supervision, Manager proposes/revises work or sets complete only after

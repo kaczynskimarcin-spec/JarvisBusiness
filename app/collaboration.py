@@ -386,6 +386,9 @@ def build_context(session, workflow, task):
         context["generation"] = task.specification.get("generation") or workflow.brief.get(
             "generation"
         )
+        if task.phase == "revision":
+            context["parent_artifact_id"] = context.get("previous_product", {}).get("artifact_id")
+            context["version_note"] = task.goal[:400]
     if task.kind in {"performance", "learning"}:
         context["metrics"] = performance_metrics(workflow.brief["performance"])
     if task.kind == "learning":
@@ -508,6 +511,11 @@ def optional_context_variants(context):
     context = copy.deepcopy(context)
     context.setdefault("coordination", {})
     omitted = []
+    if context.get("production_options"):
+        context.pop("production_options")
+        omitted.append("production_options")
+        context["coordination"]["omitted_context"] = list(omitted)
+        yield copy.deepcopy(context), list(omitted)
     for field in ("agent_memory", "shared_experience"):
         while context.get(field):
             context[field].pop()

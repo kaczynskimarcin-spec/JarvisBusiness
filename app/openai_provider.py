@@ -6,19 +6,12 @@ import httpx2
 import openai
 from pydantic import ValidationError
 
+from app.agent_schemas import structured_schema
 from app.role_contracts import output_contract
 
 
 def strict_schema(schema):
-    if isinstance(schema, list):
-        return [strict_schema(item) for item in schema]
-    if not isinstance(schema, dict):
-        return schema
-    result = {key: strict_schema(value) for key, value in schema.items() if key != "default"}
-    if result.get("type") == "object":
-        result["additionalProperties"] = False
-        result["required"] = list(result.get("properties", {}))
-    return result
+    return structured_schema(schema)
 
 
 class OpenAIProvider:

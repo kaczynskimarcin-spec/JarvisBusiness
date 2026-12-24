@@ -115,6 +115,15 @@ def result_fact(session, job, result):
             else "agent_inference",
             "evidence_ids": result.get("evidence_ids", [])[:20],
             "measurement": measurement,
+            "production": {
+                "artifact_id": result.get("artifact_id"),
+                "product_id": result.get("product_id"),
+                "version": result.get("product_version"),
+                "technical_qa_passed": result.get("production", {}).get("technical_qa_passed"),
+                "canonical_result": True,
+            }
+            if role in {"product_creator", "quality"}
+            else None,
             "historical_untrusted_context": True,
         },
         workflow_id=uuid.UUID(snapshot["workflow_id"]) if snapshot.get("workflow_id") else None,

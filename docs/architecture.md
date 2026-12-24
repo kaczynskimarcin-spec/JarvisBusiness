@@ -1,5 +1,80 @@
 # Architektura JARVIS Business
 
+## Modularny Product Engine — DEV, kontrola ograniczona
+
+Rozszerzenie wykorzystuje istniejące narzędzie `product.build`, kompetencje, kolejkę,
+worker, Artifact/ArtifactFile i pamięć PostgreSQL. Bez nowych zależności i migracji.
+Wdrożenie z 2026-12-24 objęło Ruff, build runtime, podstawową kontrolę HTTP oraz
+4 zadania Mock: dwie wersje małego STL OpenSCAD i ponowną walidację Quality.
+Nie wykonano pełnej regresji ani prób pozostałych adapterów; szczegóły w MASTERMIND.
+
+Przepływ: typowany ProductSpec → dostępność/polityka → przypięty plan → istniejący worker
+→ zarejestrowane adaptery → raport plików → fenced finalize → nowa wersja artefaktu
+→ niezależne ponowne odczytanie przez Quality → indywidualna akceptacja właściciela.
+
+`product_adapters.py` definiuje kontrakt adaptera: ID, wersję, dostarczane formaty,
+oczekiwane pliki, zależności i zaufany builder. Rejestr jest jawny i rozszerzany w kodzie
+hosta; model nie podaje modułu, komendy, URL ani pliku wykonywalnego do załadowania.
+Dodanie adaptera wymaga implementacji, kontraktu ProductSpec, obsługi walidacji jego
+formatów oraz dopuszczenia w katalogu `product.build`. Sama deklaracja w JSON nie
+uruchamia technologii. `product_recipes.py` zachowuje dotychczasowe generatory dokumentów.
+
+`product_engine.py` wybiera zestaw adapterów na podstawie wymagań, preferencji, limitu
+liczby adapterów i priorytetów `capabilities.json.production`. Blender dostarcza STL,
+edytowalny plik i render; CadQuery STL/STEP; OpenSCAD STL/źródło; pozostałe adaptery
+arkusz, PDF, SVG, HTML i nieaktywny n8n. Potrzeba STEP lub renderu zmienia kandydatów.
+Brak pełnego pokrycia kończy planowanie błędem. Wykrywanie pakietu/executable jest
+informacją o zależnościach, nie dowodem poprawnego wykonania ani pełnej gotowości QA.
+
+Istniejące `formats` pozostaje trybem jawnym. Nowy tryb:
+
+```json
+{"selection":"auto","requirements":{"category":"utility_3d","deliverables":["stl","step"],"editable":true,"max_adapters":2}}
+```
+
+Host usuwa przekazany przez klienta plan i sam tworzy `production_plan` oraz opcje dla
+Creatora. Snapshot utrwala wybrany zestaw, zależności i hash silnika, receptur i polityki.
+Do kontekstu modelu trafia skrót planu; pełna wersja pozostaje w snapshotach. Opcjonalne
+opcje i pamięć można ograniczyć również w samodzielnym zadaniu Creatora. Router i SDK
+korzystają z tego samego strict schema bez prezentacyjnych tytułów i wartości domyślnych;
+nazwy pól oraz ograniczenia kontraktu pozostają. Pozwala to zachować istniejące limity.
+Zmiana planu, kodu lub zależności blokuje wykonanie zamiast zastępować narzędzie już po
+zgodzie. Jeżeli dopiero wynik modelu proponuje specyfikację, kontrolowany plan powstaje
+w workerze i nadal jest walidowany przed generowaniem oraz zapisem. Nie ma ponawiania
+płatnego wywołania w celu naprawienia błędu narzędzia.
+
+`product_sandbox.py` uruchamia wyłącznie zaufane polecenia adapterów bez shella,
+w osobnym katalogu i bez dziedziczenia kluczy API lub danych bazy. Native tool ma timeout
+70 s i ograniczenia POSIX CPU/rozmiaru pliku. Całość pozostaje w grupie procesów i terminie
+zadania istniejącego workera. Maksymalny plik ma 8 MB, paczka 16 MB; odrzucane są symlinki,
+wyjścia spoza katalogu i nieoczekiwane nazwy. Nie jest to osobna maszyna wirtualna ani
+sandbox obcego kodu: bezpieczeństwo opiera się również na kontrolowanych recepturach,
+uprawnieniach i izolacji obecnego kontenera. Narzędzia nie publikują i nie kupują.
+
+`product_factory.py` jest fasadą dotychczasowych wywołań. `product_storage.py` centralizuje
+zapis paczki, hashów, raportu produkcji i linii wersji w istniejącym finalize. Manifest
+zawiera `lineage.product_id`, numer i rodzica; ArtifactFile nadal jest źródłem bajtów.
+Blokada advisory linii produktu serializuje rewizje, a zapis po nieaktualnym rodzicu jest
+odrzucany. Unikalny job i fencing pozostają granicą idempotencji. Nowa wersja ma nowe ID,
+pliki i akceptację. Brak manifestu wersji w starszych danych oznacza wirtualną wersję 1.
+
+`GET /v1/products/tools` pokazuje stan zależności i adapterów, `POST /v1/products/build`
+przyjmuje specyfikację i opcjonalnego rodzica, `GET /v1/products/{id}/versions` zwraca
+do 100 ostatnich wersji. Brak specyfikacji przy nowym produkcie oznacza automatyczny
+wybór użytkowego 3D; przy rewizji dziedziczona jest specyfikacja rodzica. Pozostałe
+endpointy, prywatne pliki, akceptacje i frontend pozostają zgodne z dotychczasowym API.
+
+Quality nie ufa raportowi buildera: ponownie czyta pliki, sprawdza komplet wyjść adapterów,
+formaty, przechowywane hashe i raport produkcji. Nie wykonuje źródeł z artefaktu.
+Kontrole geometryczne nadal dotyczą kontrolowanej tacki; PDF/SVG/arkusz/n8n korzystają
+z istniejących walidatorów. Akceptacja nie oznacza publikacji ani potwierdzenia wartości
+biznesowej. Aktualny n8n to manual trigger + literal Set, nie ogólny wykonawca workflow.
+
+Istniejąca pamięć otrzymuje indeksy produktów i wersji. `learning_analysis.production`
+oblicza agregaty z Artifact/Job i ograniczoną próbkę czasów/adapterów z raportów produkcji.
+Kontrole buildera, późniejsze Quality i wyniki sprzedaży są różnymi obserwacjami.
+Mock pozostaje oddzielną kohortą. Nie powstaje dodatkowy magazyn plików lub pamięci.
+
 ## Fundament inteligencji i autonomii — DEV, kontrola ograniczona
 
 Rozszerzenie z 2026-12-22 zachowuje FastAPI, PostgreSQL, Alembic, istniejącą kolejkę,

@@ -42,6 +42,10 @@ class CreatorInput(EvidenceInput):
     generation: ProductSpec | None = None
     feedback: dict = Field(default_factory=dict)
     previous_product: dict = Field(default_factory=dict)
+    parent_artifact_id: str | None = Field(default=None, max_length=36)
+    version_note: str = Field(default="Generated product version", max_length=400)
+    production_options: list[dict] = Field(default_factory=list, max_length=8)
+    production_plan: dict = Field(default_factory=dict)
 
 
 class QualityInput(EvidenceInput):

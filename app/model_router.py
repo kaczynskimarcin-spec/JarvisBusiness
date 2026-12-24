@@ -5,6 +5,7 @@ from decimal import Decimal
 
 from sqlalchemy import func, select
 
+from app.agent_schemas import structured_schema
 from app.budget import money
 from app.capabilities import fingerprint, load_config, validate_competencies
 from app.errors import DomainError
@@ -160,9 +161,10 @@ def choose_route(session, agent, request, prompt, output_schema):
                     {
                         "instructions": prompt.content,
                         "input": request.text,
-                        "schema": output_schema,
+                        "schema": structured_schema(output_schema),
                     },
                     ensure_ascii=False,
+                    separators=(",", ":"),
                 ).encode()
             )
             + 2048

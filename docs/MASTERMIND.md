@@ -70,7 +70,44 @@ Dokumenty szczegółowe: [struktura projektu](PROJECT_STRUCTURE.md),
 
 ## Aktualny stan i weryfikacja
 
-**2026-12-24: fundament autonomii wdrożono w DEV na porcie 8100.** API i worker używają
+**2026-12-24: Product Engine wdrożono w DEV na porcie 8100.** API i worker korzystają
+z obrazu `sha256:773f2219e5176a8abf4b6cfe684dd667ac80e46b1ccaa544564ebf939a1b3c5e`.
+Usługi są healthy; PostgreSQL i n8n nie były wymieniane. Alembic `upgrade head` pozostawił
+schemat na `0005` — nowe DDL nie było wymagane. Zachowano aktywne prompty, włączone
+trasy i istniejące limity budżetu; cztery konta zadań kontrolnych mają limit zero.
+
+Przeszły Ruff zmienionych plików, build runtime i inicjalizacja routingu dziewięciu ról
+Mock. Podstawowa kontrola HTTP objęła port 8100, readiness/liveness, OpenAPI, katalog
+adapterów, raporty Learning obu kohort i odmowę dostępu bez tokena. Dashboard zachował
+asset `/assets/index-CFiT3pMo.js`. Worker nie otrzymuje tokena właściciela; API i worker
+mają wyłączone płatne wywołania, budżet API zero i brak wstrzykniętego klucza OpenAI.
+
+Ograniczony smoke DEV wykonał **4 zadania Mock**: utworzenie wersji 1 i 2 małej tacki
+STL przez automatycznie wybrany OpenSCAD oraz oddzielne kontrole Quality każdej wersji.
+Obie kontrole plików przeszły; sprawdzono łańcuch wersji, hash pobranego STL i odnośnik
+produkcji w Learning. Dwa artefakty pozostają w DEV jako prywatne prototypy Mock, bez
+akceptacji i publikacji. Jest to rzeczywiste generowanie plików z symulowanymi decyzjami
+AI, nie eksperyment biznesowy. Zależności ośmiu adapterów wykryto; wykonanie pozostałych
+adapterów nie zostało sprawdzone w tej iteracji. Pełnej regresji, współbieżności rewizji,
+prób odporności i rollbacku nie uruchomiono. Koszt płatnego API: **0 PLN**.
+
+Kontrola ujawniła i usunęła dwie blokady: rozmiar schematu/kontekstu po rozbudowie
+kontraktów oraz grupowanie wyrażenia JSONB w raporcie PostgreSQL. Router i SDK używają
+wspólnego zwięzłego strict schema, zachowującego pola i ograniczenia. Pełny plan produkcji
+pozostaje w snapshotach; do modelu trafia skrót, a opcjonalny kontekst Creatora można
+ograniczyć. Nie podniesiono limitów tokenów, czasu ani kosztów.
+
+Lokalna kopia sprzed wdrożenia:
+`.tools/deployments/product-engine-20261224-122212/product-20261224-122212.dump`.
+SHA-256: `830ff955edd18f870567f75096260e9089736f93b60869d2368f56b45c8f1ac0`.
+Indeks archiwum odczytano; odtwarzania nie wykonywano. Metadane, log buildu i raport
+smoke: `.tools/product-deployment.json` oraz katalog tego wdrożenia; pozostają poza Git.
+Obrazy rollbacku: `jarvisbusiness-app:before-product-api-20261224-122212` i
+`jarvisbusiness-app:before-product-worker-20261224-122212`. Ewentualny rollback wymaga
+uwzględnienia nowych snapshotów i wersji artefaktów; nie wykonywano go. Commit używa
+`[skip ci]`, aby nie uruchamiać pełnej regresji. Sekrety i niezwiązane zmiany wykluczono.
+
+**Historia wdrożenia fundamentów `8e6854d` (2026-12-24):** API i worker używały
 obrazu `sha256:61f1525ec2b997b3e09cf0b206b39f6723b5ea60b57fc51992c12cf07a603a3d`.
 API, worker, PostgreSQL i n8n są healthy; PostgreSQL i n8n nie były wymieniane.
 Ruff 13 zmienionych plików Pythona przeszedł, obraz runtime zbudowano. Wykonano
@@ -293,6 +330,53 @@ Szczegóły przepływu i granic: [architektura](architecture.md). Schemat pozost
 `0005`, tryb domyślny Mock, koszt API tej iteracji 0 PLN. Zakres kontroli wdrożenia opisano
 powyżej; szersza walidacja funkcjonalna, pełna regresja i odbiór pozostają do uzgodnienia.
 
+## Modularny Product Engine — DEV, kontrola ograniczona
+
+- Dotychczasowy generator rozdzielono na rejestr adapterów, kontrolowane receptury,
+  planowanie i sandbox wykonania. `product_factory.py` pozostaje zgodną fasadą.
+  Adaptery obejmują Blender, OpenSCAD, CadQuery, openpyxl, PDF, SVG, HTML i n8n.
+  Korzystają z istniejących zależności; nie dodano frameworka ani pakietów.
+- `ProductSpec.selection=auto` z typowanymi wymaganiami wybiera najmniejszy dostępny
+  zestaw adapterów pokrywający formaty, edytowalność i render. Uwzględnia preferencje
+  oraz priorytety `capabilities.json.production`. Tryb jawnych formatów nadal działa.
+  Brak wymaganej technologii kończy plan błędem; HTML nie udaje produktu 3D.
+  Wykrywanie zależności nie wykonuje programów i jest oznaczone jako nieweryfikujące
+  wykonania. Wersja adaptera jest oddzielona od wykrytej lub nieznanej wersji narzędzia.
+- Katalog, dostępne adaptery i przypięty plan trafiają do kontekstu Creator Agenta.
+  Snapshot obejmuje plan, zależności i hash kodu/receptur/polityki. Host sprawdza je
+  przed wykonaniem; worker ponownie kontroluje dostępność. Nie zmieniono providerów,
+  budżetów ani zgód. Wybór technologii nie pozwala uruchomić dowolnego kodu.
+- Native tools otrzymują wyłącznie polecenia zapisane w adapterach, osobny katalog,
+  oczyszczone środowisko bez sekretów, timeout i ograniczenia plików. POSIX ogranicza
+  również CPU i rozmiar zapisu. Zachowano twardy deadline i sprzątanie grupy procesów
+  istniejącego workera. To kontrolowane receptury w obecnym kontenerze, nie izolator
+  pozwalający bezpiecznie uruchamiać obcy kod. Nie wykonuje się pobranych źródeł.
+- Artefakty i pliki nadal zapisuje istniejący fenced finalize w PostgreSQL. Manifest
+  zawiera linię produktu, numer wersji, rodzica, plan i raport produkcji z hashami plików,
+  wersjami adapterów i czasami. Nowa wersja jest niezmienna; nie nadpisuje poprzednich
+  plików i nie dziedziczy akceptacji. Blokada transakcyjna linii produktu odrzuca zapis
+  na nieaktualnym rodzicu. Stare artefakty są prezentowane jako wersja 1 bez przepisywania.
+- API budowy obsługuje wymagania automatyczne i `parent_artifact_id`; brak generacji
+  w nowej budowie domyślnie żąda użytkowego 3D, a w rewizji przejmuje specyfikację rodzica.
+  Creator ↔ Quality automatycznie wiąże poprawkę z poprzednim artefaktem. Dodano
+  `GET /v1/products/{artifact_id}/versions`, bez zmian dashboardu.
+- Quality ponownie waliduje zapisane bajty, komplet plików określony przez adaptery,
+  hashe i raport produkcji. Zgoda właściciela nadal dotyczy konkretnej wersji prywatnego
+  prototypu. Walidacja plików nie potwierdza wyglądu, ergonomii, dopasowania fizycznego
+  ani popytu. n8n pozostaje nieaktywnym workflow manualnym bez zewnętrznych wywołań.
+- Wspólna pamięć przechowuje odnośniki do produktu, wersji i kanonicznego wyniku.
+  Learning otrzymuje agregaty formatów, wyników kontroli budowy, błędów oraz ograniczoną
+  próbkę wersji z adapterami i czasami. Nie powstaje druga baza produktów ani doświadczeń.
+  Dane Mock i rzeczywiste są rozdzielone; wyniki produkcji nie są wynikami sprzedaży.
+
+Schemat pozostaje na `0005`; wersjonowanie wykorzystuje istniejące manifesty i blokady,
+bez nowej migracji. Próba uruchomienia zapisała wersje i wyniki Mock w istniejących tabelach.
+Receptury wciąż obejmują ograniczony
+model tacki, arkusz wydatków, dokumenty/schemat SVG oraz prosty workflow n8n — silnik
+nie deklaruje dowolnego modelowania CAD, fotografii ani podłączonych generatorów AI.
+Zakres wykonanej podstawowej kontroli opisano powyżej. Szersze kontrole kompatybilności,
+wyboru adapterów, ograniczeń zasobów i równoległych rewizji pozostają do uzgodnienia.
+
 ## Ograniczenia
 
 Adaptacyjny kontroler umożliwia planowanie; fixture Mock pozostaje deterministycznym
@@ -314,6 +398,8 @@ w istniejącej bazie. Realne eksperymenty i aktywacja instrukcji wymagają osobn
    oraz kontrolowane eksperymenty Learning z odwracalnym wdrożeniem.
 3. **Technologie:** autoryzowany research, rozwój generatorów produktów i QA, konektory
    rzeczywistych wyników sprzedaży, uzgadnianie skutków zewnętrznych i idempotencja.
+   Product Engine jest wdrożony z ograniczoną kontrolą; dalsza walidacja, a następnie
+   kolejne kontrolowane receptury użytkowych 3D, szablonów, dokumentów i automatyzacji.
 4. **Funkcjonalności biznesowe:** portfel 100 → 10 → 3, kontrolowany eksperyment po walidacji
    i zgodzie na wydatki, uczenie na realnych obserwacjach. Publikacja wymaga osobnej zgody.
 5. **Na końcu:** osobowości agentów, optymalizacja instrukcji, UX/UI i pełna regresja.

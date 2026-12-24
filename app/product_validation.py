@@ -137,6 +137,8 @@ def validate_file(name, content, spec):
             checks["dimensions"] = root.attrib["viewBox"] == "0 0 640 480"
         elif name == "workflow.n8n.json":
             detail = validate_workflow(json.loads(content))
+        elif name == "dimensions.json":
+            checks["dimensions_manifest"] = json.loads(content) == spec["dimensions"]
         elif suffix == "png":
             from PIL import Image
 
@@ -173,23 +175,9 @@ def validate_file(name, content, spec):
 
 def validate_bundle(files, spec):
     reports = {name: validate_file(name, content, spec) for name, content in files.items()}
-    required = {
-        "html": {"original-workbook.html"},
-        "blender": {
-            "blender.stl",
-            "tray.blend",
-            "render.png",
-            "generate-blender.py",
-            "dimensions.json",
-        },
-        "openscad": {"openscad.stl", "tray.scad", "dimensions.json"},
-        "cadquery": {"cadquery.stl", "cadquery.step", "generate-cadquery.py", "dimensions.json"},
-        "xlsx": {"expense-tracker.xlsx"},
-        "pdf": {"workbook.pdf"},
-        "svg": {"tray-drawing.svg"},
-        "n8n": {"workflow.n8n.json"},
-    }
-    expected = set().union(*(required[f] for f in spec["formats"]))
+    from app.product_adapters import ADAPTERS
+
+    expected = set().union(*(set(ADAPTERS[f].outputs) for f in spec["formats"]))
     complete = set(files) == expected
     return {
         "passed": complete and bool(reports) and all(r["passed"] for r in reports.values()),

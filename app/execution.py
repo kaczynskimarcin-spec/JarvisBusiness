@@ -89,6 +89,7 @@ def enqueue_agent(
     from app.role_inputs import INPUT_CONTRACTS
 
     input_contract = INPUT_CONTRACTS.get(agent.role)
+    production_plan, production_hash, product_parent = None, None, None
     if input_contract and evaluation_prompt is None:
         try:
             context = json.loads(request.text)
@@ -100,6 +101,8 @@ def enqueue_agent(
         context.pop("coordination", None)
         context.pop("shared_experience", None)
         context.pop("learning_analysis", None)
+        context.pop("production_options", None)
+        context.pop("production_plan", None)
         if team_task is not None:
             from app.collaboration import enrich_input
             from app.models import Workflow
@@ -114,6 +117,27 @@ def enqueue_agent(
             ):
                 raise DomainError("invalid_team_task_admission", 403)
             context = enrich_input(session, workflow, team_task, context, agent)
+        if agent.role == "product_creator" and not (
+            team_task and team_task.kind == "communication"
+        ):
+            from app.product_engine import engine_fingerprint, plan_production, production_options
+            from app.product_storage import parent_snapshot
+
+            production_hash = engine_fingerprint()
+            context["production_options"] = production_options()
+            requested = context.get("generation") or context.get("brief", {}).get("generation")
+            if requested:
+                production_plan = plan_production(requested)
+                context["production_plan"] = {
+                    key: production_plan[key] for key in ("id", "resolved", "selection")
+                }
+            if context.get("parent_artifact_id"):
+                try:
+                    product_parent = parent_snapshot(
+                        session, context["parent_artifact_id"], request.provider == "mock"
+                    )
+                except ValueError:
+                    raise DomainError("invalid_parent_artifact_id", 422) from None
         if agent.role == "quality" and context.get("artifact_id"):
             from app.products import quality_context
 
@@ -198,7 +222,7 @@ def enqueue_agent(
     except DomainError as exc:
         if (
             exc.code != "no_affordable_route"
-            or (team_task is None and agent.role != "learning")
+            or (team_task is None and agent.role not in {"learning", "product_creator"})
             or (team_task is not None and team_task.phase == "initial_assessment")
         ):
             raise
@@ -232,6 +256,9 @@ def enqueue_agent(
         "tools": [tool.model_dump() for tool in request.tools],
         "allowed_tools": agent.allowed_tools,
         "capabilities": tool_profile,
+        "production_plan": production_plan,
+        "product_engine_hash": production_hash,
+        "product_parent": product_parent,
         "permissions": agent.permissions,
         "workflow_id": request.workflow_id,
         "stage": request.stage,
@@ -336,6 +363,13 @@ def validate_execution(session, job, settings, *, paid_dispatch=False):
 
         select_tools(agent, profile["selected_tools"], task_kind=profile.get("task_kind"))
     route = snapshot["route"]
+    if snapshot.get("product_engine_hash"):
+        from app.product_engine import engine_fingerprint, validate_plan
+
+        if snapshot["product_engine_hash"] != engine_fingerprint():
+            raise DomainError("product_engine_changed", 403)
+        if snapshot.get("production_plan"):
+            validate_plan(snapshot["production_plan"])
     if route.get("decision"):
         from app.model_router import policy_fingerprint
 

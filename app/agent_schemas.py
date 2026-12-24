@@ -14,6 +14,26 @@ class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
 
+def structured_schema(schema):
+    """One compact strict schema for provider dispatch and conservative admission sizing."""
+    if isinstance(schema, list):
+        return [structured_schema(value) for value in schema]
+    if not isinstance(schema, dict):
+        return schema
+    result = {}
+    for key, value in schema.items():
+        if key in {"title", "default"}:
+            continue
+        if key in {"properties", "$defs", "definitions", "patternProperties"}:
+            result[key] = {name: structured_schema(child) for name, child in value.items()}
+        else:
+            result[key] = structured_schema(value)
+    if result.get("type") == "object":
+        result["additionalProperties"] = False
+        result["required"] = list(result.get("properties", {}))
+    return result
+
+
 class AgentCreate(StrictModel):
     id: Slug
     name: str = Field(min_length=1, max_length=128)

@@ -9,6 +9,7 @@ from sqlalchemy import DateTime, cast, func, select
 
 from app.models import (
     Agent,
+    Artifact,
     CostEntry,
     Job,
     Run,
@@ -122,6 +123,9 @@ def team_analysis(session, *, simulation=False, days=30):
             "strategy": fingerprint(strategy),
         },
         "window_days": days,
+        "production": production_summary(
+            session, simulation=simulation, since=now - timedelta(days=days)
+        ),
         "cohort": "simulation" if simulation else "real",
         "agents": [
             {
@@ -213,10 +217,84 @@ def business_summary(session, since):
     return observations
 
 
+def production_summary(session, *, simulation, since):
+    cohort = Job.execution_snapshot["route"]["provider"].astext
+    criteria = [
+        Artifact.created_at >= since,
+        cohort == "mock" if simulation else cohort != "mock",
+        Job.execution_snapshot["evaluation"].as_boolean().is_distinct_from(True),
+    ]
+    total, passed = session.execute(
+        select(func.count(), func.count().filter(Artifact.qa["passed"].as_boolean().is_(True)))
+        .select_from(Artifact)
+        .join(Job, Job.id == Artifact.job_id)
+        .where(*criteria)
+    ).one()
+    formats_expression = Artifact.manifest["generation"]["formats"]
+    groups = session.execute(
+        select(formats_expression, func.count())
+        .join(Job, Job.id == Artifact.job_id)
+        .where(*criteria)
+        .group_by(formats_expression)
+        .order_by(func.count().desc())
+        .limit(16)
+    ).all()
+    recent = session.execute(
+        select(Artifact.id, Artifact.job_id, Artifact.manifest, Artifact.qa["passed"])
+        .join(Job, Job.id == Artifact.job_id)
+        .where(*criteria)
+        .order_by(Artifact.created_at.desc(), Artifact.id.desc())
+        .limit(12)
+    ).all()
+    failures = session.execute(
+        select(Job.error_code, func.count())
+        .where(
+            Job.created_at >= since,
+            Job.status == "failed",
+            Job.execution_snapshot["role"].astext == "product_creator",
+            cohort == "mock" if simulation else cohort != "mock",
+            Job.execution_snapshot["evaluation"].as_boolean().is_distinct_from(True),
+        )
+        .group_by(Job.error_code)
+        .order_by(func.count().desc())
+        .limit(8)
+    ).all()
+    return {
+        "scope": "technical_production_not_business_results",
+        "artifacts": total,
+        "build_checks_passed": passed,
+        "formats": [{"formats": formats or ["html"], "count": count} for formats, count in groups],
+        "failures": [{"code": code, "jobs": count} for code, count in failures],
+        "recent_versions": [
+            {
+                "artifact_id": str(artifact_id),
+                "job_id": str(job_id),
+                "lineage": manifest.get("lineage", {"product_id": str(artifact_id), "version": 1}),
+                "engine_version": ((manifest.get("production") or {}).get("receipt") or {}).get(
+                    "engine_version", "legacy"
+                ),
+                "adapters": ((manifest.get("production") or {}).get("receipt") or {}).get(
+                    "adapters", []
+                ),
+                "technical_qa_passed": passed,
+            }
+            for artifact_id, job_id, manifest, passed in recent
+        ],
+        "limitations": "Format groups and recent versions are bounded; build checks are not "
+        "independent Quality approval, usability or sales.",
+    }
+
+
 def compact_analysis(analysis):
     """Retain totals and error counts while bounding model context separately from API reports."""
     return {
         "improvement_targets": analysis["improvement_targets"],
+        "production": {
+            **analysis["production"],
+            "recent_versions": analysis["production"]["recent_versions"][:3],
+            "formats": analysis["production"]["formats"][:4],
+            "failures": analysis["production"]["failures"][:4],
+        },
         "cohort": analysis["cohort"],
         "window_days": analysis["window_days"],
         "agents": analysis["agents"][:9],

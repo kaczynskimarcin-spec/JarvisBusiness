@@ -1,13 +1,10 @@
-import base64
-import hashlib
 import json
 import uuid
 
 from app.agent_schemas import PromptCreate
 from app.errors import DomainError
-from app.models import AgentMemory, Artifact, ArtifactFile, LearningProposal, SourceObservation
+from app.models import AgentMemory, LearningProposal, SourceObservation
 from app.registry import create_prompt
-from app.tools import build_product
 
 
 def persist_result(session, job, outcome):
@@ -92,6 +89,12 @@ def persist_result(session, job, outcome):
 
             result["file_checks"] = quality_from_storage(session, uuid.UUID(context["artifact_id"]))
             result["artifact_id"] = context["artifact_id"]
+            from app.models import Artifact
+            from app.product_storage import lineage
+
+            version = lineage(session.get(Artifact, uuid.UUID(context["artifact_id"])))
+            result["product_id"] = version["product_id"]
+            result["product_version"] = version["version"]
         else:
             result["file_checks"] = context.get("artifact_qa", {})
         if not result["file_checks"].get("passed"):
@@ -102,71 +105,9 @@ def persist_result(session, job, outcome):
         result["limitations"].append("Rendered visual inspection is not verified by file checks")
     workflow_id = uuid.UUID(snapshot["workflow_id"]) if snapshot.get("workflow_id") else None
     if role == "product_creator":
-        content, qa = build_product(result)
-        bundle = outcome.get("product_bundle")
-        requested = (
-            context.get("generation")
-            or context.get("brief", {}).get("generation")
-            or result.get("generation")
-        )
-        if requested and bundle is None:
-            raise DomainError("product_files_missing", 422)
-        files = {}
-        if bundle:
-            from app.product_factory import MEDIA
-            from app.product_specs import ProductSpec
-            from app.product_validation import validate_bundle
+        from app.product_storage import store_product
 
-            spec = ProductSpec.model_validate(bundle["spec"])
-            if spec != ProductSpec.model_validate(requested):
-                raise DomainError("product_recipe_changed", 422)
-            try:
-                for name, encoded in bundle["files"].items():
-                    if not name or len(name) > 128 or any(c in name for c in ("/", "\\", "..")):
-                        raise ValueError("Invalid name")
-                    if len(encoded) > 11_000_000:
-                        raise ValueError("Oversize")
-                    files[name] = base64.b64decode(encoded, validate=True)
-                if sum(map(len, files.values())) > 16_000_000:
-                    raise ValueError("Oversize bundle")
-            except ValueError:
-                raise DomainError("invalid_product_files", 422) from None
-            qa = validate_bundle(files, spec.model_dump())
-        artifact = Artifact(
-            job_id=job.id,
-            workflow_id=workflow_id,
-            name="product-bundle.zip" if bundle else "original-workbook.html",
-            media_type="application/zip" if bundle else "text/html",
-            content=content,
-            qa=qa,
-            manifest={
-                "provenance": result["provenance_notes"],
-                "instruction_hash": snapshot["instruction_hash"],
-                "simulation": snapshot["route"]["provider"] == "mock",
-                "license": "Draft license: owner approval required before distribution",
-                "title": result["title"],
-                "usage_instructions": result["usage_instructions"],
-                "generation": bundle["spec"] if bundle else None,
-                "tools": bundle["tools"] if bundle else {},
-                "recipe_version": "1" if bundle else "legacy-html",
-                "publication": "not_published",
-            },
-        )
-        session.add(artifact)
-        session.flush()
-        for name, data in files.items():
-            session.add(
-                ArtifactFile(
-                    artifact_id=artifact.id,
-                    name=name,
-                    content=data,
-                    media_type=MEDIA[name.rsplit(".", 1)[-1]],
-                    sha256=hashlib.sha256(data).hexdigest(),
-                    size_bytes=len(data),
-                )
-            )
-        result["artifact_id"] = str(artifact.id)
-        result["file_names"] = list(files) or [artifact.name]
+        store_product(session, job, outcome, context)
     if role == "learning":
         from app.learning_memory import persist_lessons, validate_lessons
 

@@ -17,6 +17,12 @@ def validate_lessons(result, context):
     allowed.update(
         item["job_id"] for item in context.get("learning_analysis", {}).get("business", [])
     )
+    allowed.update(
+        item["job_id"]
+        for item in context.get("learning_analysis", {})
+        .get("production", {})
+        .get("recent_versions", [])
+    )
     for raw in result.get("lessons", []):
         lesson = Lesson.model_validate(raw)
         if {str(value) for value in lesson.source_job_ids} - allowed:

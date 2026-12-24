@@ -1,0 +1,94 @@
+"""Trusted native commands only; inherits the worker's process group and hard deadline."""
+
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from app.errors import DomainError
+
+FILE_LIMIT = 8_000_000
+BUNDLE_LIMIT = 16_000_000
+
+
+def native_limits():
+    import resource
+
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_LIMIT, FILE_LIMIT))
+    resource.setrlimit(resource.RLIMIT_CPU, (150, 150))
+
+
+class ProductSandbox:
+    def __enter__(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="jarvis-product-")
+        self.directory = Path(self.temporary.name).resolve()
+        self.commands = []
+        return self
+
+    def __exit__(self, *exc):
+        self.temporary.cleanup()
+
+    def write(self, name, data):
+        if Path(name).name != name or name in {".", ".."}:
+            raise DomainError("invalid_product_path", 422)
+        (self.directory / name).write_bytes(data)
+
+    def read(self, name):
+        path = self.directory / name
+        if (
+            Path(name).name != name
+            or path.is_symlink()
+            or not path.is_file()
+            or path.resolve().parent != self.directory
+            or path.stat().st_size > FILE_LIMIT
+        ):
+            raise DomainError("invalid_product_output", 422)
+        return path.read_bytes()
+
+    def run(self, tool, args, *, timeout=70):
+        if tool not in {"blender", "openscad", "cadquery"}:
+            raise DomainError("product_command_forbidden", 403)
+        executable = sys.executable if tool == "cadquery" else shutil.which(tool)
+        if not executable:
+            raise DomainError("product_tool_unavailable_" + tool, 422)
+        env = {
+            "PATH": os.environ.get("PATH", ""),
+            "HOME": str(self.directory),
+            "TMPDIR": str(self.directory),
+            "TEMP": str(self.directory),
+            "QT_QPA_PLATFORM": "offscreen",
+            "OPENBLAS_NUM_THREADS": "2",
+            "OMP_NUM_THREADS": "2",
+            "PYTHONNOUSERSITE": "1",
+        }
+        if os.name == "nt":
+            env["SYSTEMROOT"] = os.environ.get("SYSTEMROOT", "C:\\Windows")
+        started = time.monotonic()
+        try:
+            result = subprocess.run(
+                [executable, *args],
+                cwd=self.directory,
+                env=env,
+                shell=False,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                timeout=timeout,
+                check=False,
+                preexec_fn=native_limits if os.name == "posix" else None,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            raise DomainError("product_tool_unavailable_or_timeout", 422) from None
+        self.commands.append(
+            {
+                "tool": tool,
+                "seconds": round(time.monotonic() - started, 3),
+                "exit_code": result.returncode,
+            }
+        )
+        if result.returncode:
+            raise DomainError("product_tool_failed_" + tool, 422)

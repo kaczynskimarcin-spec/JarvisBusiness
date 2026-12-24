@@ -1,0 +1,269 @@
+"""Planning and execution over registered, free, host-owned production adapters."""
+
+import base64
+import hashlib
+import itertools
+import json
+import time
+from pathlib import Path
+
+from app.capabilities import fingerprint, load_config
+from app.errors import DomainError
+from app.product_adapters import ADAPTERS
+from app.product_sandbox import BUNDLE_LIMIT, FILE_LIMIT, ProductSandbox
+from app.product_specs import ProductSpec
+from app.product_validation import validate_bundle
+
+ENGINE_VERSION = "product-engine-v1"
+DEFAULT_DELIVERABLE = {
+    "utility_3d": "stl",
+    "template": "xlsx",
+    "document": "pdf",
+    "graphic": "svg",
+    "automation": "n8n",
+}
+
+
+def engine_fingerprint():
+    directory = Path(__file__).parent
+    names = (
+        "product_engine.py",
+        "product_adapters.py",
+        "product_recipes.py",
+        "native_products.py",
+        "product_specs.py",
+        "product_sandbox.py",
+        "product_validation.py",
+        "product_storage.py",
+    )
+    catalog = load_config("capabilities.json")
+    return fingerprint(
+        {
+            "version": ENGINE_VERSION,
+            "policy": catalog["production"],
+            "formats": catalog["tools"]["product.build"]["formats"],
+            "adapters": [a.describe() for a in ADAPTERS.values()],
+            "sources": {
+                name: hashlib.sha256((directory / name).read_bytes()).hexdigest() for name in names
+            },
+        }
+    )
+
+
+def capabilities():
+    allowed = load_config("capabilities.json")["tools"]["product.build"]["formats"]
+    result = {}
+    for name, adapter in ADAPTERS.items():
+        probe = adapter.probe()
+        result[name] = {
+            **probe,
+            "enabled": name in allowed,
+            "available": probe["available"] and name in allowed,
+            "adapter": adapter.describe(),
+            "reason": probe["reason"] if name in allowed else "adapter_disabled_by_policy",
+        }
+    return result
+
+
+def production_options():
+    return [
+        {
+            "id": name,
+            "available": info["available"],
+            "missing": info["missing"],
+            "deliverables": info["adapter"]["deliverables"],
+            "editable": info["adapter"]["editable"],
+        }
+        for name, info in capabilities().items()
+    ]
+
+
+def plan_production(spec):
+    spec = ProductSpec.model_validate(spec)
+    available = capabilities()
+    policy = load_config("capabilities.json")["production"]
+    needed = set(spec.requirements.deliverables) if spec.requirements else set()
+    if spec.requirements:
+        category = spec.requirements.category
+        if not needed:
+            needed.add(DEFAULT_DELIVERABLE[category])
+        if spec.requirements.render:
+            needed.add("png")
+    else:
+        category = "bundle"
+
+    def covers(names):
+        adapters = [ADAPTERS[name] for name in names]
+        outputs = set().union(*(set(a.deliverables) for a in adapters))
+        return needed <= outputs and (
+            not spec.requirements
+            or not spec.requirements.editable
+            or any(a.editable for a in adapters)
+        )
+
+    if spec.selection == "auto":
+        candidates = sorted(name for name, info in available.items() if info["available"])
+        preferred = spec.requirements.preferred_adapters
+        order = policy["priorities"][category]
+        ranked = []
+        for count in range(1, min(len(candidates), spec.requirements.max_adapters) + 1):
+            for names in itertools.combinations(candidates, count):
+                if covers(names):
+                    priority = sum(
+                        (preferred.index(name) if name in preferred else len(preferred) + 1) * 100
+                        + (order.index(name) if name in order else 50)
+                        for name in names
+                    )
+                    ranked.append((count, priority, names))
+        if not ranked:
+            raise DomainError("product_requirements_unavailable", 422)
+        selected = list(min(ranked)[2])
+    else:
+        selected = list(spec.formats)
+        if any(name not in available or not available[name]["available"] for name in selected):
+            raise DomainError("product_tool_unavailable", 422)
+        if not covers(selected):
+            raise DomainError("product_deliverables_not_covered", 422)
+    resolved = spec.model_copy(update={"formats": selected, "selection": "explicit"})
+    plan = {
+        "engine_version": ENGINE_VERSION,
+        "engine_hash": engine_fingerprint(),
+        "requested": spec.model_dump(mode="json"),
+        "resolved": resolved.model_dump(mode="json"),
+        "selection": {
+            "mode": spec.selection,
+            "policy_version": policy["version"],
+            "required_deliverables": sorted(needed),
+            "adapters": selected,
+            "reason": "available dependencies, required outputs, preferences, smallest adapter set",
+        },
+        "dependencies": {name: available[name] for name in selected},
+    }
+    return {**plan, "id": fingerprint(plan)}
+
+
+def validate_plan(plan):
+    if plan["engine_version"] != ENGINE_VERSION or plan["engine_hash"] != engine_fingerprint():
+        raise DomainError("product_engine_changed", 403)
+    if plan["id"] != fingerprint({key: value for key, value in plan.items() if key != "id"}):
+        raise DomainError("product_plan_changed", 403)
+    spec = ProductSpec.model_validate(plan["resolved"])
+    available = capabilities()
+    for name in spec.formats:
+        if not available[name]["available"] or available[name] != plan["dependencies"][name]:
+            raise DomainError("product_dependency_changed", 403)
+    return spec
+
+
+def receipt_integrity(files, spec, receipt, *, plan=None):
+    if not receipt or not plan or receipt.get("engine_version") != ENGINE_VERSION:
+        return False
+    expected = receipt.get("files", {})
+    return (
+        set(expected) == set(files)
+        and plan.get("id")
+        == fingerprint({key: value for key, value in plan.items() if key != "id"})
+        and receipt.get("plan_id") == plan.get("id")
+        and receipt.get("engine_hash") == plan.get("engine_hash")
+        and plan.get("resolved") == spec
+        and [row["adapter"] for row in receipt.get("adapters", [])] == spec["formats"]
+        and all(
+            expected[name] == {"sha256": hashlib.sha256(data).hexdigest(), "size_bytes": len(data)}
+            for name, data in files.items()
+        )
+    )
+
+
+def build_files(product, spec, *, plan=None):
+    plan = plan or plan_production(spec)
+    spec = validate_plan(plan)
+    files, measurements = {}, []
+    for name in spec.formats:
+        adapter = ADAPTERS[name]
+        started = time.monotonic()
+        try:
+            with ProductSandbox() as sandbox:
+                produced = adapter.builder(product, spec, sandbox)
+                commands = list(sandbox.commands)
+            if set(produced) != set(adapter.outputs):
+                raise DomainError("product_adapter_output_mismatch", 422)
+            for filename, content in produced.items():
+                if (
+                    not isinstance(content, bytes)
+                    or not content
+                    or len(content) > FILE_LIMIT
+                    or Path(filename).name != filename
+                    or (filename in files and files[filename] != content)
+                ):
+                    raise DomainError("invalid_product_output", 422)
+                files[filename] = content
+            if sum(map(len, files.values())) > BUNDLE_LIMIT:
+                raise DomainError("product_bundle_size_exceeded", 422)
+        except DomainError:
+            raise
+        except Exception:
+            raise DomainError("product_adapter_failed_" + name, 422) from None
+        measurements.append(
+            {
+                "adapter": name,
+                "version": adapter.version,
+                "seconds": round(time.monotonic() - started, 3),
+                "commands": commands,
+            }
+        )
+    qa = validate_bundle(files, spec.model_dump(mode="json"))
+    receipt = {
+        "engine_version": ENGINE_VERSION,
+        "engine_hash": plan["engine_hash"],
+        "plan_id": plan["id"],
+        "adapters": measurements,
+        "files": {
+            name: {"sha256": hashlib.sha256(data).hexdigest(), "size_bytes": len(data)}
+            for name, data in files.items()
+        },
+        "validation": "technical_only",
+        "external_calls": False,
+    }
+    return {
+        "files": {name: base64.b64encode(data).decode() for name, data in files.items()},
+        "qa": qa,
+        "spec": spec.model_dump(mode="json"),
+        "plan": plan,
+        "receipt": receipt,
+        "tools": plan["dependencies"],
+        "recipe_version": "1",
+    }
+
+
+def prepare_product(outcome, snapshot, text):
+    if (
+        outcome["status"] != "succeeded"
+        or snapshot["role"] != "product_creator"
+        or snapshot.get("evaluation")
+    ):
+        return outcome
+    if (
+        "product.build" not in snapshot["allowed_tools"]
+        or "tools:invoke" not in snapshot["permissions"]
+    ):
+        raise DomainError("product_tool_forbidden", 403)
+    context = json.loads(text)
+    plan = snapshot.get("production_plan")
+    requested = (
+        context.get("generation")
+        or context.get("brief", {}).get("generation")
+        or outcome["result"].get("generation")
+    )
+    if requested or plan:
+        plan = plan or plan_production(requested)
+        spec = validate_plan(plan)
+        outcome["result"]["generation"] = spec.model_dump(mode="json")
+        outcome["result"]["usage_instructions"] += (
+            "\nGenerated by trusted local adapters. STL units: mm. "
+            "Sources are included for reproduction; only execute after review. "
+            "Excel formulas require Excel/LibreOffice recalculation. n8n stays inactive. "
+            "Physical fit, visual quality and business value remain unverified. "
+            "No publication authorized."
+        )
+        outcome["product_bundle"] = build_files(outcome["result"], spec, plan=plan)
+    return outcome

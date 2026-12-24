@@ -80,6 +80,9 @@ def describe_agent(agent):
         "task_kinds": [kind for kind, roles in task_capabilities().items() if agent.role in roles],
         "tools": tools,
         "registry_version": catalog["version"],
+        "production_policy": catalog.get("production")
+        if agent.role in {"product_creator", "quality"}
+        else None,
     }
 
 

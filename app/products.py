@@ -16,13 +16,16 @@ from app.errors import DomainError
 from app.execution import enqueue_agent
 from app.models import Approval, Artifact, ArtifactFile, Job
 from app.product_specs import ProductSpec
+from app.product_storage import lineage, versions
 from app.product_validation import validate_bundle
 from app.registry import audit
 
 
 class ProductBuild(StrictModel):
     title: str = Field(min_length=3, max_length=120)
-    generation: ProductSpec
+    generation: ProductSpec | None = None
+    parent_artifact_id: uuid.UUID | None = None
+    version_note: str = Field(default="Generated product version", max_length=400)
 
 
 def get_artifact(session, artifact_id, *, lock=False):
@@ -59,7 +62,19 @@ def quality_from_storage(session, artifact_id):
         for f in files
     )
     report["integrity"] = integrity
+    if artifact.manifest.get("production"):
+        from app.product_engine import receipt_integrity
+
+        report["production_receipt"] = receipt_integrity(
+            {f.name: f.content for f in files},
+            artifact.manifest["generation"],
+            artifact.manifest["production"].get("receipt"),
+            plan=artifact.manifest["production"].get("plan"),
+        )
+        integrity = integrity and report["production_receipt"]
+    report["integrity"] = integrity
     report["passed"] = report["passed"] and integrity
+    report["product_version"] = lineage(artifact)
     return report
 
 
@@ -68,7 +83,7 @@ def quality_jobs(session, artifact_id):
     return session.scalars(
         select(Job)
         .where(
-            Job.agent_id == "quality",
+            Job.execution_snapshot["role"].astext == "quality",
             Job.result["artifact_id"].as_string() == str(artifact_id),
             Job.status == "succeeded",
         )
@@ -101,6 +116,7 @@ def quality_context(session, artifact_id):
     }
     generation = artifact.manifest.get("generation") or {}
     product = {
+        "lineage": lineage(artifact),
         "title": artifact.manifest.get("title", artifact.name),
         "formats": generation.get("formats", ["html"]),
         "dimensions": generation.get("dimensions"),
@@ -152,6 +168,7 @@ def product_view(session, artifact):
         status = "expired"
     return {
         "id": str(artifact.id),
+        "lineage": lineage(artifact),
         "job_id": str(artifact.job_id),
         "workflow_id": str(artifact.workflow_id) if artifact.workflow_id else None,
         "title": artifact.manifest.get("title", artifact.name),
@@ -185,9 +202,15 @@ def router(factory, settings, owner):
 
     @api.get("/products/tools")
     def tools():
-        from app.product_factory import capabilities
+        from app.product_engine import ENGINE_VERSION, capabilities, engine_fingerprint
 
-        return {"tools": capabilities(), "paid_api": False, "execution": "trusted_recipes_only"}
+        return {
+            "tools": capabilities(),
+            "engine_version": ENGINE_VERSION,
+            "engine_hash": engine_fingerprint(),
+            "paid_api": False,
+            "execution": "trusted_adapters_only; dependency_detection_not_execution_verification",
+        }
 
     @api.get("/products")
     def products():
@@ -203,12 +226,16 @@ def router(factory, settings, owner):
 
     @api.post("/products/build", status_code=202)
     def build(request: ProductBuild, idempotency_key: str = Header(min_length=1, max_length=128)):
-        from app.product_factory import capabilities
-
-        available = capabilities()
-        if any(not available[f]["available"] for f in request.generation.formats):
-            raise DomainError("product_tool_unavailable", 422)
         with factory.begin() as s:
+            if request.generation is not None:
+                generation = request.generation
+            elif request.parent_artifact_id:
+                parent = get_artifact(s, request.parent_artifact_id)
+                generation = ProductSpec.model_validate(parent.manifest.get("generation") or {})
+            else:
+                generation = ProductSpec.model_validate(
+                    {"selection": "auto", "requirements": {"category": "utility_3d"}}
+                )
             job, _ = enqueue_agent(
                 s,
                 AgentJobCreate(
@@ -221,7 +248,11 @@ def router(factory, settings, owner):
                     text=json.dumps(
                         {
                             "brief": {"title": request.title},
-                            "generation": request.generation.model_dump(),
+                            "generation": generation.model_dump(mode="json"),
+                            "parent_artifact_id": str(request.parent_artifact_id)
+                            if request.parent_artifact_id
+                            else None,
+                            "version_note": request.version_note,
                         }
                     ),
                 ),
@@ -239,6 +270,13 @@ def router(factory, settings, owner):
     def product(artifact_id: uuid.UUID):
         with factory() as s:
             return product_view(s, get_artifact(s, artifact_id))
+
+    @api.get("/products/{artifact_id}/versions")
+    def product_versions(artifact_id: uuid.UUID):
+        with factory() as s:
+            return [
+                product_view(s, artifact) for artifact in versions(s, get_artifact(s, artifact_id))
+            ]
 
     @api.post("/products/{artifact_id}/quality", status_code=202)
     def quality(

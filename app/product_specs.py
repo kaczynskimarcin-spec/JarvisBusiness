@@ -7,6 +7,27 @@ from pydantic import Field, model_validator
 from app.agent_schemas import StrictModel
 
 
+class ProductRequirements(StrictModel):
+    category: Literal["utility_3d", "template", "document", "graphic", "automation", "bundle"]
+    deliverables: list[
+        Literal["stl", "step", "blend", "scad", "png", "xlsx", "pdf", "svg", "html", "n8n"]
+    ] = Field(default_factory=list, max_length=10)
+    editable: bool = False
+    render: bool = False
+    preferred_adapters: list[
+        Literal["html", "blender", "openscad", "cadquery", "xlsx", "pdf", "svg", "n8n"]
+    ] = Field(default_factory=list, max_length=8)
+    max_adapters: int = Field(default=3, ge=1, le=8)
+
+    @model_validator(mode="after")
+    def bounded(self):
+        if self.category == "bundle" and not self.deliverables:
+            raise ValueError("Bundles require explicit deliverables")
+        if len(set(self.deliverables)) != len(self.deliverables):
+            raise ValueError("Duplicate deliverable")
+        return self
+
+
 class TrayDimensions(StrictModel):
     width_mm: float = Field(default=100, ge=30, le=250, allow_inf_nan=False)
     depth_mm: float = Field(default=70, ge=30, le=250, allow_inf_nan=False)
@@ -32,6 +53,8 @@ class WorkflowField(StrictModel):
 
 
 class ProductSpec(StrictModel):
+    selection: Literal["explicit", "auto"] = "explicit"
+    requirements: ProductRequirements | None = None
     formats: list[
         Literal["html", "blender", "openscad", "cadquery", "xlsx", "pdf", "svg", "n8n"]
     ] = Field(default_factory=lambda: ["html"], min_length=1, max_length=8)
@@ -46,6 +69,8 @@ class ProductSpec(StrictModel):
 
     @model_validator(mode="after")
     def unique(self):
+        if self.selection == "auto" and self.requirements is None:
+            raise ValueError("Automatic technology selection requires product requirements")
         if len(set(self.formats)) != len(self.formats):
             raise ValueError("Duplicate formats")
         names = [f.name for f in self.workflow_fields]
