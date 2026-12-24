@@ -73,6 +73,10 @@ def decide(session, approval_id, decision):
         from app.products import check_acceptance
 
         check_acceptance(session, approval)
+    elif approval.kind == "commerce_publication":
+        from app.commerce_engine import apply_publication_approval
+
+        apply_publication_approval(session, approval)
     elif approval.kind == "learning_lesson":
         from app.learning_memory import apply_lesson_activation
 
@@ -105,6 +109,10 @@ def expire_pending(session):
             job = session.get(Job, approval.job_id)
             if job and job.status == "waiting_approval":
                 job.status, job.error_code = "failed", "approval_expired"
+        elif approval.kind == "commerce_publication":
+            from app.commerce_engine import apply_publication_approval
+
+            apply_publication_approval(session, approval)
         elif approval.kind == "collaboration_resolution":
             from app.collaboration import apply_resolution
 

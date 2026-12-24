@@ -1,5 +1,43 @@
 # Architektura JARVIS Business
 
+## Commerce Engine — DEV, podstawowa kontrola uruchomienia
+
+`commerce_adapters.py` definiuje rozszerzalny kontrakt i rzeczywiste lokalne buildery
+Etsy/Gumroad/Payhip. Rejestr hosta nie ładuje modułów, URL ani poleceń wskazanych przez model.
+`commerce_platforms.json` opisuje oficjalne źródła, ograniczenia i referencje kosztowe;
+nie aktywuje kont. Wszystkie transporty publikacji i automatycznego odczytu sprzedaży
+pozostają niezaimplementowane, co API zgłasza jawnie.
+
+`commerce_pricing.py` wykorzystuje istniejący calculate_finance do warunkowych propozycji
+cen. Opłaty i koszty pochodzą z jawnych, ważnych profili właściciela w jednej walucie;
+brak FX i domyślnego zerowania niewiadomych. `commerce_engine.py` wybiera platformę,
+wersjonuje ofertę, wiąże intenty z istniejącym Approval Engine i eksportuje faktyczne ZIP.
+Paczki odwołują się do istniejących Artifact/ArtifactFile i sprawdzają integralność plików.
+
+Migracja `0007` dodaje CommerceOffer i CommercePublication. Snapshoty ofert są niezmienne,
+z odrębnymi wersjami per produkt/platforma i idempotencją. Intenty ręcznych publikacji,
+aktualizacji i wycofań mają zgodę właściciela, limit wydatku i termin; nie stanowią
+transportu zewnętrznego, rezerwacji budżetu API ani potwierdzenia marketplace.
+Potwierdzenia właściciela są oznaczone owner_reported. Mock nie dopuszcza publikacji.
+
+`commerce_coordination.py` używa istniejącego enqueue/routingu/kolejki: Financial Analyst
+i Marketing, potem niezależne pierwsze oceny Managera i Reviewera na identycznych danych.
+Worker przesuwa rozpoczęty proces, ograniczony do 4 zadań i 24 h; brak pętli poprawek.
+Dotychczasowe uprawnienia, fencing prób, zgody płatnych zadań i Budget Manager są zachowane.
+
+`commerce_results.py` zapisuje raporty raz w SourceObservation, bez drugiego magazynu
+sprzedaży lub doświadczeń. Blokada platformy/konta/produktu oraz okresy chronią przed
+ponownym naliczeniem. Performance wykorzystuje istniejące obliczenia, Learning otrzymuje
+commerce w kanonicznej analizie zespołu i odnośniki SharedExperience. Waluty, symulacje,
+deklaracje właściciela i dowód przyczynowości pozostają rozdzielone.
+
+`commerce_api.py` dziedziczy autoryzację /v1 i wymaga tokena właściciela dla zmian stanu.
+Brak zmian UX/UI, frameworków i zależności. Wdrożono DEV/8100 na `0007` po backupie,
+odtworzeniu i kontroli migracji na izolowanej kopii oraz porównaniu danych DEV.
+Build, Ruff i odczytowa kontrola uruchomienia przeszły; bez pełnej regresji,
+zadań agentów i płatnego API. Transporty nadal niepodłączone. Protokół i źródła:
+[Commerce Engine](COMMERCE_ENGINE.md), dowody wdrożenia: [MASTERMIND](MASTERMIND.md).
+
 ## Market Research Engine — DEV, walidacja funkcjonalna odłożona
 
 Nowa warstwa `research_engine.py` prowadzi trwały, ograniczony portfel hipotez 100 → 10 → 3.

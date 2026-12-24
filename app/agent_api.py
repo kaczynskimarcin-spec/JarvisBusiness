@@ -71,6 +71,9 @@ def router(factory, settings, authorize, owner):
     from app.research_api import router as research_router
 
     api.include_router(research_router(factory, owner))
+    from app.commerce_api import router as commerce_router
+
+    api.include_router(commerce_router(factory, settings, owner))
     owner_only = [Depends(owner)]
 
     @api.get("/capabilities")

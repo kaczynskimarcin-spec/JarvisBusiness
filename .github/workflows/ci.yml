@@ -71,14 +71,17 @@ jobs:
           docker compose config --quiet
           docker compose -f compose.yaml -f compose.prepare.yaml config --quiet
           docker compose -f compose.yaml -f compose.campaign.yaml --profile live-campaign config --quiet
+      - name: Offline n8n product compatibility
+        run: |
+          python -m scripts.test_n8n_product --host-generator
+          docker image rm docker.n8n.io/n8nio/n8n:3.6.8
+          df -h /
       - name: Build runtime image
         run: docker build --target runtime -t jarvisbusiness-app:ci -t jarvisbusiness-app:dev .
       - name: Real isolated backup and restore
         run: |
           docker compose --profile test build tests
           python scripts/backup_restore.py
-      - name: Offline n8n product compatibility
-        run: python scripts/test_n8n_product.py
       - name: Upload test results
         if: always()
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6

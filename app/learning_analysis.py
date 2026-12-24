@@ -23,6 +23,8 @@ from app.models import (
 def team_analysis(session, *, simulation=False, days=30):
     from app.capabilities import fingerprint, load_config
     from app.collaboration_contracts import POLICY
+    from app.commerce_engine import commerce_summary
+    from app.commerce_results import sales_metrics
     from app.model_router import policy_fingerprint
     from app.research_engine import research_summary
 
@@ -107,6 +109,15 @@ def team_analysis(session, *, simulation=False, days=30):
             encoding="utf-8"
         )
     )
+    commerce = commerce_summary(session, simulation=simulation)
+    commerce["sales"] = (
+        sales_metrics(session, since=now - timedelta(days=days))
+        if not simulation
+        else {
+            "status": "simulation_cohort_no_real_sales",
+            "groups": [],
+        }
+    )
     return {
         "improvement_targets": {
             "instructions": {
@@ -124,6 +135,7 @@ def team_analysis(session, *, simulation=False, days=30):
             "strategy": fingerprint(strategy),
         },
         "window_days": days,
+        "commerce": commerce,
         "production": production_summary(
             session, simulation=simulation, since=now - timedelta(days=days)
         ),
@@ -171,7 +183,9 @@ def team_analysis(session, *, simulation=False, days=30):
         },
         "file_quality": {"passed": quality[0], "failed": quality[1]},
         "business": business,
-        "strategy_status": "observations_only" if business else "insufficient_business_evidence",
+        "strategy_status": "observations_only"
+        if business or commerce["sales"]["groups"]
+        else "insufficient_business_evidence",
         "limitations": "Job samples and business groups bounded; aggregates include all team runs. "
         "Owner-attested observations do not establish causal uplift.",
     }
@@ -291,6 +305,7 @@ def production_summary(session, *, simulation, since):
 
 def compact_analysis(analysis):
     """Retain totals and error counts while bounding model context separately from API reports."""
+    commerce = analysis.get("commerce", {"offers": [], "sales": {"groups": []}})
     return {
         "improvement_targets": analysis["improvement_targets"],
         "production": {
@@ -300,6 +315,17 @@ def compact_analysis(analysis):
             "failures": analysis["production"]["failures"][:4],
         },
         "cohort": analysis["cohort"],
+        "commerce": {
+            **commerce,
+            "offers": commerce["offers"][:2],
+            "sales": {
+                **commerce["sales"],
+                "groups": [
+                    {**group, "source_ids": group["source_ids"][:4]}
+                    for group in commerce["sales"]["groups"][:4]
+                ],
+            },
+        },
         "window_days": analysis["window_days"],
         "agents": analysis["agents"][:9],
         "recurring_errors": analysis["recurring_errors"][:3],

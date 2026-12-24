@@ -47,6 +47,8 @@
     "learning.propose": {"domain": "learning", "roles": ["learning"], "execution": "finalize", "effect": "local"},
     "images.generate": {"domain": "creation", "roles": ["product_creator"], "execution": "blocked", "effect": "paid", "status": "separate_quote_and_approval_required"},
     "images.edit": {"domain": "creation", "roles": ["product_creator"], "execution": "blocked", "effect": "paid", "status": "separate_quote_and_approval_required"},
+    "commerce.prepare": {"domain": "sales", "roles": ["marketing", "financial_analyst", "manager"], "execution": "owner_endpoint", "effect": "local", "status": "offline_offers_and_packages_pending_validation"},
+    "commerce.results": {"domain": "sales", "roles": ["performance", "learning"], "execution": "owner_endpoint", "effect": "local", "status": "owner_attested_import_only"},
     "sales.observe": {"domain": "sales", "roles": ["performance"], "execution": "planned", "effect": "network_read", "status": "authorized_platform_adapter_required"},
     "sales.publish": {"domain": "sales", "roles": ["marketing"], "execution": "planned", "effect": "external_write", "status": "owner_approval_outbox_and_reconciliation_required"}
   }

@@ -1,14 +1,23 @@
 """Run only a generated manual/Set workflow in a throwaway, networkless n8n container."""
 
+import argparse
 import base64
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--host-generator",
+        action="store_true",
+        help="Generate on the prepared CI host before building the runtime image",
+    )
+    args = parser.parse_args()
     output = ROOT / "artifacts/product-compat"
     output.mkdir(parents=True, exist_ok=True)
     # Generator container has no credentials, network or connection to DEV n8n.
@@ -19,8 +28,10 @@ def main():
         "b=build_files(p,ProductSpec(formats=['n8n']));"
         "print(b['files']['workflow.n8n.json'])"
     )
-    generated = subprocess.run(
-        [
+    command = (
+        [sys.executable, "-c", generate]
+        if args.host_generator
+        else [
             "docker",
             "run",
             "--rm",
@@ -30,7 +41,11 @@ def main():
             "python",
             "-c",
             generate,
-        ],
+        ]
+    )
+    generated = subprocess.run(
+        command,
+        cwd=ROOT,
         check=True,
         capture_output=True,
         timeout=60,

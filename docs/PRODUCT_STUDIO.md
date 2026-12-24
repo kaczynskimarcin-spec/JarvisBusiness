@@ -119,6 +119,8 @@ idempotencję, fencing, autoryzację, wygasanie/odrzucanie akceptacji i integral
 `python scripts/test_n8n_product.py` wykonuje eksportowany, bezpieczny workflow w nowym
 kontenerze n8n 3.6.8 z `--network none`. Nie łączy się z bazą ani instancją DEV n8n,
 nie aktywuje workflow i nie wykonuje wywołań API. Test CLI nie oznacza aktywacji harmonogramu.
+W CI `--host-generator` tworzy ten sam JSON przed budową obrazu aplikacji; po teście
+usuwa się wyłącznie obraz n8n z tymczasowego runnera, aby zmieścić zależności CAD na dysku.
 Testy Playwright `products.spec.ts` sprawdzają proces w desktopie i telefonie na izolowanym
 backendzie Mock, w tym rzeczywiste pobieranie PNG/ZIP, podglądy, QA i decyzję właściciela.
 

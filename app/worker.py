@@ -184,6 +184,9 @@ def main():
                 with factory.begin() as session:
                     expire_pending(session)
                 advance_workflows(factory, settings)
+                from app.commerce_coordination import advance_commerce
+
+                advance_commerce(factory, settings)
                 from app.evaluations import advance_evaluations
 
                 advance_evaluations(factory)

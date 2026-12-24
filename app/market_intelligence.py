@@ -260,7 +260,13 @@ def analyze_opportunity(candidate, rows, now):
         for row in fresh_rows
         if row.evidence_type == "owner_sales"
         and (
-            row.provenance.get("owner_import")
+            (
+                row.provenance.get("owner_import")
+                and (
+                    not row.provenance.get("commerce_outcome")
+                    or row.provenance["commerce_outcome"].get("sales", 0) > 0
+                )
+            )
             or row.provenance.get("learning_outcome", {}).get("sales", 0) > 0
         )
     ]

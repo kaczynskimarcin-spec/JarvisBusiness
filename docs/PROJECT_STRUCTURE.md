@@ -24,6 +24,13 @@ app/
   research_sources.py         Rejestr adapterów, cache i backoff PostgreSQL
   market_intelligence.py      Triage dowodów, analiza konkurencji/trendów i ranking
   research_api.py             Autoryzowane operacje portfela i kontynuacja harmonogramu
+  commerce_contracts.py       Oferty, opłaty, zgody i kanoniczne raporty sprzedaży
+  commerce_adapters.py        Lokalne buildery Etsy/Gumroad/Payhip; bez aktywnych kont
+  commerce_pricing.py         Ceny i marże przez istniejący kalkulator finansowy
+  commerce_engine.py          Wersje ofert, eksporty ZIP i intenty ręcznych publikacji
+  commerce_coordination.py    Ograniczony admission agentów i niezależne pierwsze oceny
+  commerce_results.py         Raporty w SourceObservation, Performance i Learning
+  commerce_api.py             Autoryzowane operacje Commerce
   execution.py                Snapshot, routing, uprawnienia, budżet i enqueue
   capabilities.py             Katalog kompetencji, wybór narzędzi i kontrola adapterów
   model_router.py             Ranking modeli: trudność, kompetencje, jakość i koszt
@@ -44,6 +51,7 @@ app/
   models.py                   Modele SQLAlchemy istniejącej bazy PostgreSQL
   command_center.py           Dane istniejącego centrum operacyjnego
 config/                       Strategia, role, modele i ceny
+  commerce_platforms.json      Oficjalne źródła zasad/opłat, limity i stan integracji
   research_engine.json        Źródła, limity frontier, TTL i wersja rankingu hipotez
   capabilities.json           Wersjonowane kompetencje i stan integracji narzędzi
   routing_policy.json         Wagi, ograniczenia trudności i profile modeli
@@ -52,6 +60,8 @@ migrations/versions/0005_team_collaboration.py
                               Addytywny schemat współpracy po migracji 0004
 migrations/versions/0006_market_research.py
                               Portfele i cache researchu; migracja zastosowana w DEV
+migrations/versions/0007_commerce_engine.py
+                              Oferty i intenty; zastosowana w DEV po backupie i kontroli kopii
 frontend/                     Istniejący React/TypeScript; bez zmian w tym etapie
 docs/                         Specyfikacja, architektura i historyczne odbiory
 tests/, scripts/, n8n/         Istniejąca walidacja i obsługa środowiska

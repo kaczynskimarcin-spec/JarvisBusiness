@@ -3,6 +3,73 @@
 Żywy zapis wizji, decyzji i kierunku projektu. Aktualizacja: **2026-12-24**.
 Specyfikacja operacyjna: [JARVIS_AGENT_SPEC_v0.1.md](JARVIS_AGENT_SPEC_v0.1.md).
 
+## Commerce Engine — DEV, podstawowa kontrola uruchomienia
+
+Aktualizacja 2026-12-24: dodano modularne przygotowanie sprzedaży oparte na istniejącym
+Product Engine, kolejce, rejestrze agentów, budżetach, akceptacjach i pamięci PostgreSQL.
+Silnik dobiera platformę, proponuje cenę i przygotowuje rzeczywistą paczkę oferty,
+marketingu, licencji i istniejących plików produktu. Oferty są niezmiennie wersjonowane.
+
+Decyzje i granice:
+
+- Etsy, Gumroad i Payhip mają konkretne adaptery **lokalnych szkiców**, nie aktywne
+  integracje kont. Profile zawierają źródła oficjalnych zasad, opłat i dostępności API,
+  datę sprawdzenia oraz wygaśnięcie. Payhip nie jest traktowany jako API publikacji.
+  Brak transportów, OAuth i autoryzacji jest jawny w katalogu i API.
+- Wybór platformy uwzględnia kategorię, koszt wejścia, kompletność ekonomiki i ograniczenia
+  plików. Nie deklaruje zasięgu ani sprzedaży z samej popularności. Cena jest propozycją
+  z deterministycznych obliczeń; nieznane prowizje i koszty nie stają się zerami.
+  Potrzebny jest aktualny profil opłat właściciela, obejmujący kraj, kanał i procesor.
+- Financial Analyst i Marketing pracują przez istniejącą kolejkę. Następnie Manager
+  i Independent Reviewer otrzymują identyczny pakiet do niezależnej pierwszej oceny.
+  Kontroler ma maksymalnie 4 zadania, 24 h i brak automatycznych ponowień.
+  Mock pozostaje domyślny; OpenAI podlega istniejącym zgodom i rezerwacjom kosztu.
+- Publikacja, aktualizacja i wycofanie mają trwałe intenty i zgodę właściciela związaną
+  z wersją oferty, kontem, akcją, walutą, limitem ręcznego wydatku i terminem.
+  Obsługiwany jest ręczny proces właściciela oraz jego potwierdzenie, nie zdalny dispatch.
+  Stan owner_reported nie jest potwierdzeniem API. System nie płaci, nie kupuje reklam
+  i nie przedstawia tej zgody jako rezerwacji budżetu; automatyczny transport będzie
+  wymagał istniejącego Budget Managera, FX, outboxa i uzgodnienia niepewnych efektów.
+- Rzeczywiste raporty właściciela trafiają raz do SourceObservation jako commerce_outcome.
+  Deduplikacja i blokada zakresu odrzucają powtórne naliczenie i nakładające się okresy;
+  waluty nie są mieszane, a nieznane widoki nie tworzą konwersji.
+  Performance i Learning otrzymują metryki oraz odnośniki. Dane pozostają deklaracją
+  właściciela, nie niezależnym dowodem platformy lub przyczynowej poprawy strategii.
+- Nie zmieniono zasad aktywacji Learning: niezależny Reviewer, mierzalne ewaluacje,
+  zgody właściciela na zmiany strategiczne, wersje i rollback nadal obowiązują.
+
+**Wdrożenie 2026-12-24, identyfikator `20261224-164904`:** DEV na
+`http://localhost:8100`, migracja `0007`, obraz
+`sha256:42bd430cb2571d9d9cbcb585154329f5d25d811c0152dc18799227caef7118b1`. API, worker,
+PostgreSQL i n8n mają status healthy. Zachowano `APPROVAL_REQUIRED`, Mock oraz
+`paid_calls_enabled=false`. Wdrożenie obejmuje Commerce Engine i wcześniejsze poprawki
+narzędzia zgodności n8n oraz organizacji CI. UX/UI bez zmian.
+
+- Po zatrzymaniu zapisów API/workera wykonano pełny `pg_dump -Fc` bazy DEV.
+  Ignorowana kopia: `.tools/deployments/commerce-engine-20261224-164904/jarvis-dev-before-commerce-20261224-164904.dump`.
+  SHA256: `c3f3b8be5f148174a257e3ba82a4dce6e48706fcd943863cb6cbb90cf47a98e5`.
+- Backup odtworzono wyłącznie w `jarvis_restore_drill_2d61ed89` na `test-db`.
+  Porównano kopię z DEV, sprawdzono upgrade 0006 → 0007, zgodność nowych tabel z ORM,
+  downgrade wyłącznie kopii do 0006 oraz ponowny i powtórny upgrade. Zachowano wszystkie
+  **2766 rekordów w 27 istniejących tabelach**. Po migracji DEV odrębnie porównano
+  fingerprinty istniejących danych: bez zmian. Nie wykonywano restore/downgrade DEV.
+- Build runtime i Ruff zmienionych plików przeszły. Odczytowa kontrola potwierdziła
+  liveness/readiness, HTML dashboardu, ochronę caller/owner, katalog 3 platform Commerce,
+  pustą listę ofert, 5 adapterów researchu, 9 agentów i 3 nieaktywne harmonogramy.
+  API i worker korzystają z tego samego obrazu, bez wykrytych błędów uruchomienia.
+- Nowe tabele Commerce są puste. Nie uruchomiono kampanii, zadań agentów, źródeł,
+  publikacji ani płatnego API. Koszt API tej operacji: 0. Nie wykonano pełnej regresji
+  ani procesu sprzedażowego; kontrola uruchomienia nie stanowi odbioru funkcjonalnego.
+- Poprzedni obraz: `jarvisbusiness-app:before-commerce-20261224-164904`.
+  Backup i szczegółowe raporty pozostają lokalnie w powyższym ignorowanym katalogu.
+  Odtworzoną bazę kontrolną usunięto po weryfikacji; backup zachowano.
+  Commit wdrożeniowy pomija pełne CI (`[skip ci]`) zgodnie z ograniczeniem regresji.
+
+Następnie: uzgodniona walidacja funkcjonalna, rzeczywiste autoryzacje platform,
+udokumentowany zakres operacji, rezerwacje kosztu i bezpieczne konektory. Dopiero potem
+kontrolowany eksperyment sprzedażowy właściciela. Osobowości, strojenie instrukcji,
+UX/UI i pełna regresja pozostają na końcu. Szczegóły: [Commerce Engine](COMMERCE_ENGINE.md).
+
 ## Market Research Engine — DEV, podstawowa kontrola uruchomienia
 
 Aktualizacja 2026-12-24: dodano ograniczony kontroler odkrywania nisz, rozwijanie zapytań

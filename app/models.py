@@ -409,6 +409,34 @@ class ArtifactFile(Base):
     size_bytes: Mapped[int] = mapped_column(Integer)
 
 
+class CommerceOffer(Base):
+    __tablename__ = "commerce_offers"
+    __table_args__ = (UniqueConstraint("product_id", "platform", "version"),)
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    artifact_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("artifacts.id"), index=True)
+    product_id: Mapped[str] = mapped_column(String(36), index=True)
+    previous_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("commerce_offers.id"))
+    version: Mapped[int] = mapped_column(Integer)
+    idempotency_key: Mapped[str] = mapped_column(String(128), unique=True)
+    request_hash: Mapped[str] = mapped_column(String(64))
+    platform: Mapped[str] = mapped_column(String(32))
+    snapshot_hash: Mapped[str] = mapped_column(String(64))
+    snapshot: Mapped[dict] = mapped_column(JSONB)
+    coordination: Mapped[dict] = mapped_column(JSONB, default=dict)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class CommercePublication(Base):
+    __tablename__ = "commerce_publications"
+    id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+    offer_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("commerce_offers.id"), index=True)
+    approval_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("approvals.id"), unique=True)
+    status: Mapped[str] = mapped_column(String(32), default="awaiting_approval")
+    intent: Mapped[dict] = mapped_column(JSONB)
+    receipt: Mapped[dict | None] = mapped_column(JSONB)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
 class LearningProposal(Base):
     __tablename__ = "learning_proposals"
     id: Mapped[uuid.UUID] = mapped_column(Uuid, primary_key=True, default=uuid.uuid4)

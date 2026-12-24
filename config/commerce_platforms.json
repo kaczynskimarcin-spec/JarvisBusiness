@@ -1,0 +1,41 @@
+{
+  "version": 1,
+  "checked_on": "2026-12-24",
+  "valid_until": "2026-12-31T23:59:59+00:00",
+  "max_export_bytes": 67108864,
+  "platforms": {
+    "etsy": {
+      "name": "Etsy",
+      "categories": ["utility_3d", "template", "document", "graphic", "photography"],
+      "api_status": "official_listing_api_requires_registered_app_and_oauth",
+      "connector_status": "not_connected_manual_package_only",
+      "fee_reference": {"currency": "USD", "listing_fee": "0.20", "sale_fraction": "0.065", "complete": false},
+      "fee_unknowns": ["country_specific_processing", "offsite_ads", "vat_on_fees", "regulatory_and_currency_conversion", "shop_setup_fee_if_applicable"],
+      "requirements": ["original_seller_design", "rights_to_every_file", "accurate_digital_delivery_and_ai_disclosure", "seller_country_tax_and_consumer_rules", "shop_and_app_authorization"],
+      "limits": {"title": 140, "keywords": 13, "keyword_length": 20, "files": 5, "file_bytes": 20000000},
+      "sources": ["https://www.etsy.com/legal/fees/", "https://www.etsy.com/legal/creativity/", "https://developers.etsy.com/documentation/tutorials/listings/", "https://help.etsy.com/hc/en-us/articles/115015628347-How-to-Manage-Your-Digital-Listings"]
+    },
+    "gumroad": {
+      "name": "Gumroad",
+      "categories": ["utility_3d", "template", "document", "graphic", "automation", "photography"],
+      "api_status": "official_api_exists_operations_and_account_scopes_require_integration_review",
+      "connector_status": "not_connected_manual_package_only",
+      "fee_reference": {"currency": "USD", "direct_fraction": "0.10", "direct_fixed": "0.50", "card_fraction_reference": "0.029", "card_fixed_reference": "0.30", "discover_fraction": "0.30", "no_listing_fee_reference": true, "complete": false},
+      "fee_unknowns": ["actual_channel_and_processor", "account_discounts_or_custom_fees", "taxes_and_affiliates"],
+      "requirements": ["content_and_payment_provider_terms", "rights_to_every_file", "correct_delivery_license_and_refunds", "merchant_account_authorization"],
+      "draft_limits": {"title": 140, "keywords": 13, "keyword_length": 20},
+      "sources": ["https://gumroad.com/api", "https://gumroad.com/pricing", "https://gumroad.com/help/article/66-gumroads-fees", "https://gumroad.com/terms"]
+    },
+    "payhip": {
+      "name": "Payhip",
+      "categories": ["utility_3d", "template", "document", "graphic", "automation", "photography"],
+      "api_status": "documented_public_api_coupons_and_license_keys_not_listing_publication",
+      "connector_status": "not_connected_manual_package_only",
+      "fee_reference": {"free_plan_fraction": "0.05", "processor_included": false, "no_listing_fee_reference": true, "complete": false},
+      "fee_unknowns": ["payment_processor", "actual_plan", "local_taxes_and_refunds"],
+      "requirements": ["platform_and_payment_provider_terms", "rights_to_every_file", "no_prohibited_content", "merchant_account_authorization"],
+      "draft_limits": {"title": 140, "keywords": 13, "keyword_length": 20},
+      "sources": ["https://payhip.com/api-reference", "https://payhip.com/pricing", "https://payhip.com/terms", "https://help.payhip.com/article/205-what-products-are-not-allowed-on-payhip"]
+    }
+  }
+}

@@ -6,6 +6,16 @@ wybór narzędzi i mierzalne plany ulepszeń są **wdrożone z podstawową kontr
 Nie wykonano pełnej walidacji funkcjonalnej ani regresji. Historyczne odbiory ich nie
 zastępują. Stan środowiska: [MASTERMIND](MASTERMIND.md).
 
+Commerce Engine wdrożono w DEV/8100 z podstawową kontrolą uruchomienia: adaptery lokalnych szkiców Etsy/Gumroad/Payhip,
+dobór platform i ceny, wersjonowane oferty, paczki marketingu/plików, zgody na ręczne działania
+i import raportów do wspólnej pamięci. Brak podłączonych kont i zdalnych transportów;
+nie traktujemy katalogu API jako autoryzacji. Migracja `0007` zastosowana po backupie,
+odtworzeniu i kontroli izolowanej kopii; dane DEV zachowano. Build/Ruff i odczytowe
+HTTP/auth przeszły. Bez pełnej regresji, publikacji, płatnego API i zmian UX/UI.
+Najpierw uzgodniona walidacja funkcjonalna. Dalej autoryzacje, potwierdzony zakres API,
+rezerwacje kosztu/FX, outbox, fencing i uzgadnianie efektów; dopiero potem zdalna publikacja
+lub wydatki po zgodzie właściciela. [Szczegóły Commerce](COMMERCE_ENGINE.md).
+
 Market Research Engine ma nową implementację: trwałe portfele hipotez, bezpłatne adaptery,
 cache i backoff PostgreSQL, triage potrzeb, konkurencji, trendów i gotowości do zapłaty,
 dynamiczny ranking oraz handoffy do istniejących agentów i Product Engine.
