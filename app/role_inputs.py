@@ -11,6 +11,7 @@ class EvidenceInput(StrictModel):
     sources: list[dict] = Field(default_factory=list, max_length=80)
     niches: list[str] = Field(default_factory=list, max_length=40)
     finance: dict = Field(default_factory=dict)
+    market_intelligence: dict = Field(default_factory=dict)
     agent_memory: list[dict] = Field(default_factory=list, max_length=2)
     coordination: dict = Field(default_factory=dict)
     shared_experience: list[dict] = Field(default_factory=list, max_length=6)

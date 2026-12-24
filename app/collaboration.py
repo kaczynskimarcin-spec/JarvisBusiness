@@ -324,12 +324,19 @@ def deliver_message(session, workflow, task, job, message, event_key):
 
 
 def brief_context(session, workflow):
-    from app.research import source_view
+    from sqlalchemy import or_
+
+    from app.research_engine import agent_source_view, research_context
 
     sources = session.scalars(
         select(SourceObservation)
         .where(
-            SourceObservation.niche.in_(workflow.brief["niches"]),
+            or_(
+                SourceObservation.niche.in_(workflow.brief["niches"]),
+                SourceObservation.id.in_(
+                    [uuid.UUID(value) for value in workflow.brief.get("research_evidence_ids", [])]
+                ),
+            ),
             SourceObservation.expires_at > func.now(),
         )
         .order_by(SourceObservation.retrieved_at.desc())
@@ -338,8 +345,9 @@ def brief_context(session, workflow):
     return {
         "brief": workflow.brief,
         "niches": workflow.brief["niches"],
-        "sources": [{**source_view(s), "excerpt": s.excerpt[:200]} for s in sources],
+        "sources": [agent_source_view(s) for s in sources],
         "finance": calculate_finance(workflow.brief["economics"]),
+        "market_intelligence": research_context(session, workflow.brief, sources),
     }
 
 

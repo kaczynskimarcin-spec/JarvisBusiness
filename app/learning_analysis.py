@@ -24,6 +24,7 @@ def team_analysis(session, *, simulation=False, days=30):
     from app.capabilities import fingerprint, load_config
     from app.collaboration_contracts import POLICY
     from app.model_router import policy_fingerprint
+    from app.research_engine import research_summary
 
     now = session.scalar(select(func.now()))
     criteria = [
@@ -126,6 +127,9 @@ def team_analysis(session, *, simulation=False, days=30):
         "production": production_summary(
             session, simulation=simulation, since=now - timedelta(days=days)
         ),
+        "research": research_summary(session)
+        if not simulation
+        else {"portfolios": [], "record_state": "simulation"},
         "cohort": "simulation" if simulation else "real",
         "agents": [
             {

@@ -1,5 +1,42 @@
 # Architektura JARVIS Business
 
+## Market Research Engine — DEV, walidacja funkcjonalna odłożona
+
+Nowa warstwa `research_engine.py` prowadzi trwały, ograniczony portfel hipotez 100 → 10 → 3.
+`research_sources.py` rozszerza istniejący PublicResearch o jawny rejestr adapterów,
+cache PostgreSQL, deduplikację i wspólne limity/backoff. `market_intelligence.py` wykonuje
+deterministyczny triage potrzeb, deklaracji zapłaty, ofert konkurentów i porównywalnych
+trendów; `research_contracts.py` definiuje wejścia, a `research_api.py` autoryzowane operacje.
+Konfiguracja źródeł i wersjonowany ranking są w `config/research_engine.json`.
+
+Migracja `0006` dodaje ResearchPortfolio i ResearchSourceState; SourceObservation nadal
+jest kanonicznym magazynem dowodów, a SharedExperience wspólną pamięcią doświadczeń.
+Portfolio przechowuje odnośniki i stan kontrolera, nie kopie dokumentów ani wyników agentów.
+Krok blokuje portfel, następnie wspólną kolekcję, provider i query; tworzenie workflow
+ma stałe klucze idempotencji. Jeden krok ma do 3 odczytów, kampania do 120 przetworzonych
+zapytań, deadline i cel do 100 hipotez. Ograniczenia źródeł nie są obchodzone.
+
+Do 10 kwalifikowanych hipotez trafia do istniejących workflow badawczych. Kompaktowy,
+hostowy `market_intelligence` i odnośniki dowodów docierają do Financial Analyst,
+Managera, Reviewera i Product Creatora. Pierwsze oceny nadal otrzymują identyczny,
+zamrożony pakiet. Po obu pozytywnych ocenach właściciel może osobno zlecić do 3 prototypów
+z ProductSpec; istniejące bramki produkcji i Quality pozostają w mocy. Nowe handoffy są
+wyłącznie Mock/0 USD. Liczniki zaakceptowanych prototypów Mock są oddzielone od produktów
+poza Mock; nie ma automatycznej publikacji ani deklarowania sprzedaży na podstawie ruchu.
+
+Schedule obsługuje dodatkowy typ `market_research`; dotychczasowe szablony są zachowane.
+Bootstrap dodaje nieaktywne harmonogramy, a n8n przygotowane starty i ograniczoną
+kontynuację. Backend wymaga zatwierdzonego zakresu i ważnego TTL, niezależnie od n8n.
+Learning korzysta z istniejącej pamięci i obserwacji biznesowych, z hipotezami wyraźnie
+oddzielonymi od potwierdzonych faktów.
+
+Wdrożono 2026-12-24 na DEV/8100 po backupie i odtworzeniu kopii w test-db.
+Migracja 0006 przeszła kontrolę upgrade/downgrade/reupgrade na kopii i zachowania danych
+w DEV; nowe tabele są zgodne z ORM. Build, scoped Ruff, zdrowie usług i odczytowe HTTP/auth
+przeszły podstawową kontrolę. Nie uruchomiono kampanii, źródeł ani płatnego API.
+Pełna walidacja funkcjonalna i regresja pozostają odłożone.
+Pełny protokół, API, ograniczenia i następne kroki: [Market Research Engine](MARKET_RESEARCH_ENGINE.md).
+
 ## Modularny Product Engine — DEV, kontrola ograniczona
 
 Rozszerzenie wykorzystuje istniejące narzędzie `product.build`, kompetencje, kolejkę,

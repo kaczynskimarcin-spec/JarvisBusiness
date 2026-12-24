@@ -6,6 +6,17 @@ wybór narzędzi i mierzalne plany ulepszeń są **wdrożone z podstawową kontr
 Nie wykonano pełnej walidacji funkcjonalnej ani regresji. Historyczne odbiory ich nie
 zastępują. Stan środowiska: [MASTERMIND](MASTERMIND.md).
 
+Market Research Engine ma nową implementację: trwałe portfele hipotez, bezpłatne adaptery,
+cache i backoff PostgreSQL, triage potrzeb, konkurencji, trendów i gotowości do zapłaty,
+dynamiczny ranking oraz handoffy do istniejących agentów i Product Engine.
+**Wdrożono w DEV/8100 z podstawową kontrolą uruchomienia.** Migracja `0006` zastosowana,
+harmonogramy n8n nieaktywne, nowe analizy i prototypy wyłącznie Mock/0 USD.
+Najbliżej: uzgodniona walidacja funkcjonalna tej ścieżki; potem autoryzowane oferty/transakcje,
+pokrycie rynku, lepsze grupowanie nisz i kalibracja rankingu na rzeczywistych wynikach.
+Wykonano backup/restore na kopii, kontrolę migracji i danych DEV, build, scoped Ruff
+oraz odczytowe HTTP/auth i zdrowie usług. Bez pełnej regresji, kampanii, źródeł i płatnego API.
+Szczegóły: [Market Research Engine](MARKET_RESEARCH_ENGINE.md).
+
 Modularny Product Engine wdrożono 2026-12-24: adaptery, dobór technologii, ograniczone
 wykonanie, niezmienne wersje, Quality i metryki Learning. Podstawowy smoke potwierdził
 dwie wersje małego STL OpenSCAD i odrębne kontrole Quality (4 zadania Mock).
@@ -28,7 +39,7 @@ To ograniczona kontrola uruchomienia, nie pełna walidacja adapterów i odporno�
    sandboxu, równoległych wersji i zgodności starszych artefaktów; następnie nowe receptury.
    Rozszerzać rzeczywistą produkcję użytkowych 3D, szablonów, dokumentów, grafiki i n8n.
    Arbitrary CAD, fotografia i obrazy AI nie są gotowymi integracjami tego silnika.
-4. **Funkcjonalności biznesowe:** kontroler portfela 100 → 10 → 3, deduplikacja okazji,
+4. **Funkcjonalności biznesowe:** wdrożenie i walidacja kontrolera portfela 100 → 10 → 3, deduplikacja okazji,
    porównywalne dowody, ranking i prywatne prototypy użytkowych produktów 3D oraz innych
    skalowalnych produktów cyfrowych dla rynku globalnego i anglojęzycznego. Uczenie na
    rzeczywistych wynikach, bez traktowania dyskusji, symulacji czy hipotez jako sprzedaży.

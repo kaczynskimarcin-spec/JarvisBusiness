@@ -3,6 +3,69 @@
 Żywy zapis wizji, decyzji i kierunku projektu. Aktualizacja: **2026-12-24**.
 Specyfikacja operacyjna: [JARVIS_AGENT_SPEC_v0.1.md](JARVIS_AGENT_SPEC_v0.1.md).
 
+## Market Research Engine — DEV, podstawowa kontrola uruchomienia
+
+Aktualizacja 2026-12-24: dodano ograniczony kontroler odkrywania nisz, rozwijanie zapytań
+z rzeczywistych sygnałów potrzeb, rejestr bezpłatnych źródeł i dynamiczny ranking hipotez.
+Wykorzystuje istniejące PublicResearch, SourceObservation, Schedule, kolejkę, Product Engine
+i wspólną pamięć. Dedykowane tabele ResearchPortfolio i ResearchSourceState dodaje
+migracja `0006`; nie są drugą pamięcią doświadczeń ani magazynem kopii dowodów.
+
+Decyzje architektoniczne:
+
+- HN/Algolia i wybrane Stack Exchange dostarczają dyskusji, nie danych sprzedaży.
+  Dane ofert, luk konkurencji i porównywalnych trendów pochodzą z autoryzowanych importów.
+  Sygnały zapłaty, ceny ofertowe, popularność i potwierdzona sprzedaż pozostają rozdzielone.
+  Bez pokrycia rynku nasycenie jest nieznane. Grupowanie i triage są leksykalne, nie pełną
+  analizą semantyczną; agent weryfikuje przydatność odkrytych hipotez.
+- Lejek 100 → 10 → 3 ma trwały frontier, deadline i limit odczytów. Nie uzupełnia braków
+  wymyślonymi niszami. Ranking jest jawnym priorytetem badawczym, nie prognozą przychodu.
+  Do 10 analiz korzysta z istniejących adaptacyjnych workflow, Financial Analyst oraz
+  niezależnego, zamrożonego pakietu pierwszych ocen Managera i Reviewera.
+- Nowe handoffy analiz i prototypów używają wyłącznie Mock i limitu 0 USD. Właściciel
+  osobno zleca maksymalnie 3 prywatne prototypy i potwierdza dopasowanie receptury.
+  Product Engine, Quality i istniejące akceptacje nadal obowiązują. Mock nie potwierdza
+  gotowości biznesowej; publikacja i wydatki pozostają nieautoryzowane.
+- PostgreSQL przechowuje cache, także pustych wyszukiwań, i wspólny backoff providerów.
+  Deduplikacja URL/treści nie pozwala liczyć tej samej wypowiedzi jako wielu potwierdzeń.
+  Harmonogramy dzienne, tygodniowe i strategiczne oraz kontynuacja n8n są przygotowane
+  jako nieaktywne. Kontynuacja wymaga ważnej zgody dotyczącej danego harmonogramu.
+- Learning otrzymuje odnośniki do kanonicznych źródeł, kampanii i wyników produkcji.
+  Hipotezy nie są promowane do potwierdzonego doświadczenia. Niezależny review, mierzalna
+  ewaluacja, zgoda właściciela na zmiany strategiczne i rollback pozostają obowiązujące.
+
+**Wdrożenie 2026-12-24, identyfikator `20261224-141451`:** DEV na
+`http://localhost:8100`, migracja `0006`, obraz
+`sha256:8a518da2c0b168d328ccfbeec4befc08aaf58463489c959005a726fe391bad45`.
+API, worker, PostgreSQL i n8n mają status healthy. Zachowano tryb przygotowania
+`APPROVAL_REQUIRED`, domyślnego providera Mock i `paid_calls_enabled=false`.
+
+- Przed zmianą zatrzymano API/worker i wykonano pełny `pg_dump -Fc` bazy `jarvis`.
+  Lokalna, ignorowana przez Git kopia:
+  `.tools/deployments/research-engine-20261224-141451/jarvis-dev-before-research-20261224-141451.dump`.
+  SHA256: `aa99191d38f458a2603da4a27386bb09bbe94679bcc68455ecb3fc80ec863320`.
+- Kopię odtworzono wyłącznie w `jarvis_restore_drill_8e19ce3f` na `test-db` i porównano
+  z zatrzymanym DEV. Upgrade 0006, downgrade kopii do 0005, ponowny i powtórny upgrade,
+  zgodność nowych tabel z ORM i rejestracja endpointów przeszły kontrolę. Zachowano
+  wszystkie 2762 rekordy w 25 wcześniejszych tabelach. Po migracji DEV odrębnie porównano
+  fingerprinty tych tabel: bez zmian. Nie wykonywano restore ani downgrade na DEV.
+- Build runtime i Ruff zmienionych plików przeszły. Kontrola odczytowa potwierdziła
+  liveness/readiness, HTML dashboardu, ochronę tokenem caller i owner, 5 adapterów,
+  odczyt portfeli, 9 agentów i 3 nowe nieaktywne harmonogramy.
+- Nie uruchomiono kampanii, zadań agentów ani pobierania źródeł. Nowe tabele są puste;
+  rzeczywisty koszt API 0. Nie wykonano pełnej regresji ani zmian UX/UI.
+  Katalog n8n jest zamontowany; nowe szablony pozostają nieaktywne i nie są importowane
+  ani aktywowane automatycznie w edytorze n8n.
+- Poprzedni obraz zachowano jako `jarvisbusiness-app:before-research-20261224-141451`.
+  Szczegółowe raporty ograniczonej kontroli są lokalnie w powyższym katalogu wdrożenia;
+  backupy, raporty i sekrety nie należą do commita.
+
+To podstawowa kontrola wdrożenia, nie odbiór funkcjonalny całego silnika.
+Następnie: uzgodniona bezpłatna walidacja cache, blokad, awarii,
+harmonogramów i handoffów; później autoryzowane konektory ofert/transakcji, kalibracja
+rankingu na rzeczywistych wynikach i rozwój pokrycia rynku. Osobowości, strojenie promptów,
+UX/UI i pełna regresja pozostają na końcu. Szczegóły: [Market Research Engine](MARKET_RESEARCH_ENGINE.md).
+
 ## Wizja
 
 Prywatny zespół dziewięciu agentów prowadzi biznesowe eksperymenty: odkrywa potrzeby,

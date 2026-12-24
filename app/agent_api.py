@@ -68,6 +68,9 @@ def router(factory, settings, authorize, owner):
     from app.learning_api import router as learning_router
 
     api.include_router(learning_router(factory, owner))
+    from app.research_api import router as research_router
+
+    api.include_router(research_router(factory, owner))
     owner_only = [Depends(owner)]
 
     @api.get("/capabilities")
@@ -469,8 +472,14 @@ def router(factory, settings, authorize, owner):
 
     @api.post("/research/import", dependencies=owner_only)
     def import_evidence(request: EvidenceImport):
+        from app.research_sources import canonical_url
+
         if not request.url.startswith(("https://", "owner://")):
             raise DomainError("unsupported_evidence_url", 422)
+        try:
+            canonical_url(request.url)
+        except ValueError:
+            raise DomainError("unsupported_evidence_url", 422) from None
         from sqlalchemy.dialects.postgresql import insert
 
         with factory.begin() as s:
@@ -492,6 +501,9 @@ def router(factory, settings, authorize, owner):
                         "owner_import": True,
                         "note": request.provenance_note,
                         "verification": "owner_declared",
+                        "market_signals": [
+                            signal.model_dump(mode="json") for signal in request.market_signals
+                        ],
                     },
                     expires_at=s.scalar(select(func.now())) + timedelta(days=30),
                 )
@@ -711,6 +723,8 @@ def router(factory, settings, authorize, owner):
                 or not schedule.enabled
                 or not approval
                 or approval.status != "approved"
+                or approval.kind != "schedule_activation"
+                or approval.payload.get("schedule_id") != schedule_id
                 or approval.expires_at <= now
             ):
                 raise DomainError("schedule_not_authorized", 403)
@@ -719,6 +733,12 @@ def router(factory, settings, authorize, owner):
                 and (now - schedule.last_tick).total_seconds() < schedule.min_interval_seconds
             ):
                 raise DomainError("schedule_interval_not_elapsed")
+            if schedule.template.get("kind") == "market_research":
+                from app.research_engine import scheduled_tick
+
+                result = scheduled_tick(s, schedule, now)
+                schedule.last_tick = now
+                return result
             workflow = create_workflow(
                 s,
                 WorkflowCreate.model_validate(schedule.template),

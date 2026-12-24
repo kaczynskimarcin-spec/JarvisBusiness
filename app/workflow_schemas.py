@@ -1,10 +1,11 @@
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from app.agent_schemas import Money, StrictModel
 from app.product_specs import ProductSpec
+from app.research_contracts import MarketSignal
 
 
 class EconomicsInput(StrictModel):
@@ -55,3 +56,23 @@ class EvidenceImport(StrictModel):
     excerpt: str = Field(min_length=1, max_length=8192)
     evidence_type: Literal["owner_sales", "owner_feedback", "official_report", "public_discussion"]
     provenance_note: str = Field(min_length=1, max_length=1000)
+    market_signals: list[MarketSignal] = Field(default_factory=list, max_length=12)
+
+    @model_validator(mode="after")
+    def sale_provenance(self):
+        from app.research import normalize
+
+        if (
+            any(signal.kind == "sale" for signal in self.market_signals)
+            and self.evidence_type != "owner_sales"
+        ):
+            raise ValueError(
+                "Sale claims require owner_sales attribution; discussions are not sales"
+            )
+        excerpt = normalize(self.title + " " + self.excerpt)
+        if any(
+            not normalize(signal.quote) or normalize(signal.quote) not in excerpt
+            for signal in self.market_signals
+        ):
+            raise ValueError("Signal quotes must occur in the supplied title or excerpt")
+        return self

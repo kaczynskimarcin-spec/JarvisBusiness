@@ -35,7 +35,7 @@
     "require_evidence_before_advancing": true,
     "do_not_fill_quotas_with_unsupported_claims": true,
     "current_workflow_batch_limit": 10,
-    "portfolio_automation_status": "planned_not_implemented"
+    "portfolio_automation_status": "bounded_research_controller_implemented_pending_validation"
   },
   "production": {
     "prefer_free_tools": true,

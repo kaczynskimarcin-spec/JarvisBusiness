@@ -38,7 +38,7 @@
     "text.echo": {"domain": "utility", "roles": ["*"], "execution": "explicit_input", "effect": "local"},
     "text.length": {"domain": "utility", "roles": ["*"], "execution": "explicit_input", "effect": "local"},
     "finance.calculate": {"domain": "finance", "roles": ["financial_analyst"], "execution": "host_context", "effect": "local"},
-    "research.search": {"domain": "research", "roles": ["market_research"], "execution": "owner_endpoint", "effect": "network_read", "status": "separate_collection_required"},
+    "research.search": {"domain": "research", "roles": ["market_research"], "execution": "owner_endpoint", "effect": "network_read", "status": "bounded_portfolio_collection_pending_validation"},
     "research.sources": {"domain": "research", "roles": ["market_research"], "execution": "host_context", "effect": "local"},
     "product.build": {"domain": "creation", "roles": ["product_creator"], "execution": "after_model", "effect": "local", "formats": ["html", "blender", "openscad", "cadquery", "xlsx", "pdf", "svg", "n8n"]},
     "quality.validate": {"domain": "quality", "roles": ["quality"], "execution": "finalize", "effect": "local"},

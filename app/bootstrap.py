@@ -147,6 +147,49 @@ def seed(session):
                 "research_mode": "public_hn",
                 "purpose": "strategy" if slug == "monthly-strategy" else "research",
             }
+    from app.research_contracts import PortfolioCreate, ResearchSeed
+
+    research_seeds = [
+        ResearchSeed(query="3d printed workshop storage problems", category="utility_3d"),
+        ResearchSeed(query="3d printed accessibility aids", category="utility_3d"),
+        ResearchSeed(query="spreadsheet repetitive manual work", category="template"),
+        ResearchSeed(query="small business workflow automation", category="automation"),
+        ResearchSeed(query="photography workflow problems", category="photography"),
+    ]
+    for suffix, name, cron, interval, mode, requests in [
+        ("daily", "Incremental market research", "0 8 * * *", 86400, "incremental", 24),
+        ("weekly", "Broad niche discovery", "0 9 * * 1", 604800, "discovery", 60),
+        ("strategy", "Research strategy review", "0 10 1 * *", 2419200, "strategy", 12),
+    ]:
+        schedule_id = "research-engine-" + suffix
+        if session.get(Schedule, schedule_id):
+            continue  # Never rewrite an existing or approved schedule scope during bootstrap.
+        request = PortfolioCreate(
+            title=name,
+            seeds=research_seeds,
+            max_requests=requests,
+            adapters=[
+                "hn",
+                "stackexchange.3dprinting",
+                "stackexchange.photography",
+                "stackexchange.superuser",
+                "owner_import",
+            ],
+        )
+        session.add(
+            Schedule(
+                id=schedule_id,
+                name=name,
+                cron=cron,
+                min_interval_seconds=interval,
+                enabled=False,
+                template={
+                    "kind": "market_research",
+                    "mode": mode,
+                    "portfolio": request.model_dump(mode="json"),
+                },
+            )
+        )
     session.flush()
 
 

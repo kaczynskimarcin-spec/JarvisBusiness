@@ -19,6 +19,11 @@ app/
   mock_coordination.py        Jawny, bezpłatny fixture planowania
   workflow_schemas.py         Parametry kampanii i ograniczenia współpracy
   workflows.py                Kontroler adaptive oraz zgodny kontroler legacy
+  research_engine.py          Trwały portfel hipotez i handoffy 100 → 10 → 3
+  research_contracts.py       Ograniczone wejścia kampanii i sygnały rynkowe
+  research_sources.py         Rejestr adapterów, cache i backoff PostgreSQL
+  market_intelligence.py      Triage dowodów, analiza konkurencji/trendów i ranking
+  research_api.py             Autoryzowane operacje portfela i kontynuacja harmonogramu
   execution.py                Snapshot, routing, uprawnienia, budżet i enqueue
   capabilities.py             Katalog kompetencji, wybór narzędzi i kontrola adapterów
   model_router.py             Ranking modeli: trudność, kompetencje, jakość i koszt
@@ -39,11 +44,14 @@ app/
   models.py                   Modele SQLAlchemy istniejącej bazy PostgreSQL
   command_center.py           Dane istniejącego centrum operacyjnego
 config/                       Strategia, role, modele i ceny
+  research_engine.json        Źródła, limity frontier, TTL i wersja rankingu hipotez
   capabilities.json           Wersjonowane kompetencje i stan integracji narzędzi
   routing_policy.json         Wagi, ograniczenia trudności i profile modeli
 prompts/                      Wspólna polityka i instrukcje ról
 migrations/versions/0005_team_collaboration.py
                               Addytywny schemat współpracy po migracji 0004
+migrations/versions/0006_market_research.py
+                              Portfele i cache researchu; migracja zastosowana w DEV
 frontend/                     Istniejący React/TypeScript; bez zmian w tym etapie
 docs/                         Specyfikacja, architektura i historyczne odbiory
 tests/, scripts/, n8n/         Istniejąca walidacja i obsługa środowiska

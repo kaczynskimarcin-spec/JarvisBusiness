@@ -158,11 +158,14 @@ def advance_one(session, workflow, settings):
         .order_by(SourceObservation.retrieved_at.desc())
         .limit(80)
     ).all()
+    from app.research_engine import research_context
+
     base = {
         "brief": workflow.brief,
         "niches": workflow.brief["niches"],
         "sources": [{**source_view(s), "excerpt": s.excerpt[:500]} for s in sources[:16]],
         "finance": calculate_finance(workflow.brief["economics"]),
+        "market_intelligence": research_context(session, workflow.brief, sources[:16]),
     }
 
     def submit(stage, context):
