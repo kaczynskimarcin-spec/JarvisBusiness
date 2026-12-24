@@ -9,6 +9,7 @@ from decimal import ROUND_DOWN, Decimal
 from sqlalchemy import func, select
 
 from app.agent_schemas import AgentJobCreate
+from app.capabilities import describe_agent, select_tools, task_capabilities, validate_competencies
 from app.collaboration_contracts import CollaborationOutput, MessageProposal, TaskProposal
 from app.errors import DomainError
 from app.models import (
@@ -30,19 +31,6 @@ from app.role_inputs import INPUT_CONTRACTS
 from app.team_memory import execution_measurement, experiences, remember
 from app.tools import calculate_finance, performance_metrics
 
-CAPABILITIES = {
-    "planning": {"manager"},
-    "reconciliation": {"manager", "independent_reviewer"},
-    "research": {"market_research"},
-    "finance": {"financial_analyst"},
-    "assessment": {"manager", "independent_reviewer"},
-    "creation": {"product_creator"},
-    "quality": {"quality"},
-    "marketing": {"marketing"},
-    "performance": {"performance"},
-    "learning": {"learning"},
-}
-CAPABILITIES["communication"] = set().union(*CAPABILITIES.values())
 TERMINAL = {"succeeded", "failed"}
 
 
@@ -89,7 +77,8 @@ def add_tasks(session, workflow, proposals, *, parent=None, phase="work"):
             for key, value in existing[key].specification.items()
             if key in TaskProposal.model_fields
         }
-        if original != proposed[key].model_dump(mode="json"):
+        normalized = TaskProposal.model_validate(original).model_dump(mode="json")
+        if normalized != proposed[key].model_dump(mode="json"):
             raise DomainError("task_key_conflict", 409)
     proposals = [p for p in proposals if p.key not in existing]
     initial = [t for t in existing.values() if t.phase == "initial_assessment"]
@@ -109,6 +98,8 @@ def add_tasks(session, workflow, proposals, *, parent=None, phase="work"):
                     update={
                         "key": internal_key(),
                         "agent_id": agent_for_role(session, role).id,
+                        "required_competencies": [],
+                        "tool_choices": None,
                     }
                 )
                 proposals.append(counterpart)
@@ -126,10 +117,18 @@ def add_tasks(session, workflow, proposals, *, parent=None, phase="work"):
         raise DomainError("task_dependency_not_found", 422)
     for p in proposals:
         agent = get_agent(session, p.agent_id)
-        if not agent.enabled or agent.role not in CAPABILITIES[p.kind]:
+        if not agent.enabled or agent.role not in task_capabilities().get(p.kind, set()):
             raise DomainError("task_role_forbidden", 403)
         if workflow.provider not in agent.allowed_providers or "ai:invoke" not in agent.permissions:
             raise DomainError("task_execution_forbidden", 403)
+        validate_competencies(agent, p.required_competencies)
+        select_tools(agent, p.tool_choices, task_kind=p.kind)
+        owner_recipe = workflow.brief.get("generation")
+        if p.generation and owner_recipe:
+            from app.product_specs import ProductSpec
+
+            if p.generation != ProductSpec.model_validate(owner_recipe):
+                raise DomainError("owner_product_recipe_locked", 403)
         if any(key not in graph for key in p.depends_on):
             raise DomainError("task_dependency_not_found", 422)
         if p in assessments and not initial:
@@ -408,7 +407,16 @@ def build_context(session, workflow, task):
         "task_key": task.key,
         "kind": task.kind,
         "acceptance_criteria": task.specification.get("acceptance_criteria", []),
-        "available_agents": [{"id": a.id, "role": a.role} for a in registry],
+        "available_agents": [
+            {
+                "id": description["id"],
+                "role": description["role"],
+                "competencies": description["competencies"],
+                "task_kinds": description["task_kinds"],
+                "selectable_tools": [t["name"] for t in description["tools"] if t["selectable"]],
+            }
+            for description in (describe_agent(a) for a in registry)
+        ],
         "remaining_steps": workflow.max_steps - len(tasks_for(session, workflow)),
         "max_conflict_rounds": workflow.brief.get("max_conflict_rounds", 3),
         "max_revision_rounds": workflow.brief.get("max_revision_rounds", 2),
@@ -472,7 +480,14 @@ def enrich_input(session, workflow, task, context, agent):
         }
         for m in reversed(messages)
     ]
-    if "tools:invoke" in agent.permissions and "memory.read" in agent.allowed_tools:
+    if (
+        "tools:invoke" in agent.permissions
+        and "memory.read" in agent.allowed_tools
+        and (
+            task.specification.get("tool_choices") is None
+            or "memory.read" in task.specification["tool_choices"]
+        )
+    ):
         retrieved = experiences(
             session,
             workflow_id=workflow.id,
@@ -1078,6 +1093,7 @@ def admit(session, workflow, task, settings):
         text=json.dumps(context, ensure_ascii=False),
         provider=workflow.provider,
         complexity=task.specification.get("complexity", 1),
+        required_competencies=task.specification.get("required_competencies", []),
         max_cost_usd=cap,
         max_output_tokens=4096,
         max_attempts=1,

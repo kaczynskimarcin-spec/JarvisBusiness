@@ -70,6 +70,22 @@ def router(factory, settings, authorize, owner):
     api.include_router(learning_router(factory, owner))
     owner_only = [Depends(owner)]
 
+    @api.get("/capabilities")
+    def capabilities():
+        from app.capabilities import describe_agent, fingerprint, load_config
+
+        catalog = load_config("capabilities.json")
+        policy = load_config("routing_policy.json")
+        with factory() as s:
+            return {
+                "version": catalog["version"],
+                "registry_hash": fingerprint(catalog),
+                "agents": [describe_agent(a) for a in s.scalars(select(Agent).order_by(Agent.id))],
+                "integrations": catalog["tools"],
+                "routing_policy": policy,
+                "authority": "Discovery only; agent permissions, approvals and budgets still apply",
+            }
+
     @api.get("/system")
     def system():
         with factory() as s:

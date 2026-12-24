@@ -65,6 +65,9 @@ class AgentJobCreate(StrictModel):
     agent_id: Slug
     text: str = Field(min_length=1, max_length=65536)
     complexity: int = Field(default=1, ge=1, le=3)
+    required_competencies: list[Slug] = Field(default_factory=list, max_length=6)
+    required_model_capabilities: list[Slug] = Field(default_factory=list, max_length=6)
+    minimum_quality: float = Field(default=0, ge=0, le=1, allow_inf_nan=False)
     provider: Literal["mock", "openai"] = "mock"
     max_cost_usd: Money = Decimal("0")
     max_output_tokens: int = Field(default=512, ge=64, le=4096)

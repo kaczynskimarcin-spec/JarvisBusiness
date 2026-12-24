@@ -1,4 +1,116 @@
-# Architektura etapu 1
+# Architektura JARVIS Business
+
+## Fundament inteligencji i autonomii — DEV, kontrola ograniczona
+
+Rozszerzenie z 2026-12-22 zachowuje FastAPI, PostgreSQL, Alembic, istniejącą kolejkę,
+worker i providery. Nie wymaga nowej migracji, frameworka ani zmian dashboardu.
+Wdrożono je w DEV 2026-12-24 z podstawową kontrolą uruchomienia, bez pełnej regresji.
+Nie potwierdza to pełnego cyklu autonomicznego. Aktualny stan DEV jest opisany
+w [MASTERMIND](MASTERMIND.md), a kolejność rozwoju w [roadmapie](roadmap.md).
+
+```mermaid
+flowchart LR
+    Goal[Cel i limity właściciela] --> DAG[Istniejący graf zadań i komunikacja]
+    Catalog[Katalog kompetencji i narzędzi] --> DAG
+    DAG --> Gate[Uprawnienia i walidacja hosta]
+    Gate --> Router[Trudność, kompetencje, jakość, koszt]
+    Router --> Queue[Snapshot, akceptacja, rezerwacja, kolejka]
+    Queue --> Worker[Ograniczony worker i istniejące adaptery]
+    Worker --> Memory[(PostgreSQL: wyniki i doświadczenia)]
+    Memory --> DAG
+    Memory --> Learning[Learning: mierzalne propozycje]
+    Learning --> Review[Niezależny Reviewer i właściciel]
+    Review --> Versions[Wersje, kontrolowane wdrożenie i rollback]
+```
+
+### Routing
+
+`model_routes` pozostaje jedynym rejestrem aktywnych tras, modeli i cen. Nowy
+`config/routing_policy.json` opisuje wagi jakości, niezawodności i kosztu, kompetencje
+profili modeli, maksymalną trudność oraz minimalną trudność dla ról decyzyjnych.
+Nazwy modeli i ich możliwości nadal pochodzą z `config/models.json`. Nie zmieniono
+cenników ani nie weryfikowano dostępności API w tej iteracji.
+
+Router filtruje trasy po providerze wskazanym w zadaniu, wymaganiach modelu i kompetencji,
+trudności, rozmiarze kontekstu, aktualności ceny i twardym limicie kosztu. Może wybrać
+trasę obsługującą wyższą trudność. Profil modelu również musi dopuszczać trudność zadania.
+Wynik rankingu łączy jakość, niezawodność i udział konserwatywnej rezerwacji w limicie.
+Remisy rozstrzyga dopasowanie roli, koszt, priorytet i ID trasy.
+
+Jakość pochodzi z istniejących, niezależnie ocenionych i zakończonych rzeczywistych
+ewaluacji z deterministycznymi kryteriami właściciela; jest ograniczona do tej samej
+wersji promptu, modelu, providera i wystarczającej trudności zadania. To wynik konkretnych
+przypadków, nie uniwersalny benchmark. Przy braku takich pomiarów stosowana jest jawnie
+oznaczona **ocena konfiguracyjna**, a nie rzekomy pomiar jakości. Mock nie dostarcza
+dowodów jakości modeli rzeczywistych. Niezawodność używa ograniczonej historii odrębnych
+zadań tego promptu i trudności; ponowienia nie zwiększają liczby próbek. Odmowy, niepełne
+odpowiedzi i błędy struktury są odróżniane od anulowania i blokad administracyjnych.
+
+Nowe wymagania zadania: `required_competencies`, `required_model_capabilities`,
+`minimum_quality`. Snapshot trasy zawiera uzasadnienie, źródło oceny, liczby próbek,
+efektywną trudność, wersję i hash polityki. Pomiary wpływają na kolejne przyjęcia zadań;
+nie zmieniają już zatwierdzonego wywołania. Zmiana katalogu lub polityki blokuje nowe
+wykonanie nieaktualnego snapshotu. Stare snapshoty zachowują dotychczasową ścieżkę.
+
+Bootstrap przygotowuje dodatkowe trasy z profili jako **wyłączone** kandydatury, zachowując
+istniejące rekordy. Inicjalizacja DEV z 2026-12-24 dodała 19 wyłączonych tras.
+Właściciel musi osobno sprawdzić
+modele/ceny i włączyć wybrane trasy przez istniejące API. Router nie zmienia providera,
+uprawnień, budżetu ani nie ponawia niepewnego płatnego wywołania.
+
+### Kompetencje, narzędzia i adaptacja
+
+`config/capabilities.json` definiuje kompetencje ról, rodzaje zadań oraz katalog narzędzi:
+domenę, role, fazę wykonania i rodzaj efektu. `app/capabilities.py` przecina katalog
+z rzeczywistymi uprawnieniami agenta i zarejestrowanymi adapterami hosta.
+Autoryzowany `GET /v1/capabilities` pokazuje katalog, politykę oraz możliwości agentów.
+Planowanie otrzymuje kompaktowy wykaz kompetencji i narzędzi możliwych do wyboru.
+Deklaracja katalogowa sama nie instaluje programu ani nie nadaje uprawnień.
+
+Typowane zadanie może wskazać `required_competencies`, `tool_choices` i dla tworzenia
+produktu `generation: ProductSpec`. Host sprawdza kompetencje wykonawcy, narzędzia,
+uprawnienia i zależności przed dodaniem zadania. Receptura określona przez właściciela
+ma pierwszeństwo. Podstawowe obliczenia i kontrole wynikające z roli pozostają obowiązkowe;
+wybór narzędzi nie pozwala ominąć Quality ani walidacji finansowej. Komunikacja dopuszcza
+wyłącznie odczyt pamięci. Pierwsze oceny nadal otrzymują identyczny zamrożony pakiet.
+`tool_choices: null` zachowuje dotychczasowe domyślne narzędzia; jawna lista wybiera
+opcjonalne narzędzia. Pominięcie `memory.read` wyłącza pobranie dodatkowych historii
+i analiz pamięci w tym zadaniu. Nie usuwa dowodów dostarczonych przez zależności.
+
+Nie powstaje drugi interpreter ani osobna pętla narzędziowa. Istniejący graf realizuje
+planowanie → zadanie → wynik → dalszy plan lub pytanie, z ograniczeniami kroków, głębokości,
+czasu, kosztu i rund. Wybory są wykonywane w dotychczasowych fazach: przygotowanie danych,
+kontrolowany generator plików lub walidacja przy finalize. Snapshot zapisuje wybrane
+narzędzia i hash rejestru. Dostępność bibliotek i programów produktowych nadal sprawdzają
+istniejące mechanizmy runtime; katalog nie deklaruje ich jako wykrytych.
+
+Research korzysta z istniejących źródeł i kolektorów. `research.sources` jest dostępne
+w zadaniach; `research.search` pozostaje oddzielnym pobieraniem przez istniejący endpoint,
+bez samoczynnego uruchamiania sieci przez propozycję agenta. Obrazy wymagają odrębnej
+wyceny i zgody. `sales.observe` i `sales.publish` są jawnymi planami integracji;
+nie można ich wybrać do wykonania. Nowy adapter wymaga kontrolowanej implementacji hosta,
+powiązania z fazą wykonania, kontraktu wejścia/wyniku, polityki i budżetu. Zewnętrzny zapis
+wymaga również zgody, outboxa/idempotencji i uzgodnienia niepewnego wyniku.
+
+### Learning i kontrola zmian
+
+Wniosek w istniejącej pamięci może zawierać `change: ImprovementPlan`: zakres instrukcji,
+strategii, procesu, routingu lub narzędzi; cel, wersję bazową, dozwolone ustawienia,
+metryki, minimalną próbę, plan porównania, ograniczenia kosztu/czasu i plan rollbacku.
+Nieznany pomiar bazowy pozostaje `null`. Host dostarcza wersje bazowe, weryfikuje ich
+powiązanie z propozycją i sprawdza źródłowe zadania. Nie przyjmuje zmian uprawnień,
+budżetów ani limitów bezpieczeństwa jako ustawień eksperymentu.
+
+Pełna propozycja pozostaje w wyniku zadania Learning. `shared_experiences` przechowuje
+indeks i stan istniejącego niezależnego review oraz decyzji właściciela. Wycofanie
+rekomendacji usuwa ją z aktywnego kontekstu. Instrukcje zachowują istniejące porównania
+baseline/candidate, wersjonowanie, akceptację i rollback. Pozostałe propozycje nie są
+wykonywalnymi patchami: wymagają osobnego zatwierdzonego wdrożenia i porównania danej
+technologii lub konfiguracji. Porównanie promptów nie nadaje im stanu `confirmed`.
+Wersjonowane pliki polityk można wycofać wraz z kodem; ta iteracja nie wykonuje takich
+wdrożeń. Symulacje, hipotezy i potwierdzone doświadczenia pozostają rozdzielone.
+
+## Architektura etapu 1 — zapis historyczny
 
 Opis historycznej infrastruktury. Aktualne rozszerzenie korzysta z tej samej kolejki
 i PostgreSQL: [adaptacyjna współpraca](agent-collaboration.md) oraz

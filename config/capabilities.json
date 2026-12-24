@@ -1,0 +1,42 @@
+{
+  "version": "capabilities-v1",
+  "tasks": {
+    "planning": ["manager"],
+    "reconciliation": ["manager", "independent_reviewer"],
+    "research": ["market_research"],
+    "finance": ["financial_analyst"],
+    "assessment": ["manager", "independent_reviewer"],
+    "creation": ["product_creator"],
+    "quality": ["quality"],
+    "marketing": ["marketing"],
+    "performance": ["performance"],
+    "learning": ["learning"]
+  },
+  "roles": {
+    "manager": ["planning", "decision", "analysis"],
+    "independent_reviewer": ["review", "decision", "analysis"],
+    "market_research": ["research", "extraction", "analysis"],
+    "financial_analyst": ["finance", "analysis"],
+    "product_creator": ["creation", "code", "writing"],
+    "quality": ["quality", "analysis"],
+    "marketing": ["marketing", "writing"],
+    "performance": ["performance", "analysis"],
+    "learning": ["learning", "analysis", "planning"]
+  },
+  "tools": {
+    "text.echo": {"domain": "utility", "roles": ["*"], "execution": "explicit_input", "effect": "local"},
+    "text.length": {"domain": "utility", "roles": ["*"], "execution": "explicit_input", "effect": "local"},
+    "finance.calculate": {"domain": "finance", "roles": ["financial_analyst"], "execution": "host_context", "effect": "local"},
+    "research.search": {"domain": "research", "roles": ["market_research"], "execution": "owner_endpoint", "effect": "network_read", "status": "separate_collection_required"},
+    "research.sources": {"domain": "research", "roles": ["market_research"], "execution": "host_context", "effect": "local"},
+    "product.build": {"domain": "creation", "roles": ["product_creator"], "execution": "after_model", "effect": "local", "formats": ["html", "blender", "openscad", "cadquery", "xlsx", "pdf", "svg", "n8n"]},
+    "quality.validate": {"domain": "quality", "roles": ["quality"], "execution": "finalize", "effect": "local"},
+    "performance.calculate": {"domain": "sales", "roles": ["performance"], "execution": "host_context", "effect": "local"},
+    "memory.read": {"domain": "memory", "roles": ["*"], "execution": "host_context", "effect": "local"},
+    "learning.propose": {"domain": "learning", "roles": ["learning"], "execution": "finalize", "effect": "local"},
+    "images.generate": {"domain": "creation", "roles": ["product_creator"], "execution": "blocked", "effect": "paid", "status": "separate_quote_and_approval_required"},
+    "images.edit": {"domain": "creation", "roles": ["product_creator"], "execution": "blocked", "effect": "paid", "status": "separate_quote_and_approval_required"},
+    "sales.observe": {"domain": "sales", "roles": ["performance"], "execution": "planned", "effect": "network_read", "status": "authorized_platform_adapter_required"},
+    "sales.publish": {"domain": "sales", "roles": ["marketing"], "execution": "planned", "effect": "external_write", "status": "owner_approval_outbox_and_reconciliation_required"}
+  }
+}

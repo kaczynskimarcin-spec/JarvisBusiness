@@ -1,22 +1,10 @@
 from decimal import ROUND_CEILING, Decimal
 from html import escape
 
+from app.capabilities import tool_names
 from app.errors import DomainError
 
-TOOL_NAMES = {
-    "text.echo",
-    "text.length",
-    "finance.calculate",
-    "research.search",
-    "research.sources",
-    "product.build",
-    "quality.validate",
-    "performance.calculate",
-    "memory.read",
-    "learning.propose",
-    "images.generate",
-    "images.edit",
-}
+TOOL_NAMES = tool_names()
 
 
 def validate_tools(agent, invocations):

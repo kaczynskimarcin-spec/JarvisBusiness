@@ -8,6 +8,7 @@ from pathlib import Path
 from sqlalchemy import DateTime, cast, func, select
 
 from app.models import (
+    Agent,
     CostEntry,
     Job,
     Run,
@@ -19,6 +20,10 @@ from app.models import (
 
 
 def team_analysis(session, *, simulation=False, days=30):
+    from app.capabilities import fingerprint, load_config
+    from app.collaboration_contracts import POLICY
+    from app.model_router import policy_fingerprint
+
     now = session.scalar(select(func.now()))
     criteria = [
         Job.kind == "agent.execute",
@@ -101,6 +106,21 @@ def team_analysis(session, *, simulation=False, days=30):
         )
     )
     return {
+        "improvement_targets": {
+            "instructions": {
+                agent.id: str(agent.active_prompt_id)
+                for agent in session.scalars(
+                    select(Agent)
+                    .where(Agent.active_prompt_id.is_not(None))
+                    .order_by(Agent.id)
+                    .limit(50)
+                )
+            },
+            "routing": policy_fingerprint(),
+            "tools": fingerprint(load_config("capabilities.json")),
+            "process": fingerprint({"policy": POLICY}),
+            "strategy": fingerprint(strategy),
+        },
         "window_days": days,
         "cohort": "simulation" if simulation else "real",
         "agents": [
@@ -196,6 +216,7 @@ def business_summary(session, since):
 def compact_analysis(analysis):
     """Retain totals and error counts while bounding model context separately from API reports."""
     return {
+        "improvement_targets": analysis["improvement_targets"],
         "cohort": analysis["cohort"],
         "window_days": analysis["window_days"],
         "agents": analysis["agents"][:9],

@@ -6,6 +6,7 @@ from alembic import command
 from alembic.config import Config
 
 from app.agent_schemas import AgentCreate, PromptCreate
+from app.capabilities import load_config
 from app.config import get_settings
 from app.db import build_engine, session_factory
 from app.models import Agent, ModelRoute, Schedule
@@ -77,6 +78,32 @@ def seed(session):
                         provider="openai",
                         model=model["id"],
                         complexity=complexity,
+                        input_per_million=model["input"],
+                        cached_input_per_million=model["cached"],
+                        output_per_million=model["output"],
+                        max_input_tokens=16384,
+                        max_output_tokens=4096,
+                        enabled=False,
+                        price_valid_until=datetime.fromisoformat(models["price_valid_until"]),
+                    )
+                )
+    # Register alternatives as disabled candidates; never change existing routes or authority.
+    policy = load_config("routing_policy.json")
+    roles = load_config("capabilities.json")["roles"]
+    for spec in team:
+        for alias, profile in policy["model_profiles"].items():
+            if not set(roles.get(spec["role"], [])[:1]) <= set(profile["competencies"]):
+                continue
+            model = models["models"].get(alias)
+            route_id = f"{spec['id']}.candidate.{alias}"
+            if model and session.get(ModelRoute, route_id) is None:
+                session.add(
+                    ModelRoute(
+                        id=route_id,
+                        role=spec["role"],
+                        provider="openai",
+                        model=model["id"],
+                        complexity=profile["max_complexity"],
                         input_per_million=model["input"],
                         cached_input_per_million=model["cached"],
                         output_per_million=model["output"],

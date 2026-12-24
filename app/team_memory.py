@@ -210,4 +210,6 @@ def experiences(
             if 0 <= index < len(lessons):
                 item["recommendation"] = lessons[index]["recommendation"]
                 item["source_job_ids"] = row.content.get("source_job_ids", [])
+                if lessons[index].get("change"):
+                    item["change_proposal"] = lessons[index]["change"]
     return result

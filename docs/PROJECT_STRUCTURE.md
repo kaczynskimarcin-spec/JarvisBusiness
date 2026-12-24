@@ -20,6 +20,8 @@ app/
   workflow_schemas.py         Parametry kampanii i ograniczenia współpracy
   workflows.py                Kontroler adaptive oraz zgodny kontroler legacy
   execution.py                Snapshot, routing, uprawnienia, budżet i enqueue
+  capabilities.py             Katalog kompetencji, wybór narzędzi i kontrola adapterów
+  model_router.py             Ranking modeli: trudność, kompetencje, jakość i koszt
   queue.py                    Claim/finalize, dzierżawa, fencing i idempotencja
   worker.py                   Ograniczony czasowo proces wykonania
   agent_results.py            Walidacja i zapis wyników, plików oraz pamięci
@@ -28,6 +30,8 @@ app/
   models.py                   Modele SQLAlchemy istniejącej bazy PostgreSQL
   command_center.py           Dane istniejącego centrum operacyjnego
 config/                       Strategia, role, modele i ceny
+  capabilities.json           Wersjonowane kompetencje i stan integracji narzędzi
+  routing_policy.json         Wagi, ograniczenia trudności i profile modeli
 prompts/                      Wspólna polityka i instrukcje ról
 migrations/versions/0005_team_collaboration.py
                               Addytywny schemat współpracy po migracji 0004

@@ -2,6 +2,7 @@
 
 import uuid
 from datetime import UTC, datetime
+from decimal import Decimal
 from typing import Literal
 
 from pydantic import Field, HttpUrl, model_validator
@@ -9,12 +10,98 @@ from pydantic import Field, HttpUrl, model_validator
 from app.agent_schemas import Money, Slug, StrictModel
 
 
+class ImprovementMetric(StrictModel):
+    name: Literal[
+        "quality_score",
+        "cost_usd",
+        "elapsed_seconds",
+        "conversion",
+        "profit_per_sale",
+        "tool_success_rate",
+    ]
+    direction: Literal["increase", "decrease"]
+    baseline: Decimal | None = Field(default=None, allow_inf_nan=False)
+    target: Decimal = Field(allow_inf_nan=False)
+    minimum_samples: int = Field(ge=1, le=10000)
+    measurement: str = Field(min_length=10, max_length=400)
+
+
+class ProposedSetting(StrictModel):
+    key: Slug
+    value: str = Field(min_length=1, max_length=600)
+
+
+class ImprovementPlan(StrictModel):
+    """A reviewable experiment specification, never a configuration patch to execute."""
+
+    version: Literal[1] = 1
+    scope: Literal["instructions", "strategy", "process", "routing", "tools"]
+    target: Slug
+    baseline_version: str = Field(min_length=1, max_length=128)
+    settings: list[ProposedSetting] = Field(min_length=1, max_length=6)
+    metrics: list[ImprovementMetric] = Field(min_length=1, max_length=6)
+    evaluation_plan: list[str] = Field(min_length=1, max_length=6)
+    rollback_plan: str = Field(min_length=20, max_length=800)
+    max_cost_ratio: float = Field(default=1, ge=1, le=2, allow_inf_nan=False)
+    max_latency_ratio: float = Field(default=1, ge=1, le=5, allow_inf_nan=False)
+
+    @model_validator(mode="after")
+    def bounded_change(self):
+        allowed = {
+            "instructions": {"instruction_candidate"},
+            "strategy": {
+                "priority_products",
+                "target_market",
+                "niche_selection",
+                "platform_selection",
+                "portfolio_selection",
+            },
+            "process": {"task_order", "acceptance_criteria", "handoff_contract", "feedback_policy"},
+            "routing": {
+                "quality_weight",
+                "cost_weight",
+                "reliability_weight",
+                "minimum_complexity",
+                "preferred_model_profile",
+                "required_competencies",
+            },
+            "tools": {
+                "preferred_tools",
+                "preferred_formats",
+                "recipe_template",
+                "evidence_requirements",
+            },
+        }
+        keys = [item.key for item in self.settings]
+        if set(keys) - allowed[self.scope] or len(set(keys)) != len(keys):
+            raise ValueError("Setting outside the improvement scope")
+        if any(not step or len(step) > 400 for step in self.evaluation_plan):
+            raise ValueError("Bounded evaluation steps required")
+        for metric in self.metrics:
+            if metric.name in {"conversion", "tool_success_rate"} and (
+                not 0 <= metric.target <= 1
+                or (metric.baseline is not None and not 0 <= metric.baseline <= 1)
+            ):
+                raise ValueError("Rate outside zero to one")
+            if metric.name in {"quality_score", "cost_usd", "elapsed_seconds"} and (
+                metric.target < 0 or (metric.baseline is not None and metric.baseline < 0)
+            ):
+                raise ValueError("Nonnegative measurement required")
+            if metric.baseline is not None and (
+                (metric.direction == "increase" and metric.target <= metric.baseline)
+                or (metric.direction == "decrease" and metric.target >= metric.baseline)
+            ):
+                raise ValueError("Target must improve the declared baseline")
+        return self
+
+
 class Lesson(StrictModel):
     conclusion: str = Field(min_length=10, max_length=600)
     recommendation: str = Field(min_length=10, max_length=600)
     source_job_ids: list[str] = Field(min_length=1, max_length=6)
-    scope: Literal["process", "strategy"] = "process"
+    scope: Literal["instructions", "process", "strategy", "routing", "tools"] = "process"
     proposal_index: int | None = Field(default=None, ge=0, le=2)
+    change: ImprovementPlan | None = None
 
     @model_validator(mode="after")
     def valid_sources(self):
@@ -22,6 +109,10 @@ class Lesson(StrictModel):
             uuid.UUID(value)
         if len(set(self.source_job_ids)) != len(self.source_job_ids):
             raise ValueError("Duplicate lesson source")
+        if self.change and self.change.scope != self.scope:
+            raise ValueError("Improvement scope differs from lesson")
+        if self.scope in {"instructions", "routing", "tools"} and self.change is None:
+            raise ValueError("A measurable improvement plan is required")
         return self
 
 

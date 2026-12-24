@@ -1,0 +1,15 @@
+{
+  "version": "adaptive-routing-v1",
+  "weights": {"quality": "0.55", "reliability": "0.25", "cost": "0.20"},
+  "history_window": 30,
+  "history_days": 30,
+  "minimum_history": 3,
+  "quality_prior": "0.50",
+  "role_min_complexity": {"manager": 2, "independent_reviewer": 2, "learning": 2},
+  "model_profiles": {
+    "economy": {"max_complexity": 1, "quality_prior": "0.60", "competencies": ["extraction", "research", "marketing", "performance", "writing"]},
+    "analysis": {"max_complexity": 3, "quality_prior": "0.80", "competencies": ["analysis", "finance", "research", "creation", "code", "learning", "planning", "writing"]},
+    "decision": {"max_complexity": 3, "quality_prior": "0.90", "competencies": ["analysis", "planning", "review", "decision", "learning", "research", "finance", "creation", "code", "quality", "marketing", "performance", "writing"]},
+    "visual": {"max_complexity": 2, "quality_prior": "0.75", "competencies": ["quality", "analysis", "creation", "writing"]}
+  }
+}

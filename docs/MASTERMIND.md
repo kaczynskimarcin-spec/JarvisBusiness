@@ -1,6 +1,6 @@
 # JARVIS Business — MASTERMIND
 
-Żywy zapis wizji, decyzji i kierunku projektu. Aktualizacja: **2026-12-22**.
+Żywy zapis wizji, decyzji i kierunku projektu. Aktualizacja: **2026-12-24**.
 Specyfikacja operacyjna: [JARVIS_AGENT_SPEC_v0.1.md](JARVIS_AGENT_SPEC_v0.1.md).
 
 ## Wizja
@@ -20,6 +20,9 @@ Nisze i platformy wybiera się na podstawie danych. Liczników nie uzupełniamy 
 
 - Rozwijamy obecną infrastrukturę FastAPI, PostgreSQL, Alembic, kolejki i workerów.
   Bez nowego frameworka agentowego i bez przebudowy UX/UI w tym etapie.
+- Priorytet realizacji: fundamenty inteligencji → autonomia → technologie → funkcjonalności
+  biznesowe. Osobowości agentów, optymalizacja instrukcji, UX/UI i pełna regresja są
+  etapem końcowym. Odłożenie regresji nie upoważnia do płatnych eksperymentów bez walidacji.
 - Nowe kampanie używają `adaptive`: typowanych zadań i zależności zamiast obowiązkowej
   sekwencji ról. Starsze kampanie i jawne `legacy` zachowują poprzedni kontroler.
 - Manager planuje, deleguje i nadzoruje. Kompetencje ról ograniczają rodzaje pracy,
@@ -67,8 +70,36 @@ Dokumenty szczegółowe: [struktura projektu](PROJECT_STRUCTURE.md),
 
 ## Aktualny stan i weryfikacja
 
-**2026-12-22: rozszerzenie Learning wdrożono w DEV na porcie 8100.** API i worker
-korzystają z obrazu `sha256:ced978e82818a5f397f3227502be4f69e268fa4f6b407f1b9ba4d5c5221f8f05`.
+**2026-12-24: fundament autonomii wdrożono w DEV na porcie 8100.** API i worker używają
+obrazu `sha256:61f1525ec2b997b3e09cf0b206b39f6723b5ea60b57fc51992c12cf07a603a3d`.
+API, worker, PostgreSQL i n8n są healthy; PostgreSQL i n8n nie były wymieniane.
+Ruff 13 zmienionych plików Pythona przeszedł, obraz runtime zbudowano. Wykonano
+standardową inicjalizację `app.bootstrap` z Alembic: baza była i pozostaje na `0005`,
+bez nowego DDL. Dodano 19 **wyłączonych** kandydatur tras. Porównanie stanu przed i po
+potwierdziło zachowanie aktywnych promptów, włączonych tras oraz limitów budżetu.
+
+Podstawowa kontrola objęła readiness na opublikowanym porcie 8100, liveness, OpenAPI,
+dashboard i niezmieniony asset `/assets/index-CFiT3pMo.js`, nowy katalog kompetencji,
+dziewięć ról, odczyt Learning dla obu kohort i odmowy dostępu bez wymaganych tokenów.
+Inicjalizacja kontraktów i wybór tras Mock przeszły dla wszystkich dziewięciu ról
+na minimalnym wejściu, bez kolejkowania i wykonywania zadań. Nie jest to weryfikacja
+pełnego cyklu agentów, planowania, zmian narzędzi ani jakości wyników biznesowych.
+API i worker mają budżet API zero i wyłączone płatne wywołania; klucz OpenAI nie jest
+do nich przekazywany. Worker nie otrzymuje tokena właściciela. Nie aktywowano instrukcji,
+kampanii ani harmonogramów. Pełnej regresji i testu rollbacku nie uruchomiono.
+
+Kopia DEV przed inicjalizacją: ignorowany katalog
+`.tools/deployments/autonomy-20261224-113921/autonomy-20261224-113921.dump`.
+SHA-256: `54b69cebc6e0c5c21356f5e887e978ff447b98b3f4352a325d45794b4a0f33cd`.
+Odczytano indeks archiwum `pg_restore --list`; nie wykonywano odtwarzania.
+Metadane i wynik kontroli: `.tools/autonomy-deployment.json` oraz katalog tego wdrożenia.
+Poprzednie obrazy zachowano jako `jarvisbusiness-app:before-autonomy-api-20261224-113921`
+i `jarvisbusiness-app:before-autonomy-worker-20261224-113921`. Przed ich użyciem należy
+uwzględnić ewentualne zadania utworzone już po wdrożeniu. Kopii, metadanych i sekretów
+nie umieszczamy w Git. Commit używa `[skip ci]`, aby nie uruchamiać pełnej regresji.
+
+**Historia wdrożenia Learning `f4dffe8` (2026-12-22):** API i worker
+korzystały z obrazu `sha256:ced978e82818a5f397f3227502be4f69e268fa4f6b407f1b9ba4d5c5221f8f05`.
 Przeszły Ruff zmienionych plików i ograniczone kontrole uruchomienia opisane poniżej.
 Schemat pozostaje na `0005`; nowe migracje nie były wymagane. Pełnej regresji nie wykonano.
 Poniższy zapis migracji i smoke dotyczy wcześniejszego wdrożenia `582e196`.
@@ -226,6 +257,42 @@ Lokalne metadane: `.tools/learning-deployment.json`; poprzednie obrazy zachowano
 `jarvisbusiness-app:before-learning-api-20261222192252` oraz
 `jarvisbusiness-app:before-learning-worker-20261222192252`. Nie wykonywano rollbacku.
 
+## Fundament inteligencji i autonomii — DEV, kontrola ograniczona
+
+- `config/capabilities.json` i `app/capabilities.py`: wspólny, rozszerzalny katalog
+  kompetencji, rodzajów pracy i narzędzi, z domeną, fazą wykonania oraz stanem integracji.
+  Uprawnienia z bazy i kontrolowany adapter hosta są konieczne do użycia narzędzia.
+  `GET /v1/capabilities` udostępnia autoryzowany podgląd; nie zmieniono UX/UI.
+- `config/routing_policy.json` rozszerza istniejący Model Router o trudność, kompetencje,
+  wymagania modelu, jakość i niezawodność względem kosztu. Aktywne trasy i ceny nadal
+  przechowuje PostgreSQL. Profile jakości są założeniami konfiguracyjnymi, chyba że
+  istnieją odpowiednie zakończone, niezależnie ocenione ewaluacje z pomiarami. Historia
+  Mock pozostaje osobna. Snapshot zapisuje podstawę decyzji, próby i hash polityki;
+  zmiana polityki blokuje wykonanie nieaktualnych nowych snapshotów. Nie zmieniono
+  cenników ani nie potwierdzano dostępności modeli. Bootstrap przygotowuje alternatywne
+  trasy jako wyłączone kandydatury; inicjalizacja z 2026-12-24 zarejestrowała 19 takich tras.
+- Typowane zadania zawierają wymagane kompetencje, wybór narzędzi i opcjonalną kontrolowaną
+  recepturę `ProductSpec`. Agent może rozbić cel na kroki i dostosować dalsze zadania do
+  wyników przez istniejący graf i komunikację. Host zachowuje uprawnienia, obowiązkowe
+  kontrole roli, ograniczenia delegowania i rund; receptura właściciela ma pierwszeństwo.
+  Nie powstał drugi silnik wykonywania kodu. Dostępność programów sprawdza istniejący runtime.
+- `ImprovementPlan` w istniejącym wniosku Learning obejmuje instrukcje, strategię, proces,
+  routing i użycie narzędzi: wersję bazową, proponowane ustawienia, mierniki i próbę,
+  plan porównania, limity kosztu/czasu i rollback. Host dostarcza wersje bazowe i weryfikuje
+  źródła. Pełny plan jest w kanonicznym wyniku zadania; wspólna pamięć indeksuje go bez
+  duplikowania treści. Zachowano niezależny review, zgodę właściciela i wycofanie wniosku.
+  Istniejący executor porównań i rollback promptów obsługuje instrukcje. Pozostałe plany
+  są rekomendacjami do osobnego zatwierdzonego wdrożenia i porównania; nie modyfikują
+  automatycznie konfiguracji i nie uzyskują potwierdzenia na podstawie testu promptu.
+- Research, produkty i QA korzystają z obecnych kolektorów oraz adapterów. Samoczynne
+  wyszukiwanie sieciowe w kroku agenta wymaga dalszego adaptera; obecny research.search
+  pozostaje oddzielnym pobieraniem. Sprzedaż ma jawny kontrakt kierunku integracji,
+  nie działający konektor. Obrazy i publikacja pozostają za odrębnymi bramkami zgody.
+
+Szczegóły przepływu i granic: [architektura](architecture.md). Schemat pozostaje na
+`0005`, tryb domyślny Mock, koszt API tej iteracji 0 PLN. Zakres kontroli wdrożenia opisano
+powyżej; szersza walidacja funkcjonalna, pełna regresja i odbiór pozostają do uzgodnienia.
+
 ## Ograniczenia
 
 Adaptacyjny kontroler umożliwia planowanie; fixture Mock pozostaje deterministycznym
@@ -242,21 +309,16 @@ w istniejącej bazie. Realne eksperymenty i aktywacja instrukcji wymagają osobn
 
 ## Roadmapa
 
-1. **Walidacja koordynacji:** celowane testy równoległości, wznowień po awarii,
-   eskalacji, zależności, komunikacji, niezależności ocen, pętli poprawek i kosztów;
-   następnie uzgodniona pełna regresja. Odtworzenie kopii zawierającej nowe tabele.
-2. **Jakość planowania:** ocena kandydatów instrukcji, aktywacja przez właściciela,
-   porównania baseline/candidate, stabilne pakiety kontekstu i mierzalne kryteria zadań.
-3. **Research i portfel:** autoryzowane źródła odpowiednie dla użytkowych produktów 3D,
-   deduplikacja okazji, porównywalne dowody i kontrolowane partie realizujące 100 → 10 → 3
-   bez automatycznego rozszerzania limitów.
-4. **Pierwszy realny eksperyment:** potwierdzone integracje i cenniki, estymacja,
-   jednorazowa zgoda na limit do 10 PLN; niezależny review i prywatny prototyp.
-   Publikacja dopiero po odrębnej akceptacji.
-5. **Uczenie na biznesie:** rozszerzyć walidację wdrożonego modułu Learning;
-   następnie konektory rzeczywistych wyników sprzedaży i feedbacku, lepsze kryteria
-   jakości oraz kontrolowane eksperymenty. Obserwacje właściciela nie zastępują
-   niezależnej weryfikacji ani statystycznego potwierdzenia efektu biznesowego.
+1. **Fundamenty:** kompetencje, pomiary, wyjaśnialny routing, bezpieczne kontrakty adapterów.
+2. **Autonomia:** lepsze planowanie i adaptacja do wyników, wybór narzędzi, mierzalne kryteria
+   oraz kontrolowane eksperymenty Learning z odwracalnym wdrożeniem.
+3. **Technologie:** autoryzowany research, rozwój generatorów produktów i QA, konektory
+   rzeczywistych wyników sprzedaży, uzgadnianie skutków zewnętrznych i idempotencja.
+4. **Funkcjonalności biznesowe:** portfel 100 → 10 → 3, kontrolowany eksperyment po walidacji
+   i zgodzie na wydatki, uczenie na realnych obserwacjach. Publikacja wymaga osobnej zgody.
+5. **Na końcu:** osobowości agentów, optymalizacja instrukcji, UX/UI i pełna regresja.
+
+Szczegółowe priorytety i warunki uruchomienia: [roadmapa](roadmap.md).
 
 Aktualizując dokument, oddzielaj wdrożone zachowanie, faktycznie wykonane sprawdzenia
 i zamierzenia. Nie zapisuj sekretów, surowych danych klientów ani treści autoryzacji.

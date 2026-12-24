@@ -23,6 +23,21 @@ def validate_lessons(result, context):
             raise DomainError("lesson_evidence_not_in_host_context", 422)
         if lesson.proposal_index is not None and lesson.proposal_index >= len(result["proposals"]):
             raise DomainError("lesson_proposal_not_found", 422)
+        if lesson.change:
+            targets = context.get("learning_analysis", {}).get("improvement_targets", {})
+            if lesson.scope == "instructions":
+                if lesson.proposal_index is None:
+                    raise DomainError("instruction_candidate_required", 422)
+                candidate = result["proposals"][lesson.proposal_index]
+                baseline = targets.get("instructions", {}).get(lesson.change.target)
+                if (
+                    lesson.change.target != candidate["agent_id"]
+                    or lesson.change.baseline_version != baseline
+                ):
+                    raise DomainError("instruction_baseline_not_in_host_context", 422)
+            else:
+                if lesson.change.baseline_version != targets.get(lesson.scope):
+                    raise DomainError("improvement_baseline_not_in_host_context", 422)
 
 
 def persist_lessons(session, job, result, context, proposals):
@@ -40,6 +55,11 @@ def persist_lessons(session, job, result, context, proposals):
                 "lesson_index": index,
                 "canonical_memory_job_id": str(job.id),
                 "scope": raw.get("scope", "process"),
+                "change_scope": raw["change"]["scope"] if raw.get("change") else None,
+                "change_target": raw["change"]["target"] if raw.get("change") else None,
+                "baseline_version": raw["change"]["baseline_version"]
+                if raw.get("change")
+                else None,
                 "source_job_ids": [str(value) for value in raw["source_job_ids"]],
                 "proposal_id": str(proposals[proposal_index].id)
                 if proposal_index is not None
@@ -193,6 +213,12 @@ def refresh_confirmation(session, lesson):
         and not data.get("rolled_back")
         and not proposal.evaluation.get("rolled_back")
     )
+    # Prompt comparisons cannot certify changes to another execution component.
+    if data.get("change_scope") not in {None, "instructions"} or data.get("scope") in {
+        "routing",
+        "tools",
+    }:
+        confirmed = False
     if confirmed and data.get("scope") == "strategy":
         confirmed = proposal.evaluation.get("business", {}).get("status") == "observed"
     state = "confirmed" if confirmed else "simulation" if lesson.simulation else "hypothesis"

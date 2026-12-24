@@ -1,23 +1,39 @@
-# Roadmapa po wdrożeniu zespołu
+# Roadmapa: fundamenty → autonomia → technologie → funkcjonalności
 
-Stan 2026-12-21: fundament, silnik etapu 2, dziewięć ról, kontrolowany DAG,
-research publiczny, prototyp HTML, Learning i dashboard są zaimplementowane.
-Bezpłatna regresja weryfikuje oprogramowanie z Mock Provider. Szczegóły i granice
-odbioru opisują `acceptance-stage2-and-team.md`, `team-workflow.md` i `integrations.md`.
+Aktualizacja: **2026-12-24**. DEV obejmuje istniejący silnik, dziewięć ról, adaptacyjny
+graf, wspólną pamięć i Learning. Najnowszy katalog kompetencji, rozszerzenie routingu,
+wybór narzędzi i mierzalne plany ulepszeń są **wdrożone z podstawową kontrolą uruchomienia**.
+Nie wykonano pełnej walidacji funkcjonalnej ani regresji. Historyczne odbiory ich nie
+zastępują. Stan środowiska: [MASTERMIND](MASTERMIND.md).
 
-Następne kroki wymagające danych lub zgody właściciela:
+1. **Fundamenty inteligencji:** dopracować pomiary kompetencji i jakości, konfigurację
+   kandydatów modeli oraz wyjaśnialny routing z twardymi limitami. Nowy katalog narzędzi
+   musi wskazywać rzeczywisty adapter i stan integracji. Kolejka, akceptacje i PostgreSQL
+   pozostają wspólnym fundamentem; nie dodajemy równoległego frameworka ani pamięci.
+2. **Autonomia zespołu:** rozwijać planowanie na podstawie wyników, mierzalne kryteria
+   zadań, wybór narzędzi i receptur, pytania między agentami, nadzór i zakończenie pracy.
+   Zachować niezależność pierwszych ocen, weto Reviewera, ograniczone poprawki i eskalację.
+   Rozwinąć propozycje Learning w kontrolowane eksperymenty procesów i konfiguracji,
+   z niezależnym review, zgodą właściciela oraz odwracalnym wdrożeniem.
+3. **Technologie:** podłączać autoryzowane źródła researchu i danych rynkowych, rozszerzać
+   istniejące receptury Blender/OpenSCAD/CadQuery, openpyxl, PDF/SVG i n8n oraz kontrolę
+   plików i obrazu. Następnie konektory rzeczywistych wyników sprzedaży. Zewnętrzne zapisy
+   wymagają idempotencji/outboxa i uzgodnienia po awarii; publikacja pozostaje zatwierdzana.
+4. **Funkcjonalności biznesowe:** kontroler portfela 100 → 10 → 3, deduplikacja okazji,
+   porównywalne dowody, ranking i prywatne prototypy użytkowych produktów 3D oraz innych
+   skalowalnych produktów cyfrowych dla rynku globalnego i anglojęzycznego. Uczenie na
+   rzeczywistych wynikach, bez traktowania dyskusji, symulacji czy hipotez jako sprzedaży.
+   Pierwszy realny eksperyment dopiero po uzgodnionej walidacji, sprawdzeniu modeli/cen
+   i jednorazowej zgodzie na limit do 10 PLN; 500 PLN pozostaje planem, nie autoryzacją.
+5. **Etap końcowy:** osobowości agentów, optymalizacja instrukcji na podstawie pomiarów,
+   UX/UI, a następnie uzgodniona pełna regresja i raport gotowości. Do tego czasu nie
+   przebudowujemy interfejsu ani nie stroimy osobowości kosztem fundamentów.
 
-- Zaakceptowany kierunek biznesowy jest już zapisany w specyfikacji 0.2 i
-  `config/business_strategy.json`: globalny rynek anglojęzyczny, samodzielny dobór
-  nisz i platform, użytkowe 3D/szablony/automatyzacje/fotografia oraz lejek 100 → 10 → 3.
-  Dalsza implementacja obejmie kontroler kampanii, adaptery Blender/OpenSCAD/CadQuery
-  i formatowe testy jakości, z zachowaniem działającej infrastruktury i limitów.
-
-- Jednorazowy test rzeczywistego API do 10 PLN, lokalny klucz i dostęp do modelu.
-- Prawdziwy eksperyment z własnymi założeniami, wiarygodnymi danymi popytu i oceną wyników.
-- Autoryzowane marketplace/search API, obrazy, wizualny QA i kolejne renderery produktów.
-- Zasilenie budżetu i osobne zatwierdzenie harmonogramów.
-- Produkcyjne wdrożenie PC, TLS/VPN, monitoring i zewnętrzne sekrety.
+Wdrożenie z 2026-12-24 obejmowało Ruff, build runtime, inicjalizację i podstawowe kontrole
+uruchomienia. Nie uruchomiono pełnej regresji ani płatnego API.
+Odłożona regresja nie oznacza potwierdzonej gotowości nowych ścieżek do pracy rzeczywistej.
+Walidację bezpieczeństwa i ograniczeń przed skutkami zewnętrznymi należy osobno uzgodnić.
+Aktywacja harmonogramów i wydatków nadal wymaga decyzji właściciela.
 
 ## Pierwotna kolejność etapów (historyczna)
 

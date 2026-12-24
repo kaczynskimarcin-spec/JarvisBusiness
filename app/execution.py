@@ -8,6 +8,7 @@ from sqlalchemy import func, select
 
 from app.agent_schemas import AgentJobCreate
 from app.budget import ensure_account, reserve, settle, usage_cost
+from app.capabilities import CORE_TOOLS, execution_profile, fingerprint, load_config
 from app.errors import DomainError
 from app.model_router import choose_route
 from app.models import Agent, Approval, BudgetReservation, CostEntry, Job, PromptVersion
@@ -27,7 +28,13 @@ def enqueue_agent(
     from app.role_contracts import output_contract
     from app.tools import validate_tools
 
-    digest = hashlib.sha256(request.model_dump_json().encode()).hexdigest()
+    # Preserve hashes of pre-extension requests when the new optional requirements are unused.
+    omitted_defaults = {
+        name
+        for name in ("required_competencies", "required_model_capabilities", "minimum_quality")
+        if not getattr(request, name)
+    }
+    digest = hashlib.sha256(request.model_dump_json(exclude=omitted_defaults).encode()).hexdigest()
     # Transaction-scoped advisory lock serializes submissions before creating associated rows.
     session.execute(
         select(
@@ -58,17 +65,18 @@ def enqueue_agent(
     if request.provider != "mock" and settings.mode == "MOCK":
         raise DomainError("paid_execution_disabled", 403)
     validate_tools(agent, request.tools)
-    required = {
-        "financial_analyst": "finance.calculate",
-        "product_creator": "product.build",
-        "quality": "quality.validate",
-        "performance": "performance.calculate",
-        "learning": "learning.propose",
-    }.get(agent.role)
+    required = CORE_TOOLS.get(agent.role)
     if required and (
         "tools:invoke" not in agent.permissions or required not in agent.allowed_tools
     ):
         raise DomainError("role_tool_permission_denied", 403)
+    tool_profile = execution_profile(
+        agent,
+        team_task.specification.get("tool_choices") if team_task else None,
+        task_kind=team_task.kind if team_task else None,
+    )
+    if team_task and team_task.phase == "initial_assessment":
+        tool_profile["selected_tools"] = []
     prompt_id = evaluation_prompt or agent.active_prompt_id
     prompt = session.get(PromptVersion, prompt_id) if prompt_id else None
     if prompt is not None and prompt.agent_id != agent.id:
@@ -120,6 +128,7 @@ def enqueue_agent(
             agent.role not in {"manager", "independent_reviewer"}
             and "tools:invoke" in agent.permissions
             and "memory.read" in agent.allowed_tools
+            and "memory.read" in tool_profile["selected_tools"]
         ):
             memory_query = select(AgentMemory).where(
                 AgentMemory.agent_id == agent.id,
@@ -147,6 +156,7 @@ def enqueue_agent(
             agent.role == "learning"
             and "tools:invoke" in agent.permissions
             and "memory.read" in agent.allowed_tools
+            and "memory.read" in tool_profile["selected_tools"]
         ):
             from app.learning_analysis import compact_analysis, team_analysis
 
@@ -178,7 +188,7 @@ def enqueue_agent(
             session,
             agent,
             candidate,
-            SimpleNamespace(content=effective_instructions),
+            SimpleNamespace(content=effective_instructions, id=prompt.id),
             output_schema,
         )
 
@@ -221,6 +231,7 @@ def enqueue_agent(
         "route": route,
         "tools": [tool.model_dump() for tool in request.tools],
         "allowed_tools": agent.allowed_tools,
+        "capabilities": tool_profile,
         "permissions": agent.permissions,
         "workflow_id": request.workflow_id,
         "stage": request.stage,
@@ -317,7 +328,19 @@ def validate_execution(session, job, settings, *, paid_dispatch=False):
     ):
         raise DomainError("agent_policy_changed", 403)
     validate_tools(agent, [ToolInvocation.model_validate(x) for x in snapshot["tools"]])
+    if snapshot.get("capabilities"):
+        profile = snapshot["capabilities"]
+        if profile["registry_hash"] != fingerprint(load_config("capabilities.json")):
+            raise DomainError("capability_registry_changed", 403)
+        from app.capabilities import select_tools
+
+        select_tools(agent, profile["selected_tools"], task_kind=profile.get("task_kind"))
     route = snapshot["route"]
+    if route.get("decision"):
+        from app.model_router import policy_fingerprint
+
+        if route["decision"]["policy_hash"] != policy_fingerprint():
+            raise DomainError("routing_policy_changed", 403)
     from app.models import ModelRoute
 
     current_route = session.get(ModelRoute, route["id"])
