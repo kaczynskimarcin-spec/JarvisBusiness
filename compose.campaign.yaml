@@ -19,5 +19,5 @@ services:
     volumes:
       - ./app:/app/app:ro
       - ./config:/app/config:ro
-      - ./artifacts/pilot-001:/reports
+      - ./${JARVIS_CAMPAIGN_REPORT_DIR:-artifacts/pilot-001}:/reports
     command: [python, -m, app.campaign_runner]

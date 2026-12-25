@@ -21,7 +21,7 @@ def bundled_prompt(spec):
         f"Portfolio funnel: {funnel['discovery_niches']} candidate niches -> "
         f"{funnel['deep_analysis_niches']} deep analyses -> "
         f"{funnel['polished_products']} polished products.\n"
-        "Campaign targets do not grant jobs or tools; portfolio automation is planned.\n"
+        "Campaign targets do not grant jobs or tools; host admission enforces all limits.\n"
         "Prefer free tools and deterministic code generation. Learn from actual sales.\n"
         f"Your strategy responsibility: {spec['strategy_focus']}\n"
     )

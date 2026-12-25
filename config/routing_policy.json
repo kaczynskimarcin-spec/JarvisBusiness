@@ -1,5 +1,34 @@
 {
-  "version": "adaptive-routing-v1",
+  "version": "owner-approved-routing-v1",
+  "baseline": {
+    "version": "v1",
+    "approved_at": "2026-12-25",
+    "authority": "owner_approval_of_model_routing_report",
+    "grants_paid_execution": false,
+    "reasoning_effort": {"economy": "none", "analysis": "medium", "decision": "medium", "visual": "medium"},
+    "roles": {
+      "manager": {"default": "decision", "allowed": ["analysis", "decision"], "phases": {"planning": "analysis", "supervision": "analysis", "communication": "analysis"}, "critical_phases": ["initial_assessment", "reconciliation"]},
+      "independent_reviewer": {"default": "decision", "allowed": ["decision"], "phases": {}, "critical_phases": []},
+      "market_research": {"default": "analysis", "allowed": ["economy", "analysis", "decision"], "simple": "economy", "phases": {}, "critical_phases": []},
+      "financial_analyst": {"default": "analysis", "allowed": ["analysis", "decision"], "phases": {}, "critical_phases": []},
+      "product_creator": {"default": "analysis", "allowed": ["analysis", "decision"], "phases": {}, "critical_phases": []},
+      "quality": {"default": "visual", "allowed": ["visual", "decision"], "phases": {}, "critical_phases": []},
+      "marketing": {"default": "economy", "allowed": ["economy", "analysis", "decision"], "complex": "analysis", "phases": {}, "critical_phases": []},
+      "performance": {"default": "economy", "allowed": ["economy", "analysis", "decision"], "complex": "analysis", "phases": {}, "critical_phases": []},
+      "learning": {"default": "analysis", "allowed": ["analysis", "decision"], "phases": {}, "critical_phases": []}
+    }
+  },
+  "measurement_version": "model-observations-v1",
+  "admission_limits": {
+    "paid_input_tokens": 65536,
+    "role_output_tokens": {
+      "manager": 8192, "independent_reviewer": 8192,
+      "market_research": 4096, "financial_analyst": 4096,
+      "product_creator": 8192, "quality": 4096,
+      "marketing": 4096, "performance": 4096, "learning": 16384
+    }
+  },
+  "minimum_routing_cases": 3,
   "weights": {"quality": "0.55", "reliability": "0.25", "cost": "0.20"},
   "history_window": 30,
   "history_days": 30,
@@ -8,7 +37,7 @@
   "role_min_complexity": {"manager": 2, "independent_reviewer": 2, "learning": 2},
   "model_profiles": {
     "economy": {"max_complexity": 1, "quality_prior": "0.60", "competencies": ["extraction", "research", "marketing", "performance", "writing"]},
-    "analysis": {"max_complexity": 3, "quality_prior": "0.80", "competencies": ["analysis", "finance", "research", "creation", "code", "learning", "planning", "writing"]},
+    "analysis": {"max_complexity": 3, "quality_prior": "0.80", "competencies": ["analysis", "finance", "research", "creation", "code", "learning", "planning", "marketing", "performance", "writing"]},
     "decision": {"max_complexity": 3, "quality_prior": "0.90", "competencies": ["analysis", "planning", "review", "decision", "learning", "research", "finance", "creation", "code", "quality", "marketing", "performance", "writing"]},
     "visual": {"max_complexity": 2, "quality_prior": "0.75", "competencies": ["quality", "analysis", "creation", "writing"]}
   }

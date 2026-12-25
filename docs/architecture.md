@@ -1,5 +1,19 @@
 # Architektura JARVIS Business
 
+Routing v1 (wdrożony w DEV/8100, 2026-12-25): `routing_baseline.py` interpretuje
+zatwierdzone preferencje ról/faz, `model_router.py` egzekwuje istniejące bramki,
+a `model_measurements.py` odczytuje kanoniczne koszty, czasy, wyniki i niezależnie
+przejrzane oceny. Metryki zasilają istniejący Learning bez nowej tabeli/kolejki.
+Optymalizacja profili używa wersji, pilotaży i rollbacku `learning_changes.py`.
+[Kontrakt i ograniczenia](ROUTING_V1.md). Instrukcje dziewięciu ról zsynchronizowano
+przez istniejące API wersjonowania, zgód i aktywacji. Konfigurowalne pojemności
+wejścia/wyjścia i konserwatywna rezerwacja rzeczywistego wejścia zachowują bramki budżetu.
+Jednorazowy runner kampanii przypina źródła, katalog, routing i polityki; wykorzystuje
+istniejący ResearchPortfolio jako wspólny limit, kolejkę, fencing i audyt. Sześć zadań
+research-only ma po jednej próbie; po zakończeniu lub błędzie portfel jest zamykany,
+a tymczasowe polityki przywracane bez zwalniania niepewnego kosztu. Domyślne usługi
+pozostają MOCK/0. [Gotowość kampanii](API_PILOT_READINESS.md).
+
 ## Aktualizacja operacyjna — Pilot 001
 
 2026-12-24 wdrożono zaległy kod P0/P1 w DEV/8100 i wykonano backup/restore na osobnej

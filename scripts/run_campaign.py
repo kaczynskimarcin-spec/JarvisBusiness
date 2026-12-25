@@ -15,8 +15,11 @@ def main():
     parser.add_argument("--approved-limit-pln", type=Decimal, required=True)
     parser.add_argument("--approved-plan-sha256", required=True)
     parser.add_argument("--approval-ref", required=True)
+    parser.add_argument("--plan-dir", default="artifacts/api-pilot-v1")
     args = parser.parse_args()
-    plan = json.loads((ROOT / "artifacts/pilot-001/plan.json").read_text())
+    report_dir = (ROOT / args.plan_dir).resolve()
+    relative = report_dir.relative_to(ROOT).as_posix()
+    plan = json.loads((report_dir / "plan.json").read_text())
     if args.approved_limit_pln != 10 or args.approved_plan_sha256 != digest(plan):
         raise SystemExit("Exactly 10 PLN and the owner-approved plan hash are required")
     values = LocalAPI().values
@@ -28,6 +31,7 @@ def main():
         JARVIS_CAMPAIGN_USD_CAP=plan["quote"]["runtime_cap_usd"],
         JARVIS_USD_PLN_RATE=plan["quote"]["fx_rate"],
         JARVIS_FX_VALID_UNTIL=plan["quote"]["quote_expires_at"],
+        JARVIS_CAMPAIGN_REPORT_DIR=relative,
     )
     result = subprocess.run(
         [

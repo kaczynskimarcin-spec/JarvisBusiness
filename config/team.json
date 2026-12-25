@@ -108,7 +108,7 @@
     "id": "learning",
     "name": "Learning",
     "role": "learning",
-    "model": "decision",
+    "model": "analysis",
     "tools": [
       "learning.propose",
       "memory.read"

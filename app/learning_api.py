@@ -106,6 +106,13 @@ def router(factory, owner):
         with factory() as session:
             return team_analysis(session, simulation=simulation, days=days)
 
+    @api.get("/learning/models")
+    def models(simulation: bool = False, days: int = Query(default=30, ge=1, le=90)):
+        from app.model_measurements import model_report
+
+        with factory() as session:
+            return model_report(session, simulation=simulation, days=days)
+
     @api.get("/learning/lessons")
     def lessons(simulation: bool = False, limit: int = Query(default=30, ge=1, le=100)):
         with factory() as session:

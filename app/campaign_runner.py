@@ -12,6 +12,7 @@ from sqlalchemy import func, select
 from app.agent_schemas import AgentJobCreate, Decision
 from app.approvals import decide
 from app.campaign import (
+    ROOT,
     choose_shortlist,
     deep_context,
     digest,
@@ -23,7 +24,7 @@ from app.config import get_settings
 from app.db import build_engine, session_factory
 from app.errors import DomainError
 from app.execution import dispatch, enqueue_agent
-from app.models import Agent, BudgetAccount, CostEntry, Job, ModelRoute
+from app.models import Agent, BudgetAccount, CostEntry, Job, ModelRoute, ResearchPortfolio
 from app.openai_provider import OpenAIProvider
 from app.queue import claim_job, finish_job
 from app.registry import audit
@@ -39,6 +40,8 @@ def validate_approval(args, plan, sources, catalog, settings):
         or args.approved_plan_sha256 != digest(plan)
         or plan["sources_sha256"] != digest(sources)
         or plan["catalog_sha256"] != digest(catalog)
+        or plan.get("routing_sha256")
+        != digest(json.loads((ROOT / "config/routing_policy.json").read_text()))
         or datetime.fromisoformat(quote["quote_expires_at"]) <= datetime.now(UTC)
         or settings.mode != "LIVE"
         or not settings.paid_calls_enabled
@@ -81,19 +84,61 @@ def main():
     engine = build_engine(settings)
     factory = session_factory(engine)
     prefix = "campaign:" + digest(args.approval_ref)[:32]
+    root_key = "api-pilot:" + digest(plan)
     previous_accounts, previous_agents, previous_routes = {}, {}, {}
     job_ids = []
     deadline = time.monotonic() + 900
     lock = engine.connect()
-    lock_key = int(digest(args.approval_ref)[:15], 16)
+    lock_key = 7349910041  # Serialize temporary policy configuration across live campaigns.
     if not lock.scalar(select(func.pg_try_advisory_lock(lock_key))):
         lock.close()
         raise ValueError("Campaign approval already in use")
     try:
         with factory.begin() as s:
-            if s.scalar(select(Job.id).where(Job.idempotency_key.startswith(prefix)).limit(1)):
+            if s.scalar(
+                select(ResearchPortfolio.id).where(ResearchPortfolio.idempotency_key == root_key)
+            ):
                 print(json.dumps({"status": "approval_already_used", "generation_requests": 0}))
                 return
+            from app.campaign_policy import request_activation
+            from app.research_contracts import PortfolioCreate
+            from app.research_engine import create_portfolio
+
+            root = create_portfolio(
+                s,
+                PortfolioCreate.model_validate(
+                    {
+                        "title": plan["campaign"]["id"],
+                        "seeds": [
+                            {"query": c["query"], "category": "utility_3d"}
+                            for c in plan["candidates"][:5]
+                        ],
+                        "adapters": ["owner_import"],
+                        "max_requests": 1,
+                        "targets": plan["campaign"].get(
+                            "targets", {"discovery": 100, "deep_analysis": 10, "products": 0}
+                        ),
+                        "execution": {
+                            "provider": "openai",
+                            "max_cost_usd": quote["runtime_cap_usd"],
+                            "max_job_cost_usd": str(
+                                max(Decimal(step["upper_per_job_usd"]) for step in quote["steps"])
+                            ),
+                            "max_jobs": quote["maximum_model_requests"],
+                        },
+                    }
+                ),
+                root_key,
+            )
+            root.status = "analyzing"
+            root.deadline = min(root.deadline, datetime.fromisoformat(quote["quote_expires_at"]))
+            root.state = {**root.state, "approved_plan_sha256": digest(plan)}
+            campaign_id = str(root.id)
+            decide(
+                s,
+                request_activation(s, root).id,
+                Decision(decision="approve", reason=args.approval_ref),
+            )
             agent_ids = sorted({step["agent_id"] for step in quote["steps"]})
             for key in sorted(["system"] + ["agent:" + agent_id for agent_id in agent_ids]):
                 account = s.scalar(
@@ -121,7 +166,8 @@ def main():
                 expected = next(m for m in catalog["models"].values() if m["id"] == step["model"])
                 if (
                     route.model != step["model"]
-                    or route.max_input_tokens != 16384
+                    or route.max_input_tokens < step.get("max_input_tokens", 16384)
+                    or route.max_output_tokens < step["max_output_tokens"]
                     or route.input_per_million != Decimal(expected["input"])
                     or route.output_per_million != Decimal(expected["output"])
                     or route.cached_input_per_million != Decimal(expected["cached"])
@@ -157,16 +203,18 @@ def main():
                         max_attempts=1,
                         timeout_seconds=90,
                         max_output_tokens=step["max_output_tokens"],
+                        max_input_tokens=step.get("max_input_tokens", 16384),
                         max_cost_usd=Decimal(step["upper_per_job_usd"]),
                         stage=f"{plan['campaign']['id']}:{phase}:{number}",
                     ),
                     f"{prefix}:{phase}:{number}",
                     settings,
+                    campaign_id=campaign_id,
                 )
                 if created:
                     from app.telemetry import campaign_handoffs
 
-                    campaign_handoffs(s, plan["campaign"]["id"], job, source_ids)
+                    campaign_handoffs(s, campaign_id, job, source_ids)
                 job_id = job.id
                 pinned = next(a for a in plan["agents"] if a["id"] == step["agent_id"])
                 if (
@@ -205,7 +253,7 @@ def main():
         candidates = plan["candidates"]
         screening = []
         screening_jobs = {}
-        for start in range(0, 100, 10):
+        for start in range(0, len(candidates), 10):
             batch = candidates[start : start + 10]
             names = [c["niche"] for c in batch]
             # One source per niche first; remaining source coverage stays in the full register.
@@ -226,10 +274,10 @@ def main():
             for finding in result["findings"]:
                 screening_jobs[normalize(finding["niche"])] = job_ids[-1]
         shortlist = choose_shortlist(screening, candidates)
-        if len(shortlist) < 10:
-            raise ValueError(
-                "Fewer than 10 supported hypotheses; collect evidence before continuing"
-            )
+        target = plan["campaign"].get("targets", {}).get("deep_analysis", 10)
+        shortlist = shortlist[:target]
+        if not shortlist:
+            raise ValueError("No supported hypothesis; collect evidence before continuing")
         deep = []
         deep_jobs = []
         for index, finding in enumerate(shortlist):
@@ -277,8 +325,27 @@ def main():
         reviewer = execute(
             "reviewer", 0, shared, source_ids=[*deep_jobs, finance_job]
         )  # Same evidence; no Manager output or prior memory.
+        learning = None
+        if any(step["phase"] == "learning" for step in quote["steps"]):
+            learning = execute(
+                "learning",
+                0,
+                {
+                    "brief": {
+                        "campaign_id": campaign_id,
+                        "scope": "Research-only lessons, no activation or sales claims",
+                        "independent_decisions": {"manager": manager, "reviewer": reviewer},
+                    },
+                    "observed_performance": {},
+                },
+                source_ids=list(job_ids),
+            )
         with factory.begin() as s:
-            jobs = [s.get(Job, job_id) for job_id in job_ids[-2:]]
+            jobs = [
+                s.get(Job, job_id)
+                for job_id in job_ids
+                if s.get(Job, job_id).agent_id in {"manager", "independent-reviewer"}
+            ]
             if jobs[0].payload != jobs[1].payload:
                 raise ValueError("First decision inputs must be identical")
             # Job.active_run_id is cleared at finalize: use Runs for completed cost reporting.
@@ -302,6 +369,7 @@ def main():
                 "manager": manager,
                 "reviewer": reviewer,
                 "financial": financial,
+                "learning": learning,
                 "actual_cost_usd": str(sum(c.amount for c in costs)),
                 "independent_first_inputs_equal": True,
                 "scope": "real research, no products or sales claimed",
@@ -313,12 +381,21 @@ def main():
                 {
                     k: v
                     for k, v in result.items()
-                    if k not in ("shortlist", "manager", "reviewer", "financial")
+                    if k not in ("shortlist", "manager", "reviewer", "financial", "learning")
                 }
             )
         )
     finally:
         with factory.begin() as s:
+            root = s.scalar(
+                select(ResearchPortfolio)
+                .where(ResearchPortfolio.idempotency_key == root_key)
+                .with_for_update()
+            )
+            if root:
+                root.status = (
+                    "stopped"  # Seal the one-time scope, including failure/uncertain cost.
+                )
             for key in sorted(previous_accounts):
                 account = s.get(BudgetAccount, key, with_for_update=True)
                 account.limit_usd = max(

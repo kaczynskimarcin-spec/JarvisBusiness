@@ -1,9 +1,48 @@
 # JARVIS Business — MASTERMIND
 
-Aktualizacja: **2026-12-24**. Ten dokument oddziela wizję, stan DEV, zmiany kodu
+Aktualizacja: **2026-12-25**. Ten dokument oddziela wizję, stan DEV, zmiany kodu
 oraz wykonane sprawdzenia. [Historia wdrożeń](history/MASTERMIND_2026-12-24.md)
 zachowuje poprzednie ustalenia i dowody; nie opisuje automatycznie obecnego kodu.
 Specyfikacja operacyjna: [JARVIS_AGENT_SPEC_v0.1.md](JARVIS_AGENT_SPEC_v0.1.md).
+
+## Routing v1 — wdrożenie DEV i gotowość kampanii API
+
+2026-12-25 właściciel zatwierdził dobór modeli z raportu jako bazę v1. Sol obsługuje
+rutynowe planowanie, analizy, projektowanie i Learning; Astra krytyczne decyzje Managera
+i niezależny review; Luna ekstrakcję/marketing/KPI; Terra kontrolę jakości. Faza i trudność
+dobierają preferencję, a host zachowuje wszystkie bramki providerów, narzędzi i budżetu.
+Szczegóły: [Routing v1](ROUTING_V1.md).
+
+Dodano odczytowy raport modeli z kanonicznych Run/Job/CostEntry i ocen ewaluacji,
+bez duplikowania pamięci: koszty, tokeny, średni czas/p95, skuteczność techniczna,
+osobne hostowe QA oraz jakość z checks i niezależnym finalnym review. Mock, niepewne
+koszty i brakujące pomiary pozostają jawne. Raport trafia do Learning, które proponuje
+wersjonowane preferencje profili i wagi przez istniejące pilotaże, review, zgody i rollback.
+2026-12-25 wykonano backup DEV, build i wdrożenie API/workera na 8100. Migracja
+pozostaje na 0007; brak nowego DDL. Wszystkie dziewięć aktywnych promptów jest zgodnych
+z pakietami repozytorium po synchronizacji przez wersje, akceptacje i aktywację owner API.
+Usunięto blokery pojemności instrukcji i tokenów oraz zawyżone rezerwowanie całego
+kontekstu trasy. Limity per rola są konfigurowalne, a job może je wyłącznie zawęzić.
+MOCK, wyłączone trasy OpenAI i zerowe budżety pozostają aktywnym stanem DEV.
+
+Bezpłatne metadane potwierdziły dostęp konta do Luna, Sol, Terra i Astra. Nie wykonano
+generacji ani płatnego API. Przygotowano nową, oddzielną kampanię research-only:
+5 hipotez → do 1 pogłębionej analizy → 0 produktów, maksymalnie sześć wywołań.
+Górna wycena 8,92 PLN z buforami mieści się w proponowanych 10 PLN. Plan przypina
+źródła, routing, katalog i polityki; niezależne pierwsze oceny pozostają zachowane.
+Nie wznowiono Pilota 001 ani odrzuconej produkcji. Uruchomienie wymaga osobnej zgody.
+
+Wykonano sześć testów celowanych na jarvis_test, Ruff i kontrolę usług/metod odczytu.
+Siedem lokalnych generatorów przeszło kontrole plików; Blender zgłasza błąd sandboxa
+i pozostaje ograniczeniem produkcyjnym. Obecny pilot nie wymaga produkcji. Źródła
+są skąpe: z 47 obserwacji tylko 9 przeszło filtr tytułów, dla jednej z pięciu hipotez;
+nie potwierdzono popytu ani sprzedaży. Brak danych może zakończyć kampanię wcześniej.
+Bez pełnej regresji, zmian UX/UI i publikacji. [Raport gotowości](API_PILOT_READINESS.md).
+
+Kolejność dalszych działań: zgoda właściciela na dokładny, aktualny plan do 10 PLN →
+jednorazowy pilot i uzgodnienie usage/kosztów → ocena niezależnych rekomendacji →
+uzupełnienie dowodów popytu i usunięcie ograniczeń produkcji → osobne zgody na produkt
+i dalsze wydatki. Pomiar modeli zbiera dane bez automatycznej zmiany routingu.
 
 ## Wizja i zasady
 

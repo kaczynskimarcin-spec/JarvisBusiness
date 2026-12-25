@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 def seed(session):
     models = json.loads((ROOT / "config/models.json").read_text())
     team = json.loads((ROOT / "config/team.json").read_text())
+    limits = load_config("routing_policy.json").get("admission_limits", {})
     for spec in team:
         agent = session.get(Agent, spec["id"])
         if agent is None:
@@ -81,8 +82,10 @@ def seed(session):
                         input_per_million=model["input"],
                         cached_input_per_million=model["cached"],
                         output_per_million=model["output"],
-                        max_input_tokens=16384,
-                        max_output_tokens=4096,
+                        max_input_tokens=limits.get("paid_input_tokens", 65536),
+                        max_output_tokens=limits.get("role_output_tokens", {}).get(
+                            agent.role, 4096
+                        ),
                         enabled=False,
                         price_valid_until=datetime.fromisoformat(models["price_valid_until"]),
                     )
@@ -107,8 +110,10 @@ def seed(session):
                         input_per_million=model["input"],
                         cached_input_per_million=model["cached"],
                         output_per_million=model["output"],
-                        max_input_tokens=16384,
-                        max_output_tokens=4096,
+                        max_input_tokens=limits.get("paid_input_tokens", 65536),
+                        max_output_tokens=limits.get("role_output_tokens", {}).get(
+                            spec["role"], 4096
+                        ),
                         enabled=False,
                         price_valid_until=datetime.fromisoformat(models["price_valid_until"]),
                     )

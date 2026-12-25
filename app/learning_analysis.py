@@ -25,6 +25,7 @@ def team_analysis(session, *, simulation=False, days=30):
     from app.commerce_engine import commerce_summary
     from app.commerce_results import sales_metrics
     from app.learning_changes import scope_hash
+    from app.model_measurements import model_report
     from app.model_router import policy_fingerprint
     from app.research_engine import research_summary
 
@@ -135,6 +136,7 @@ def team_analysis(session, *, simulation=False, days=30):
             "strategy": fingerprint(strategy),
         },
         "window_days": days,
+        "model_observations": model_report(session, simulation=simulation, days=days),
         "commerce": commerce,
         "production": production_summary(
             session, simulation=simulation, since=now - timedelta(days=days)
@@ -308,6 +310,11 @@ def compact_analysis(analysis):
     commerce = analysis.get("commerce", {"offers": [], "sales": {"groups": []}})
     return {
         "improvement_targets": analysis["improvement_targets"],
+        "model_observations": {
+            **analysis["model_observations"],
+            "groups": analysis["model_observations"]["groups"][:12],
+            "context_groups_omitted": max(0, len(analysis["model_observations"]["groups"]) - 12),
+        },
         "production": {
             **analysis["production"],
             "recent_versions": analysis["production"]["recent_versions"][:3],

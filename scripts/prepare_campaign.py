@@ -46,12 +46,17 @@ def model_access(key, models):
 
 
 def main():
+    global OUT
     parser = argparse.ArgumentParser()
     parser.add_argument("--collect", action="store_true", help="Free real public API searches")
+    parser.add_argument("--config", default="config/campaigns/api-pilot-v1.json")
+    parser.add_argument("--output", default="artifacts/api-pilot-v1")
     args = parser.parse_args()
+    OUT = (ROOT / args.output).resolve()
+    OUT.relative_to(ROOT)
     OUT.mkdir(parents=True, exist_ok=True)
     api = LocalAPI()
-    campaign, candidates = load_campaign()
+    campaign, candidates = load_campaign(ROOT / args.config)
     catalog = json.loads((ROOT / "config/models.json").read_text())
     routes = api.request("GET", "routes")
     team = json.loads((ROOT / "config/team.json").read_text())
@@ -144,6 +149,7 @@ def main():
         "excluded_sources": excluded,
         "sources_sha256": digest(observations),
         "catalog_sha256": digest(catalog),
+        "routing_sha256": digest(json.loads((ROOT / "config/routing_policy.json").read_text())),
         "agents": [
             {
                 "id": a["id"],
@@ -155,9 +161,14 @@ def main():
     }
     report = {
         "prepared_at": datetime.now(UTC).isoformat(),
-        "status": "awaiting_owner_approval"
-        if api.values.get("JARVIS_OPENAI_API_KEY")
-        else "requires_key_and_owner_approval",
+        "status": "requires_key_and_owner_approval"
+        if not api.values.get("JARVIS_OPENAI_API_KEY")
+        else "model_access_or_routing_not_confirmed"
+        if any(
+            value != "metadata_access_confirmed_generation_not_tested" for value in access.values()
+        )
+        or not all(row["configuration_valid"] for row in routing)
+        else "awaiting_owner_approval",
         "plan_sha256": digest(plan),
         "candidates": len(candidates),
         "utility_3d_hypotheses": sum(c["family"] == "utility_3d_models" for c in candidates),
@@ -200,7 +211,8 @@ def main():
         "<style>body{font:16px system-ui;margin:32px;line-height:1.6}"
         "td,th{padding:12px;border:1px solid #ccc;vertical-align:top}"
         "table{border-collapse:collapse;width:100%}</style>"
-        "<h1>100 hypotheses: public sources</h1><p>Real queries; relevance unreviewed. "
+        f"<h1>{len(candidates)} hypotheses: public sources</h1>"
+        "<p>Real queries; relevance unreviewed. "
         "Conservative title/context filtering excludes obvious noise; "
         "it does not validate demand. "
         "Raw observations remain in sources.json and the dashboard. "

@@ -76,18 +76,28 @@ def scope_hash(session, scope):
 
 def compile_patch(plan, agent):
     settings = {item.key: item.value for item in plan.settings}
-    if plan.scope == "routing" and set(settings) == {
-        "quality_weight",
-        "cost_weight",
-        "reliability_weight",
-    }:
-        weights = {key.removesuffix("_weight"): Decimal(value) for key, value in settings.items()}
-        if (
-            any(not value.is_finite() or not 0 <= value <= 1 for value in weights.values())
-            or sum(weights.values()) != 1
-        ):
-            raise ValueError("Invalid routing weights")
-        return {"weights": {key: str(value) for key, value in weights.items()}}
+    if plan.scope == "routing":
+        weight_keys = {"quality_weight", "cost_weight", "reliability_weight"}
+        if not settings or set(settings) - (weight_keys | {"preferred_model_profile"}):
+            raise ValueError("Only existing routing profiles and weights may be proposed")
+        patch = {}
+        if set(settings) & weight_keys:
+            if not weight_keys <= set(settings):
+                raise ValueError("All three routing weights are required")
+            weights = {key.removesuffix("_weight"): Decimal(settings[key]) for key in weight_keys}
+            if (
+                any(not value.is_finite() or not 0 <= value <= 1 for value in weights.values())
+                or sum(weights.values()) != 1
+            ):
+                raise ValueError("Invalid routing weights")
+            patch["weights"] = {key: str(value) for key, value in weights.items()}
+        if "preferred_model_profile" in settings:
+            allowed = load_config("routing_policy.json")["baseline"]["roles"].get(agent.role, {})
+            profile = settings["preferred_model_profile"]
+            if profile not in allowed.get("allowed", []):
+                raise ValueError("Model profile outside owner-approved baseline")
+            patch["preferred_model_profile"] = profile
+        return patch
     if plan.scope == "tools" and set(settings) == {"preferred_tools"}:
         choices = json.loads(settings["preferred_tools"])
         if (
@@ -125,6 +135,13 @@ def persist_change(session, job, index, raw):
         if not agent or plan.scope not in {"routing", "tools", "process"}:
             raise ValueError("Unimplemented target")
         patch = compile_patch(plan, agent)
+        if plan.scope == "routing":
+            previous = next(
+                (r for r in active_changes(session, agent.id) if r.content["scope"] == "routing"),
+                None,
+            )
+            if previous:
+                patch = {**previous.content["patch"], **patch}
         executable = True
     except (ValueError, TypeError, ArithmeticError, DomainError):
         patch, executable = {}, False
@@ -182,6 +199,10 @@ def request_pilot(session, row, request):
         raise DomainError("pilot_already_requested_new_version_required")
     if any(not checks or len(checks) > 12 for checks in request.checks):
         raise DomainError("bounded_owner_checks_required", 422)
+    if row.content["scope"] == "routing" and len(request.checks) < load_config(
+        "routing_policy.json"
+    ).get("minimum_routing_cases", 3):
+        raise DomainError("routing_pilot_requires_representative_paired_cases", 422)
     if (
         any(metric["name"] == "profit_per_sale" for metric in row.content["plan"]["metrics"])
         and not request.business_currency

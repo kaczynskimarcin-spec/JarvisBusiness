@@ -41,6 +41,7 @@ def _child(
             from app.mock_agents import execute
 
             if snapshot["route"]["provider"] == "mock":
+                response_started = time.monotonic()
                 outcome = execute(snapshot, payload["text"])
             else:
                 from app.openai_provider import OpenAIProvider
@@ -57,11 +58,14 @@ def _child(
                         item["data_url"]
                         for item in (snapshot.get("visual_input") or {}).get("images", [])
                     ]
+                    response_started = time.monotonic()
                     outcome = provider.execute(
                         snapshot, payload["text"], key, images=images or None
                     )
                 finally:
                     provider.close()
+            outcome["adapter_seconds"] = round(time.monotonic() - response_started, 6)
+            outcome["provider_status"] = outcome["status"]
             from app.product_factory import prepare_product
 
             try:

@@ -14,8 +14,8 @@ ROOT = Path(__file__).resolve().parents[1]
 CAMPAIGN_PATH = ROOT / "config/campaigns/pilot-001.json"
 
 
-def load_campaign():
-    campaign = json.loads(CAMPAIGN_PATH.read_text(encoding="utf-8"))
+def load_campaign(path=None):
+    campaign = json.loads((path or CAMPAIGN_PATH).read_text(encoding="utf-8"))
     candidates = [
         {
             "id": f"{group['id']}-{index:02d}",
@@ -28,8 +28,13 @@ def load_campaign():
         for group in campaign["groups"]
         for index, (niche, query) in enumerate(group["niches"], 1)
     ]
-    if len(candidates) != 100 or len({c["niche"] for c in candidates}) != 100:
-        raise ValueError("Campaign requires 100 distinct candidate hypotheses")
+    expected = campaign.get("targets", {}).get("discovery", 100)
+    if (
+        not 1 <= expected <= 100
+        or len(candidates) != expected
+        or len({c["niche"] for c in candidates}) != expected
+    ):
+        raise ValueError("Campaign requires its declared number of distinct hypotheses")
     return campaign, candidates
 
 
@@ -55,6 +60,7 @@ def quote_campaign(campaign, catalog):
         "financial-analyst": "analysis",
         "manager": "decision",
         "independent-reviewer": "decision",
+        "learning": "analysis",
     }
     steps = []
     total = Decimal(0)
@@ -62,7 +68,7 @@ def quote_campaign(campaign, catalog):
         tier = "economy" if step["phase"] == "screen" else tiers[step["agent_id"]]
         model = catalog["models"][tier]
         upper = (
-            Decimal(16384) * Decimal(model["input"]) * Decimal("1.25")
+            Decimal(step.get("max_input_tokens", 16384)) * Decimal(model["input"]) * Decimal("1.25")
             + Decimal(step["max_output_tokens"]) * Decimal(model["output"])
         ) / 1000000
         total += upper * step["count"]
@@ -102,8 +108,8 @@ def pack_sources(rows, limit=16):
             "id": row["id"],
             "niche": row["niche"],
             "source_host": urllib.parse.urlsplit(row["url"]).hostname,
-            "title": row["title"][:60],
-            "excerpt": row["excerpt"][:60],
+            "title": row["title"][:160],
+            "excerpt": row["excerpt"][:500],
             "evidence_type": row["evidence_type"],
             "reliability": row["reliability"],
         }
@@ -194,9 +200,12 @@ def independent_context(campaign_id, findings, sources, financial):
         "sources": [
             {
                 "id": r["id"],
+                "url": r["url"],
+                "title": r["title"][:160],
                 "source_host": urllib.parse.urlsplit(r["url"]).hostname,
-                "excerpt": r["excerpt"][:60],
+                "excerpt": r["excerpt"][:500],
                 "evidence_type": r["evidence_type"],
+                "retrieved_at": r.get("retrieved_at"),
             }
             for r in sources[:16]
         ],

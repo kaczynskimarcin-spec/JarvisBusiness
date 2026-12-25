@@ -38,6 +38,8 @@ def enqueue_agent(
     }
     if request.change_version_id is None:
         omitted_defaults.update({"change_version_id", "change_variant"})
+    if request.max_input_tokens is None:
+        omitted_defaults.add("max_input_tokens")
     digest = hashlib.sha256(request.model_dump_json(exclude=omitted_defaults).encode()).hexdigest()
     # Transaction-scoped advisory lock serializes submissions before creating associated rows.
     session.execute(
@@ -273,6 +275,19 @@ def enqueue_agent(
             "visual verification. Projections are not physical tests, "
             "Excel recalculation or PDF rendering."
         )
+    elif agent.role == "learning":
+        effective_instructions += (
+            "\nUse learning_analysis.model_observations to propose measurable routing "
+            "improvements through lessons.change, never apply them. Distinguish provider "
+            "response validity, host/tool success, reviewed quality and real business outcomes. "
+            "Missing quality, usage or timeout measurements are unknown, not zero/perfect. "
+            "Compare matching agent, prompt/schema, difficulty, phase and currency cohorts; "
+            "cite source_job_ids and independent evaluation references. Routing v1 permits "
+            "quality_weight/cost_weight/reliability_weight and preferred_model_profile only "
+            "within the approved role profiles. Propose at least three paired cases with "
+            "quality checks and cost/latency guards; independent review, owner-approved pilot, "
+            "final review, activation and rollback remain required. Mock cannot validate uplift."
+        )
     policy_hash = None
     if team_task is not None:
         from app.collaboration_contracts import POLICY, POLICY_VERSION
@@ -291,6 +306,7 @@ def enqueue_agent(
             SimpleNamespace(content=effective_instructions, id=prompt.id),
             output_schema,
             visual=visual_input,
+            task_phase=team_task.phase if team_task else None,
         )
 
     omitted_context = []
@@ -599,6 +615,12 @@ def settle_run(session, job, run, outcome):
             actual = None
     breached = settle(session, reservation, actual)
     run.usage = usage
+    if outcome.get("adapter_seconds") is not None:
+        run.usage = {
+            **usage,
+            "adapter_seconds": outcome["adapter_seconds"],
+            "provider_status": outcome.get("provider_status"),
+        }
     run.provider_response_id = outcome.get("response_id")
     if outcome.get("resolved_model"):
         run.model = outcome["resolved_model"]

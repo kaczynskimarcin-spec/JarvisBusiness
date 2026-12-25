@@ -118,6 +118,13 @@ nowe efekty finalizacji, zachowując znany/niepewny koszt zgodnie z P0.
 
 ## Odbiór do osobnego zlecenia
 
+Routing v1: [dobór i pomiary modeli](ROUTING_V1.md). `model_observations` w analizie
+Learning i `GET /v1/learning/models` korzystają z tych samych rekordów wykonania.
+Jakość wymaga checks i niezależnego finalnego review; metryki techniczne nie są sprzedażą.
+`preferred_model_profile` jest wykonywalnym kandydatem tylko w zatwierdzonej liście roli;
+pilot routingu wymaga minimum trzech par. Review, aktywacja i rollback używają powyższych
+zgód i wersji. Zmiana nie włącza OpenAI ani nie podnosi budżetu.
+
 Zależności Performance/Learning/Reviewer; idempotencja; odmowa i awaria Reviewera;
 source attribution i brak powielonych raportów; zgodność walut i okresów; niepewne koszty;
 próby zmiany uprawnień; pilotaż bez zgody; równoległa aktywacja/stale baseline; rollback;

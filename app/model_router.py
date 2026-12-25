@@ -1,5 +1,5 @@
+import hashlib
 import json
-import uuid
 from datetime import timedelta
 from decimal import Decimal
 
@@ -9,7 +9,7 @@ from app.agent_schemas import structured_schema
 from app.budget import money
 from app.capabilities import fingerprint, load_config, validate_competencies
 from app.errors import DomainError
-from app.models import Job, LearningProposal, ModelRoute
+from app.models import Job, ModelRoute
 
 
 def policy_fingerprint(session=None):
@@ -26,66 +26,28 @@ def policy_fingerprint(session=None):
     )
 
 
-def measured_quality(session, agent, provider, prompt_id, complexity, since):
-    """Use existing independently reviewed evaluations, scoped to this prompt and difficulty."""
-    if provider == "mock":
-        return {}
-    reports = session.scalars(
-        select(LearningProposal)
-        .where(
-            LearningProposal.agent_id == agent.id,
-            LearningProposal.created_at >= since,
-            LearningProposal.review_verdict == "approve",
-            LearningProposal.evaluation["automatic"].as_boolean().is_(True),
-            LearningProposal.evaluation["simulation"].as_boolean().is_(False),
-            LearningProposal.evaluation["status"].astext == "reviewed",
-        )
-        .order_by(LearningProposal.created_at.desc())
-        .limit(5)
-    ).all()
-    scores = {}
-    for report in reports:
-        if report.evaluation.get("rolled_back"):
-            continue
-        grades = report.evaluation.get("grades", [])
-        job_ids = {
-            uuid.UUID(grade[f"{label}_job_id"])
-            for grade in grades
-            for label in ("baseline", "candidate")
-        }
-        jobs = {str(job.id): job for job in session.scalars(select(Job).where(Job.id.in_(job_ids)))}
-        for grade in grades:
-            for label in ("baseline", "candidate"):
-                job = jobs.get(grade[f"{label}_job_id"])
-                if not job or job.status != "succeeded":
-                    continue
-                snapshot = job.execution_snapshot
-                route = snapshot["route"]
-                if (
-                    snapshot.get("prompt_id") != str(prompt_id)
-                    or route["provider"] != provider
-                    or route.get("decision", {}).get("effective_complexity", 1) < complexity
-                ):
-                    continue
-                scores.setdefault(route["model"], {})[str(job.id)] = (
-                    Decimal(str(grade[f"{label}_score"])) / 5
-                )
-    return {
-        model: {"score": sum(values.values()) / len(values), "samples": len(values)}
-        for model, values in scores.items()
-    }
+def measured_quality(session, agent, provider, prompt_id, complexity, since, **cohort):
+    from app.model_measurements import quality_by_model
+
+    return quality_by_model(session, agent, provider, prompt_id, complexity, since, **cohort)
 
 
-def choose_route(session, agent, request, prompt, output_schema, *, visual=None):
+def choose_route(session, agent, request, prompt, output_schema, *, visual=None, task_phase=None):
     policy = load_config("routing_policy.json")
     from app.learning_changes import bundle
 
     changes = bundle(session, agent.id, request.change_version_id, request.change_variant)
     if changes.get("routing"):
-        policy["weights"] = changes["routing"]["patch"]["weights"]
+        policy["weights"] = changes["routing"]["patch"].get("weights", policy["weights"])
     catalog = load_config("models.json")
     validate_competencies(agent, request.required_competencies)
     complexity = max(request.complexity, policy["role_min_complexity"].get(agent.role, 1))
+    from app.routing_baseline import profile_order
+
+    phase = task_phase or "standalone"  # Host-owned TeamTask, never model/source text.
+    profiles, preferred = profile_order(
+        policy, agent.role, complexity, phase, changes.get("routing", {}).get("patch", {})
+    )
     required = set(request.required_competencies) | set(
         load_config("capabilities.json")["roles"].get(agent.role, [])[:1]
     )
@@ -109,6 +71,9 @@ def choose_route(session, agent, request, prompt, output_schema, *, visual=None)
         prompt.id,
         complexity,
         now - timedelta(days=policy["history_days"]),
+        phase=phase,
+        instruction_hash=hashlib.sha256(prompt.content.encode()).hexdigest(),
+        schema_hash=fingerprint(structured_schema(output_schema)),
     )
     # One finalized observation per job; retries cannot inflate reliability or quality.
     history = session.scalars(
@@ -141,6 +106,8 @@ def choose_route(session, agent, request, prompt, output_schema, *, visual=None)
             (None, {}),
         )
         profile = policy["model_profiles"].get(alias, {})
+        if route.provider != "mock" and profiles and alias not in profiles:
+            continue
         if route.provider != "mock" and (
             required - set(profile.get("competencies", []))
             or model_capabilities - set(metadata.get("capabilities", []))
@@ -148,7 +115,8 @@ def choose_route(session, agent, request, prompt, output_schema, *, visual=None)
         ):
             continue
         prior = Decimal(str(profile.get("quality_prior", policy["quality_prior"])))
-        measured = observed_quality.get(route.model, {})
+        observed = observed_quality.get(route.model, {})
+        measured = observed if observed.get("samples", 0) >= policy["minimum_history"] else {}
         quality = measured.get("score", prior)
         if quality < Decimal(str(request.minimum_quality)):
             continue
@@ -158,7 +126,15 @@ def choose_route(session, agent, request, prompt, output_schema, *, visual=None)
             if job.execution_snapshot["route"]["model"] == route.model
             and job.execution_snapshot.get("prompt_id") == str(prompt.id)
             and job.execution_snapshot["route"].get("decision", {}).get("effective_complexity", 1)
-            >= complexity
+            == complexity
+            and job.execution_snapshot["route"]
+            .get("decision", {})
+            .get("task_phase", job.execution_snapshot.get("team_phase", "standalone"))
+            == phase
+            and job.execution_snapshot.get("instruction_hash")
+            == hashlib.sha256(prompt.content.encode()).hexdigest()
+            and job.execution_snapshot.get("output_schema_hash")
+            == fingerprint(structured_schema(output_schema))
             # Owner cancellation and pre-dispatch policy failures are not model failures.
             and (
                 job.status == "succeeded"
@@ -197,11 +173,15 @@ def choose_route(session, agent, request, prompt, output_schema, *, visual=None)
             # The deterministic Mock consumes the JSON input only, not instructions/schema
             # or a remote protocol envelope. Retain the same limit on its actual payload.
             size = len(request.text.encode())
-        if size + image_tokens > route.max_input_tokens:
+        input_limit = min(
+            route.max_input_tokens, request.max_input_tokens or route.max_input_tokens
+        )
+        if size + image_tokens > input_limit:
             continue
+        input_upper_bound = size + image_tokens
         upper = money(
             (
-                route.max_input_tokens * route.input_per_million * Decimal("1.25")
+                input_upper_bound * route.input_per_million * Decimal("1.25")
                 + output_limit * route.output_per_million
             )
             / Decimal(1000000)
@@ -219,6 +199,12 @@ def choose_route(session, agent, request, prompt, output_schema, *, visual=None)
         )
         decision = {
             "policy_version": policy["version"],
+            "baseline_version": policy.get("baseline", {}).get("version"),
+            "measurement_version": policy.get("measurement_version"),
+            "task_phase": phase,
+            "preferred_profile": preferred,
+            "selected_profile": alias,
+            "profile_fallback": route.provider != "mock" and alias != preferred,
             "policy_hash": profile_hash,
             "requested_complexity": request.complexity,
             "effective_complexity": complexity,
@@ -227,6 +213,7 @@ def choose_route(session, agent, request, prompt, output_schema, *, visual=None)
             "quality": str(quality),
             "quality_basis": "owner_checks_on_reviewed_cases" if measured else "configured_prior",
             "quality_samples": measured.get("samples", 0),
+            "observed_quality_samples": observed.get("samples", 0),
             "reliability": str(reliability),
             "history_samples": len(samples),
             "score": str(score),
@@ -234,6 +221,7 @@ def choose_route(session, agent, request, prompt, output_schema, *, visual=None)
         }
         candidates.append(
             (
+                profiles.index(alias) if route.provider != "mock" and alias in profiles else 0,
                 -score,
                 route.role != agent.role,
                 upper,
@@ -244,14 +232,30 @@ def choose_route(session, agent, request, prompt, output_schema, *, visual=None)
                 metadata,
                 decision,
                 vision,
+                input_upper_bound,
+                input_limit,
             )
         )
     if not candidates:
         if vision_quote_missing:
             raise DomainError("owner_verified_vision_quote_required", 403)
         raise DomainError("no_affordable_route")
-    selected = min(candidates, key=lambda row: row[:5])
-    _, _, estimate, _, _, route, output_limit, metadata, decision, vision = selected
+    selected = min(candidates, key=lambda row: row[:6])
+    (
+        _,
+        _,
+        _,
+        estimate,
+        _,
+        _,
+        route,
+        output_limit,
+        metadata,
+        decision,
+        vision,
+        input_upper_bound,
+        input_limit,
+    ) = selected
     return {
         "id": route.id,
         "provider": route.provider,
@@ -264,11 +268,15 @@ def choose_route(session, agent, request, prompt, output_schema, *, visual=None)
         "cache_write_30m_per_million": str(route.input_per_million * Decimal("1.25")),
         "cache_write_12h_per_million": str(route.input_per_million * Decimal("2.5")),
         "prompt_cache_options": metadata.get("prompt_cache_options"),
-        "max_input_tokens": route.max_input_tokens,
+        "max_input_tokens": input_limit,
+        "input_upper_bound": input_upper_bound,
+        "reservation_basis": "actual_utf8_upper_bound_plus_protocol_and_images_v1",
         "max_output_tokens": output_limit,
         "price_valid_until": route.price_valid_until.isoformat(),
         "reservation_usd": str(estimate),
-        "reasoning_effort": metadata.get("reasoning_effort"),
+        "reasoning_effort": policy.get("baseline", {})
+        .get("reasoning_effort", {})
+        .get(decision["selected_profile"], metadata.get("reasoning_effort")),
         "vision": vision,
         "vision_quote_verified": vision is not None,
     }

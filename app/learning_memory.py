@@ -23,6 +23,13 @@ def validate_lessons(result, context):
         .get("production", {})
         .get("recent_versions", [])
     )
+    allowed.update(
+        job_id
+        for group in context.get("learning_analysis", {})
+        .get("model_observations", {})
+        .get("groups", [])
+        for job_id in group.get("source_job_ids", [])
+    )
     for raw in result.get("lessons", []):
         lesson = Lesson.model_validate(raw)
         if {str(value) for value in lesson.source_job_ids} - allowed:

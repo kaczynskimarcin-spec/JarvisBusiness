@@ -1,0 +1,30 @@
+{
+  "id": "api-pilot-v1-20261225",
+  "strategy_profile": "global-digital-products-v1",
+  "language": "en",
+  "candidate_status": "operator_seed_hypotheses_not_market_findings",
+  "scope": "research_only",
+  "targets": {"discovery": 5, "deep_analysis": 1, "products": 0},
+  "proposed_limit_pln": "10",
+  "fx_buffer_fraction": "0.10",
+  "billing_buffer_fraction": "0.25",
+  "model_steps": [
+    {"phase":"screen","agent_id":"market-research","complexity":1,"count":1,"max_input_tokens":32768,"max_output_tokens":1536},
+    {"phase":"deep","agent_id":"market-research","complexity":2,"count":1,"max_input_tokens":32768,"max_output_tokens":2048},
+    {"phase":"finance","agent_id":"financial-analyst","complexity":2,"count":1,"max_input_tokens":32768,"max_output_tokens":2048},
+    {"phase":"manager","agent_id":"manager","complexity":3,"count":1,"max_input_tokens":32768,"max_output_tokens":6144},
+    {"phase":"reviewer","agent_id":"independent-reviewer","complexity":3,"count":1,"max_input_tokens":32768,"max_output_tokens":6144},
+    {"phase":"learning","agent_id":"learning","complexity":2,"count":1,"max_input_tokens":65536,"max_output_tokens":4096}
+  ],
+  "groups": [{
+    "id":"utility-3d", "family":"utility_3d_models", "site":"3dprinting",
+    "customer":"Global English-speaking makers and small workshops",
+    "niches":[
+      ["parametric print-fit tolerance gauges", "tolerance"],
+      ["modular small-parts drawer dividers", "drawer organizer"],
+      ["repairable cable management clips", "cable clip"],
+      ["customizable workshop tool holders", "tool holder"],
+      ["label holders for storage bins", "label holder"]
+    ]
+  }]
+}
