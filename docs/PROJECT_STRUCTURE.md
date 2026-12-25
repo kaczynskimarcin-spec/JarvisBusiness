@@ -70,7 +70,11 @@ migrations/versions/0006_market_research.py
                               Portfele i cache researchu; migracja zastosowana w DEV
 migrations/versions/0007_commerce_engine.py
                               Oferty i intenty; zastosowana w DEV po backupie i kontroli kopii
-frontend/                     Istniejący React/TypeScript; bez zmian w tym etapie
+frontend/                     Istniejący React/TypeScript, interfejs Command OS
+  src/main.tsx                Pięć kategorii, konfiguracja i istniejący klient API
+  src/CommandCenter.tsx       Mapa dziewięciu agentów, zdarzenia, decyzje i sterowanie
+  src/command-os.css          Wzorzec Command OS; style tylko zalogowanej aplikacji
+  src/login.css               Osobny ekran logowania, bez zmian
 docs/                         Specyfikacja, architektura i historyczne odbiory
 tests/, scripts/, n8n/         Istniejąca walidacja i obsługa środowiska
 scripts/verify_team_migration.py

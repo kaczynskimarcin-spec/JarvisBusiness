@@ -2,12 +2,13 @@ import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 import "./layout.css";
-import CommandCenter from "./CommandCenter";
+import CommandCenter, { Icon } from "./CommandCenter";
 import Products from "./Products";
 import { CampaignList, ResearchRanking, ApprovalsView } from "./BusinessViews";
 import "./command.css";
 import "./login.css";
 import "./workspace.css";
+import "./command-os.css";
 
 type Row = Record<string, any>;
 type Data = {
@@ -28,19 +29,21 @@ type Data = {
 const pages = [
   ["overview", "Centrum operacyjne", "◈"],
   ["agents", "Zespół agentów", "◉"],
-  ["workflows", "Procesy", "⇢"],
+  ["workflows", "Kampanie", "⇢"],
   ["products", "Produkty", "◇"],
   ["research", "Research", "⌕"],
-  ["approvals", "Akceptacje", "✓"],
+  ["approvals", "Decyzje", "✓"],
   ["budgets", "Finanse", "◷"],
   ["routes", "Modele i routing", "⌘"],
   ["prompts", "Instrukcje i wersje", "≡"],
   ["learning", "Wnioski i rozwój", "↗"],
   ["schedules", "Harmonogramy", "▦"],
   ["audit", "Dziennik zdarzeń", "☷"],
+  ["settings", "Konfiguracja", "⚙"],
+  ["system", "Infrastruktura", "◷"],
 ];
-const primaryNavigation = ["overview", "workflows", "products", "research", "approvals", "budgets"];
-const configurationNavigation = ["agents", "routes", "prompts", "learning", "schedules", "audit"];
+const primaryNavigation = ["overview", "workflows", "products", "approvals", "settings"];
+const configurationNavigation = ["research", "agents", "routes", "prompts", "budgets", "learning", "schedules", "audit", "system"];
 const empty: Data = {
   system: {},
   agents: [],
@@ -79,10 +82,8 @@ function App() {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const [navigationOpen, setNavigationOpen] = useState(false);
-  const [configurationOpen, setConfigurationOpen] = useState(false);
   useEffect(() => {
     setNavigationOpen(false);
-    if (configurationNavigation.includes(page)) setConfigurationOpen(true);
   }, [page]);
   useEffect(() => {
     if (!navigationOpen) return;
@@ -227,8 +228,10 @@ function App() {
     return (
       <button
         key={key}
-        className={page === key ? "current" : ""}
+        className={page === key || (key === "settings" && configurationNavigation.includes(page)) ? "current" : ""}
         aria-current={page === key ? "page" : undefined}
+        aria-label={item[1]}
+        title={item[1]}
         onClick={() => {
           setPage(key);
           setNavigationOpen(false);
@@ -236,8 +239,8 @@ function App() {
           setJsonInput("");
         }}
       >
-        <span aria-hidden="true">{item[2]}</span>
-        {item[1]}
+        <span aria-hidden="true"><Icon id={key} size={19} /></span>
+        <span className="nav-label">{key === "overview" ? "Centrum" : item[1]}</span>
         {key === "approvals" && pending.length > 0 && <em>{pending.length}</em>}
       </button>
     );
@@ -341,13 +344,9 @@ function App() {
         </a>
         <nav aria-label="Główna nawigacja">
           {navigationItems(primaryNavigation)}
-          <button className="configuration-toggle" aria-expanded={configurationOpen} aria-controls="configuration-navigation" onClick={() => setConfigurationOpen((open) => !open)}>
-            <span aria-hidden="true">⌘</span> Konfiguracja <span className="nav-chevron" aria-hidden="true">{configurationOpen ? "−" : "+"}</span>
-          </button>
-          <div id="configuration-navigation" className="configuration-navigation" hidden={!configurationOpen}>{navigationItems(configurationNavigation)}</div>
         </nav>
         <div className="sidebar-bottom">
-          <span className="sidebar-session-label">PRYWATNA PRZESTRZEŃ</span>
+          <span className="session-avatar" aria-hidden="true">{owner ? "W" : "O"}</span>
           <small>
             {owner ? "Sesja właściciela" : "Dostęp do odczytu i zleceń"}
           </small>
@@ -367,19 +366,21 @@ function App() {
         <header>
           <button className="mobile-navigation-toggle" aria-label={navigationOpen ? "Zamknij menu" : "Otwórz menu"} aria-expanded={navigationOpen} aria-controls="workspace-navigation" onClick={() => setNavigationOpen((open) => !open)}>☰</button>
           <div>
+            {configurationNavigation.includes(page) && <button className="os-back" onClick={() => setPage("settings")}>Konfiguracja /</button>}
             <h1>{current[1]}</h1>
           </div>
           <div className="header-actions">
-            <Badge value={data.system.mode || "MOCK"} />
+            <Badge value={data.system.mode || "Nieustalony"} />
             <button onClick={() => action(refresh)} disabled={busy}>
               ↻ Odśwież
             </button>
             <span className="workspace-session">{owner ? "Właściciel" : "Operator"}</span>
+            <button className="os-session-exit" aria-label="Rozłącz sesję" title="Rozłącz sesję" onClick={() => { setConnected(false); setToken(""); setOwner(""); setData(empty); }}>↪</button>
           </div>
         </header>
         <div className="business-mode-status" role="status">
           <span className="mode-indicator" aria-hidden="true" />
-          <strong>{data.system.mode === "LIVE" ? "LIVE" : data.system.mode === "APPROVAL_REQUIRED" ? "Wymagana akceptacja" : "Mock · symulowane wyniki AI"}</strong>
+          <strong>{data.system.mode === "LIVE" ? "LIVE" : data.system.mode === "APPROVAL_REQUIRED" ? "Wymagana akceptacja" : data.system.mode === "MOCK" ? "Mock · symulacja AI" : "Tryb nieustalony"}</strong>
           <span>API: {data.system.paid_calls_enabled ? "wymaga zgody" : "płatne wywołania wyłączone"}</span>
         </div>
         {error && (
@@ -395,6 +396,34 @@ function App() {
             {notice}
           </div>
         )}
+        {page === "settings" && <div className="os-settings-grid">
+          {configurationNavigation.map((key) => {
+            const item = pages.find(([id]) => id === key)!;
+            const descriptions: Record<string, string> = {
+              research: "Źródła, ranking szans i oceny agentów",
+              agents: "Role, kompetencje i bieżące zadania",
+              routes: "Modele, dostawcy i reguły wyboru",
+              prompts: "Wersje instrukcji, aktywacja i rollback",
+              budgets: "Koszty, rezerwacje i limity",
+              learning: "Wnioski i propozycje ulepszeń",
+              schedules: "Cykliczny research i strategia",
+              audit: "Historia operacji i decyzji",
+              system: "Tryb pracy i konfiguracja usług",
+            };
+            return <button key={key} className="os-settings-card" onClick={() => { setPage(key); setSelected(null); setJsonInput(""); }}>
+              <span className="os-settings-icon" aria-hidden="true"><Icon id={key} size={23} /></span>
+              <span><strong>{item[1]}</strong><small>{descriptions[key]}</small></span><span aria-hidden="true">↗</span>
+            </button>;
+          })}
+        </div>}
+        {page === "system" && <section className="panel os-system-page">
+          <h2>Środowisko</h2>
+          <dl><div><dt>Tryb</dt><dd>{data.system.mode || "Nieustalony"}</dd></div>
+            <div><dt>Płatne wywołania</dt><dd>{data.system.paid_calls_enabled ? "Włączone · obowiązują zgody i limity" : "Wyłączone"}</dd></div>
+            <div><dt>Budżet systemu USD</dt><dd>{system ? money(system.limit_usd) : "Brak danych"}</dd></div>
+          </dl>
+          <details><summary>Konfiguracja udostępniona przez API</summary><Json value={data.system} /></details>
+        </section>}
         {page === "overview" && (
           <CommandCenter
             request={request}

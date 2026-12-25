@@ -1,0 +1,73 @@
+# JARVIS Command OS — frontend
+
+Aktualizacja: 2026-12-25. Wzorzec wizualny: dostarczony przez właściciela
+`JARVIS_Command_OS_Wzorzec.html`. Odwzorowano go w istniejącym React/TypeScript;
+nie osadzono demonstracyjnego skryptu ani danych prototypu. Na osobne polecenie
+właściciela wykonano build (`tsc --noEmit` i Vite) oraz wdrożenie API/workera
+na http://localhost:8100. Nie wykonano weryfikacji przeglądarkowej ani pełnej regresji.
+
+## Nawigacja i układ
+
+Pięć głównych kategorii: Centrum, Kampanie, Produkty, Decyzje, Konfiguracja.
+Konfiguracja udostępnia research, zespół, modele/routing, instrukcje, finanse,
+Learning, harmonogramy, dziennik i informacje o środowisku. Zachowano wszystkie
+istniejące widoki i formularze; strzałka w nagłówku wraca do konfiguracji.
+Na mniejszych ekranach panel boczny zwija się do ikon, a na telefonie do dolnej
+nawigacji. Rozłączenie sesji pozostaje dostępne również w nagłówku.
+
+Centrum zawiera kompaktowy pasek statystyk, mapę dziewięciu agentów wokół rdzenia
+JARVIS, postęp researchu/analiz/produktów oraz boczną kolumnę z oczekującą decyzją,
+ostatnimi zdarzeniami i rozwijanym stanem systemu. Sterowanie wybranym procesem
+i niezależne rekomendacje Managera/Reviewera są w rozwijanym panelu pod lejkiem.
+Pełna kolejka decyzji i historia pozostają w oddzielnych widokach.
+
+Kliknięcie agenta otwiera istniejący modalny panel szczegółów: zadanie, instrukcje,
+historia, wyniki i konfiguracja. Narzędzia/uprawnienia przeniesiono do zakładki
+Konfiguracja. Zachowano wybór wersji instrukcji, kontrolę zadań i odnośnik do
+zarządzania instrukcjami. Portfolio, podglądy, pliki, QA i akceptacje produktów
+korzystają z istniejącego komponentu Products; zmieniono jedynie paletę otoczenia.
+
+## Dane i animacje
+
+- `GET /v1/command-center[?workflow_id=…]`: mapa, statusy, aktualny model/provider,
+  statystyki, infrastruktura, postęp, zdarzenia i niezależne decyzje.
+- `GET /v1/command-center/agents/{id}`: szczegóły agenta, instrukcje, wykonania i wyniki.
+- Dotychczasowy klient `/v1/*`: rejestry, finanse, produkty, research, harmonogramy,
+  zmiany polityk, kontrola jobów/workflow oraz decyzje właściciela.
+
+Zachowano odpytywanie centrum co 2 sekundy. Ruch po krawędzi występuje wyłącznie
+po nowym `agent.handoff` i wygasa po 5 sekundach; brak losowych zdarzeń, wzrostów
+liczników i demonstracyjnej sprzedaży. Pierwszy odczyt, zmiana procesu i reconnect
+nie odtwarzają animacji historii. Obok statycznego przewodnika relacji renderowane
+są zaobserwowane krawędzie, również odwrotne przekazania i delegowanie.
+Utrata połączenia zatrzymuje animacje i oznacza snapshot jako nieaktualny.
+`prefers-reduced-motion` wyłącza animacje i przejścia.
+
+Lejek wyświetla pola i cele `campaign` z istniejącego API, oddzielnie od wybranego
+workflow. Identyfikator kampanii jest jawny; wyniki Mock nie zwiększają postępu
+rzeczywistej kampanii. Nie dodano licznika sprzedaży ani fikcyjnych przychodów.
+Koszt API nadal jest prezentowany w USD, zgodnie z kontraktem backendu.
+Brak telemetrii n8n pozostaje oznaczony jako brak telemetrii.
+
+## Granice zmian i odbiór
+
+`command-os.css` jest ograniczony do `.command-shell`, czyli zalogowanej aplikacji.
+Nie zmieniono formularza logowania, `login.css`, backendu, kontraktów API, tokenów,
+kluczy idempotencji, uprawnień, budżetów ani zgód. Dotychczasowe operacje wymagające
+właściciela zachowują `owner`/`busy` oraz weryfikację backendu. Nowa kampania w UI
+nadal jawnie używa Mock Provider i zerowego budżetu; niczego nie uruchomiono.
+
+Po implementacji wykonano osobno zlecony build i wdrożenie; usługi zgłosiły healthy.
+Nie wykonano testów automatycznych interfejsu, audytu, pełnej regresji ani płatnego API.
+Do późniejszego odbioru pozostają responsywność w przeglądarce,
+nawigacja klawiaturą/modal, filtry mapy, przekazania po reconnect, kontrola procesów,
+operacje właściciela, portfolio i rozróżnienie Mock/realnych danych.
+
+## Podgląd produkcji w DEV
+
+Przez istniejący endpoint `products/build` i kolejkę Mock przygotowano niezależny,
+prywatny prototyp **Technical preview - Blender tray (Mock)**, widoczny po zalogowaniu
+w kategorii Produkty. Zawiera rzeczywiste pliki STL, GLB, BLEND i PNG; oznaczenie Mock
+dotyczy decyzji modelu. Pliki można oglądać i pobierać w istniejącym widoku produktu.
+Lokalne kopie modelu i renderu są w ignorowanym `artifacts/dev-preview/`.
+Nie wznowiono Pilota 001, nie zatwierdzono publikacji i nie zwiększono budżetu API.

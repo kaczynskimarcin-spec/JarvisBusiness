@@ -14,15 +14,15 @@ const names: Record<string, string> = {
   learning: "Learning",
 };
 const positions: Record<string, [number, number]> = {
-  "market-research": [315, 100],
-  "financial-analyst": [315, 250],
-  performance: [315, 400],
-  manager: [575, 100],
-  "independent-reviewer": [575, 250],
-  learning: [575, 400],
-  "product-creator": [835, 100],
-  quality: [835, 250],
-  marketing: [835, 400],
+  manager: [250, 65],
+  "independent-reviewer": [750, 65],
+  "market-research": [150, 195],
+  "financial-analyst": [150, 330],
+  "product-creator": [150, 435],
+  quality: [850, 195],
+  marketing: [850, 330],
+  performance: [850, 435],
+  learning: [500, 435],
 };
 const mobilePositions: Record<string, [number, number]> = {
   "market-research": [250, 50],
@@ -89,8 +89,14 @@ function Pill({ status }: { status: string }) {
     </span>
   );
 }
-function Icon({ id, size = 22 }: { id: string; size?: number }) {
+export function Icon({ id, size = 22 }: { id: string; size?: number }) {
   const paths: Record<string, React.ReactNode> = {
+    overview: <><path d="m3 11 9-8 9 8M5 10v11h5v-6h4v6h5V10" /></>,
+    workflows: <><rect x="3" y="3" width="6" height="6" rx="1" /><rect x="15" y="15" width="6" height="6" rx="1" /><path d="M9 6h9v9M6 9v9h9" /></>,
+    settings: <><path d="m10 3-1 3-3 1-3 3v4l3 3 3 1 1 3h4l1-3 3-1 3-3v-4l-3-3-3-1-1-3z" /><circle cx="12" cy="12" r="3" /></>,
+    prompts: <><path d="M5 3h10l4 4v14H5zM9 8h4M9 12h6M9 16h6" /></>,
+    schedules: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
+    audit: <><path d="M4 5h16M4 10h16M4 15h10M4 20h10m3-4 4 3-4 3" /></>,
     "market-research": (
       <>
         <circle cx="10" cy="10" r="6" />
@@ -150,7 +156,7 @@ function Icon({ id, size = 22 }: { id: string; size?: number }) {
       strokeLinejoin="round"
       aria-hidden="true"
     >
-      {paths[id] || paths.manager}
+      {paths[id] || paths[({ products: "product-creator", research: "market-research", approvals: "quality", budgets: "financial-analyst", routes: "learning", agents: "manager", system: "performance" } as Record<string, string>)[id]] || paths.manager}
     </svg>
   );
 }
@@ -173,6 +179,17 @@ function eventText(e: Row) {
     "approval.rejected": "Odrzucono decyzję",
   };
   return labels[e.event] || e.event.replaceAll("_", " ");
+}
+
+function approvalTitle(kind: string) {
+  const labels: Record<string, string> = {
+    workflow_product: "Utworzenie produktu",
+    agent_job: "Wykonanie zadania",
+    prompt_activation: "Aktywacja instrukcji",
+    campaign_activation: "Uruchomienie kampanii",
+    commerce_publication: "Publikacja oferty",
+  };
+  return labels[kind] || kind.replaceAll("_", " ");
 }
 
 function AgentDrawer({
@@ -261,6 +278,7 @@ function AgentDrawer({
           ["instructions", "Instrukcje"],
           ["history", "Historia"],
           ["results", "Wyniki"],
+          ["technical", "Konfiguracja"],
         ].map(([key, label]) => (
           <button
             key={key}
@@ -368,6 +386,10 @@ function AgentDrawer({
                 Brak aktywnego zadania. Agent oczekuje na zlecenie.
               </p>
             )}
+          </>
+        )}
+        {tab === "technical" && (
+          <>
             <h3>Konfiguracja i narzędzia</h3>
             <dl>
               <div>
@@ -490,10 +512,10 @@ export default function CommandCenter({
   const [data, setData] = useState<Row | null>(null),
     [workflowId, setWorkflowId] = useState("");
   const [compact, setCompact] = useState(
-    () => window.matchMedia("(max-width: 800px)").matches,
+    () => window.matchMedia("(max-width: 560px)").matches,
   );
   useEffect(() => {
-    const media = window.matchMedia("(max-width: 800px)");
+    const media = window.matchMedia("(max-width: 560px)");
     const change = () => setCompact(media.matches);
     media.addEventListener("change", change);
     return () => media.removeEventListener("change", change);
@@ -524,6 +546,10 @@ export default function CommandCenter({
   useEffect(() => {
     let disposed = false,
       timer: ReturnType<typeof setTimeout>;
+    // A changed workflow or reconnect starts a snapshot, not a replay of old handoffs.
+    warmed.current = false;
+    seen.current = new Set();
+    setPulses([]);
     async function poll() {
       try {
         const next = await request(
@@ -634,6 +660,14 @@ export default function CommandCenter({
       a.status === "pending" && new Date(a.expires_at).getTime() > Date.now(),
   );
   const mapPositions = compact ? mobilePositions : positions;
+  // Keep the relationship guide static; animate only observed, newly received handoffs.
+  // Include reverse and delegated paths rather than limiting telemetry to the guide.
+  const mapLinks = Array.from(new Map(
+    [...links, ...data.events.filter((e: Row) => e.event === "agent.handoff")
+      .map((e: Row) => [e.details?.source_agent, e.details?.target_agent])]
+      .filter(([from, to]) => mapPositions[from] && mapPositions[to])
+      .map(([from, to]) => [`${from}:${to}`, [from, to]] as [string, string[]]),
+  ).values());
   const matchesAgent = (a: Row) =>
     `${a.name} ${a.model || ""} ${statusNames[a.status] || a.status}`.toLocaleLowerCase("pl-PL").includes(agentQuery.trim().toLocaleLowerCase("pl-PL")) &&
     (agentFilter === "all" || (agentFilter === "active" ? ["running", "queued", "retrying"].includes(a.status) : ["waiting_approval", "failed", "paused"].includes(a.status)));
@@ -674,45 +708,16 @@ export default function CommandCenter({
           </button>
         </p>
       )}
-      <div className="cc-metrics">
-        {[
-          [
-            "Zadania w toku",
-            `${m.running}`,
-            `${m.queued} zadań w kolejce`,
-            "◉",
-          ],
-          [
-            "Zakończone zadania",
-            fmt(m.succeeded),
-            `${fmt(m.jobs)} wszystkich · ${fmt(m.failed)} przerwanych / błędów`,
-            "↗",
-          ],
-          [
-            "Do akceptacji",
-            fmt(m.pending_approvals),
-            "Oczekujące decyzje właściciela",
-            "◇",
-          ],
-          [
-            "Koszt API · USD",
-            usd(m.spent_usd),
-            `${usd(m.held_usd)} zarezerwowane`,
-            "$",
-          ],
-        ].map(([label, value, caption, icon]) => (
-          <article key={label}>
-            <div>
-              <span>{label}</span>
-              <span className="metric-icon">{icon}</span>
-            </div>
-            <strong>{value}</strong>
-            <small>{caption}</small>
-          </article>
-        ))}
+      <div className="os-status-strip" aria-label="Stan operacyjny">
+        <span><i className={stale ? "os-dot" : "os-dot live"} /> Zespół <b>{activeAgents}/{data.agents.length}</b> w pracy</span>
+        <span>Zadania <b>{fmt(m.running)}</b><small>{fmt(m.queued)} w kolejce</small></span>
+        <span>Decyzje <b>{fmt(m.pending_approvals)}</b></span>
+        <span title={`${usd(m.held_usd)} zarezerwowane`}>Koszt API <b>{usd(m.spent_usd)}</b><small>USD</small></span>
+        <button onClick={() => navigate("budgets")}>Finanse ↗</button>
       </div>
-      <div className="cc-main-grid">
-        <section className="panel collaboration-panel">
+      <div className="os-dashboard">
+        <div className="os-left-column">
+<section className="panel collaboration-panel">
           <div className="section-title">
             <div>
               <h2>Mapa współpracy</h2>
@@ -732,7 +737,7 @@ export default function CommandCenter({
               </span>
             </div>
           </div>
-          <div className="map-controls">
+          <details className="os-map-options"><summary>Widok i filtry</summary><div className="map-controls">
             <label className="agent-search">
               <span aria-hidden="true">⌕</span>
               <input aria-label="Szukaj agenta lub modelu" placeholder="Szukaj agenta lub modelu…" value={agentQuery} onChange={(e) => setAgentQuery(e.target.value)} />
@@ -747,11 +752,11 @@ export default function CommandCenter({
               <button aria-pressed={mapView === "list"} onClick={() => setMapView("list")}>Lista</button>
             </div>
           </div>
-          <div className="map-caption">
+          </details><div className="map-caption">
             <span>{matchingAgents.length} / {data.agents.length} agentów · {activeAgents} w pracy</span>
             <span>{stale ? "Dane nieaktualne" : "Stan backendu"} · {data.mode}</span>
           </div>
-          {mapView === "map" && <div className="map-column-labels" aria-hidden="true"><span>JARVIS</span><span>Sygnały i wyniki</span><span>Decyzje</span><span>Realizacja</span></div>}
+
           <div
             className={`map-viewport view-${mapView}`}
             tabIndex={0}
@@ -766,7 +771,7 @@ export default function CommandCenter({
               >
                 <defs>
                   <linearGradient id="map-flow" x1="0" y1="0" x2="1" y2="0">
-                    <stop offset="0%" stopColor="#9575ff" />
+                    <stop offset="0%" stopColor="#69e3d4" />
                     <stop offset="100%" stopColor="#53ddd0" />
                   </linearGradient>
                   <marker
@@ -780,7 +785,7 @@ export default function CommandCenter({
                     <path d="M0 0 6 3 0 6" fill="currentColor" />
                   </marker>
                 </defs>
-                {links.map(([from, to]) => {
+                {mapLinks.map(([from, to]) => {
                   const [x1, y1] = mapPositions[from],
                     [x2, y2] = mapPositions[to];
                   const pulse =
@@ -863,8 +868,8 @@ export default function CommandCenter({
                 <span className="core-symbol">
                   J/B
                 </span>
-                <span>Orkiestracja</span>
-                <strong className="core-count">{stale ? "—" : activeAgents}<small>agentów w pracy</small></strong>
+                <span>JARVIS</span>
+
                 <small>
                   {stale ? "Brak łączności" : pulses.filter((e) => e.until > Date.now()).length ? "Nowe przekazanie" : data.mode}
                 </small>
@@ -874,98 +879,25 @@ export default function CommandCenter({
           {!matchingAgents.length && <p className="map-empty" role="status">Brak agentów spełniających filtry. <button onClick={() => { setAgentQuery(""); setAgentFilter("all"); }}>Wyczyść filtry</button></p>}
           <div className="map-footnote">
             <span>
-              Kliknij agenta, aby zobaczyć zadanie i wyniki.
+              Kliknij agenta, aby zobaczyć szczegóły.
             </span>
-            <span>Ruch = nowe przekazanie</span>
+                <span title="Linie są przewodnikiem relacji; animacja oznacza nowe zdarzenie API.">Ruch = nowe przekazanie</span>
           </div>
         </section>
-        <section className="panel cc-events">
-          <div className="section-title">
-            <div>
-              <h2>Aktywność na żywo</h2>
-            </div>
-            <button
-              className="icon-button"
-              onClick={() => {
-                setFrozenEvents(data.events);
-                setFeedPaused((v) => !v);
-              }}
-              aria-label={feedPaused ? "Wznów dziennik" : "Wstrzymaj dziennik"}
-            >
-              {feedPaused ? "▶" : "Ⅱ"}
-            </button>
-          </div>
-          <div className="event-filters" aria-label="Filtr dziennika">
-            {[
-              ["all", "Wszystkie"],
-              ["handoff", "Przekazania"],
-              ["errors", "Błędy"],
-            ].map(([key, label]) => (
-              <button
-                key={key}
-                aria-pressed={filter === key}
-                onClick={() => setFilter(key)}
-              >
-                {label}
-              </button>
-            ))}
-          </div>
-          {feedPaused && (
-            <p className="subtle">
-              Podgląd dziennika wstrzymany. Procesy nadal pracują.
-            </p>
-          )}
-          <div className="event-list" aria-label="Zdarzenia backendu">
-            {displayedEvents.slice(0, 40).map((e: Row) => (
-              <article
-                className={`event-row ${e.event === "agent.handoff" ? "is-handoff" : ""}`}
-                key={e.id}
-                data-event-id={e.id}
-              >
-                <span className="event-mark">
-                  {e.event === "agent.handoff"
-                    ? "↗"
-                    : /failed|error/.test(e.event)
-                      ? "!"
-                      : "·"}
-                </span>
-                <div>
-                  <strong>{eventText(e)}</strong>
-                  <small>
-                    {names[e.agent_id] || e.actor}
-                    {e.details?.simulation || e.provider === "mock"
-                      ? " · Mock"
-                      : ""}
-                    {e.details?.kind === "control" ? " · sterowanie" : ""}
-                  </small>
-                </div>
-                <time>{time(e.at)}</time>
-              </article>
-            ))}
-            {!displayedEvents.length && (
-              <p className="empty-copy">Brak zdarzeń dla tego filtra.</p>
-            )}
-          </div>
-          <div className="event-footer">
-            {stale ? "Brak aktualizacji" : feedPaused ? "Podgląd wstrzymany" : "Na żywo"}
-            <button onClick={() => navigate("audit")}>Pełny dziennik ↗</button>
-          </div>
-        </section>
-      </div>
-      <section className="panel campaign-strip">
+<section className="panel campaign-strip">
         <div>
-          <h2>Kampania 100 → 10 → 3</h2>
+          <h2>Research → produkty</h2>
           <p>
             {campaign.evidence_coverage} hipotez z obserwacjami
           </p>
         </div>
         <div className="campaign-stages">
           {[
-            ["Research", campaign.screened, 100],
-            ["Pogłębione analizy", campaign.analyzed, 10],
-            ["Produkty z QA", campaign.products, 3],
+            ["Research", campaign.screened, campaign.targets?.[0] ?? 100],
+            ["Analiza", campaign.analyzed, campaign.targets?.[1] ?? 10],
+            ["Produkty z QA", campaign.products, campaign.targets?.[2] ?? 3],
           ].map(([label, value, target]) => (
-            <div key={label as string}>
+            <button key={label as string} onClick={() => navigate(label === "Produkty z QA" ? "products" : "research")}>
               <span>{label}</span>
               <strong>
                 {value}
@@ -976,15 +908,14 @@ export default function CommandCenter({
                 max={target as number}
                 aria-label={label as string}
               />
-            </div>
+            </button>
           ))}
         </div>
         <small>
-          Rzeczywista kampania · wyniki Mock poza postępem.
+          {campaign.id} · tylko wykonania rzeczywiste, bez wyników Mock.
         </small>
       </section>
-      <div className="cc-lower-grid">
-        <section className="panel process-panel">
+<details className="panel process-panel os-process-details"><summary>Proces i niezależne oceny</summary>
           <div className="section-title">
             <div>
               <h2>Wybrana kampania</h2>
@@ -1096,19 +1027,20 @@ export default function CommandCenter({
               .
             </small></details>
           )}
-        </section>
-        <div>
-          <section className="panel compact-approvals">
+        </details>
+        </div>
+        <aside className="os-right-column" aria-label="Decyzje i aktywność">
+<section className="panel compact-approvals">
             <div className="section-title">
               <div>
-                <h2>Kolejka akceptacji</h2>
+                <h2>Do Twojej decyzji</h2>
               </div>
               <span className="queue-count">{pending.length}</span>
             </div>
-            {pending.slice(0, 4).map((a) => (
+            {pending.slice(0, 1).map((a) => (
               <article className="approval-preview" key={a.id}>
                 <div>
-                  <strong>{a.kind.replaceAll("_", " ")}</strong>
+                  <strong>{approvalTitle(a.kind)}</strong>
                   <small>
                     Wygasa {new Date(a.expires_at).toLocaleString("pl-PL")}
                   </small>
@@ -1156,7 +1088,79 @@ export default function CommandCenter({
               Wszystkie decyzje ↗
             </button>
           </section>
-          <details className="panel infrastructure">
+<section className="panel cc-events">
+          <div className="section-title">
+            <div>
+              <h2>Aktywność</h2>
+            </div>
+            <button
+              className="icon-button"
+              onClick={() => {
+                setFrozenEvents(data.events);
+                setFeedPaused((v) => !v);
+              }}
+              aria-label={feedPaused ? "Wznów dziennik" : "Wstrzymaj dziennik"}
+            >
+              {feedPaused ? "▶" : "Ⅱ"}
+            </button>
+          </div>
+          <div className="event-filters" aria-label="Filtr dziennika">
+            {[
+              ["all", "Wszystkie"],
+              ["handoff", "Przekazania"],
+              ["errors", "Błędy"],
+            ].map(([key, label]) => (
+              <button
+                key={key}
+                aria-pressed={filter === key}
+                onClick={() => setFilter(key)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          {feedPaused && (
+            <p className="subtle">
+              Podgląd dziennika wstrzymany. Procesy nadal pracują.
+            </p>
+          )}
+          <div className="event-list" aria-label="Zdarzenia backendu">
+            {displayedEvents.slice(0, 4).map((e: Row) => (
+              <article
+                className={`event-row ${e.event === "agent.handoff" ? "is-handoff" : ""}${/failed|error|expired|rejected/.test(e.event) ? " is-error" : ""}`}
+                key={e.id}
+                data-event-id={e.id}
+              >
+                <span className="event-mark">
+                  {e.event === "agent.handoff"
+                    ? "↗"
+                    : /failed|error/.test(e.event)
+                      ? "!"
+                      : "·"}
+                </span>
+                <div>
+                  <strong>{eventText(e)}</strong>
+                  <small>
+                    {names[e.agent_id] || e.actor}
+                    {e.details?.simulation || e.provider === "mock"
+                      ? " · Mock"
+                      : ""}
+                    {e.details?.kind === "control" ? " · sterowanie" : ""}
+                  </small>
+                </div>
+                <time>{time(e.at)}</time>
+              </article>
+            ))}
+            {!displayedEvents.length && (
+              <p className="empty-copy">Brak zdarzeń dla tego filtra.</p>
+            )}
+          </div>
+          <div className="event-footer">
+            {stale ? "Brak aktualizacji" : feedPaused ? "Podgląd wstrzymany" : "Na żywo"}
+            <button onClick={() => navigate("audit")}>Pełny dziennik ↗</button>
+          </div>
+        </section>
+<details className="panel infrastructure">
             <summary>Stan systemu</summary>
             {[
               ["Backend API", stale ? "offline" : infra.api],
@@ -1184,6 +1188,8 @@ export default function CommandCenter({
                 ? "Heartbeat " + time(infra.last_heartbeat)
                 : "Oczekiwanie na heartbeat"}
             </p>
+            <div className="infra-row"><span>Zadania zakończone</span><strong>{fmt(m.succeeded)} / {fmt(m.jobs)}</strong></div>
+            <div className="infra-row"><span>Przerwane / błędy</span><strong>{fmt(m.failed)}</strong></div>
             <div className="infra-row">
               <span>Średni czas wykonania</span>
               <strong>
@@ -1193,7 +1199,7 @@ export default function CommandCenter({
               </strong>
             </div>
           </details>
-        </div>
+        </aside>
       </div>
       {agent && (
         <AgentDrawer

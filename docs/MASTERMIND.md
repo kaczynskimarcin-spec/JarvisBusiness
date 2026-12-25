@@ -22,13 +22,30 @@ przeszły w pierwszym przebiegu, pozostałe cztery po poprawieniu danych testowy
 i jednoznacznego testu zapisu ponad limit. Ruff zaliczony. Testy DB tylko jarvis_test.
 
 Wdrożono API i worker w DEV/8100; bez nowego DDL, rewizja 0007. Tryb MOCK,
-budżet 0 i wyłączone płatne wywołania pozostają bez zmian. Frontend ma identyczną
-sumę kontrolną jak przed wdrożeniem; zastane zmiany Command OS pozostają poza tym
-wdrożeniem i commitem. Backup DEV i obraz rollbacku są lokalnie w
+budżet 0 i wyłączone płatne wywołania pozostają bez zmian. W odbiorze natywnych narzędzi
+frontend miał identyczną sumę kontrolną jak wcześniej; zmiany Command OS wdrożono
+później osobnym poleceniem, opisanym niżej. Backup DEV i obraz rollbacku są lokalnie w
 `.tools/deployments/native-production/`. Bez pełnej regresji, publikacji i API modeli.
 To odbiór technicznej produkcji, nie jakości estetycznej, fizycznego wydruku ani popytu.
 [Dowody, ograniczenia i pliki odbioru](NATIVE_PRODUCTION.md).
 
+## Frontend Command OS — wdrożony w DEV/8100
+
+2026-12-25 przebudowano zalogowany interfejs według dostarczonego wzorca HTML:
+pięć kategorii, pierścieniowa mapa dziewięciu agentów, kompaktowe statystyki,
+boczna kolumna decyzji/aktywności i osobna konfiguracja. Zachowano istniejące API,
+formularze, uprawnienia, sterowanie, rozróżnienie Mock/real oraz ekran logowania.
+Animacje nadal wynikają wyłącznie z nowych zdarzeń przekazań, bez odtwarzania historii
+po zmianie procesu. Po osobnym poleceniu właściciela wykonano build TypeScript/Vite
+i odtworzono kontenery API oraz workera. DEV działa na http://localhost:8100,
+bez zmiany PostgreSQL/n8n i schematu 0007. Zachowano MOCK, budżet API 0 i wyłączone
+płatne wywołania. Bez automatycznych testów interfejsu, pełnej regresji i odbioru
+przeglądarkowego. [Zakres i kontrakty danych](COMMAND_OS_UI.md).
+
+Przygotowano prywatny podgląd techniczny **Technical preview - Blender tray (Mock)**
+w portfolio Produkty przez istniejący endpoint i kolejkę. STL/GLB/BLEND/PNG są
+rzeczywistymi plikami, oceny modelu są Mock. Lokalne pliki są w
+`artifacts/dev-preview/`; bez publikacji, zmiany budżetów i wznowienia Pilota 001.
 
 ## Routing v1 — wdrożenie DEV i gotowość kampanii API
 

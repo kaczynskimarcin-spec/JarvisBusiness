@@ -1,5 +1,12 @@
 # Architektura JARVIS Business
 
+Frontend Command OS (wdrożony DEV/8100, 2026-12-25): istniejące `main.tsx` i `CommandCenter.tsx`
+otrzymały układ według wzorca HTML, z izolowanymi stylami `command-os.css`.
+Bez zmian architektury backendu i logowania. Rejestry i operacje pozostają przy
+istniejącym kliencie `/v1/*`; mapa i aktywność korzystają z odczytu command-center.
+[Nawigacja, dane i status odbioru](COMMAND_OS_UI.md). Wykonano build TypeScript/Vite
+i uruchomiono zmienione kontenery API/workera; bez pełnej regresji i testów przeglądarkowych.
+
 Routing v1 (wdrożony w DEV/8100, 2026-12-25): `routing_baseline.py` interpretuje
 zatwierdzone preferencje ról/faz, `model_router.py` egzekwuje istniejące bramki,
 a `model_measurements.py` odczytuje kanoniczne koszty, czasy, wyniki i niezależnie
