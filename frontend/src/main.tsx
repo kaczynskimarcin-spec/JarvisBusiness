@@ -703,7 +703,7 @@ function App() {
           </div>
         )}
         {page === "approvals" && (
-          <ApprovalsView approvals={data.approvals} owner={!!owner} busy={busy} perform={action} request={request} />
+          <ApprovalsView approvals={data.approvals} context={{ agents: data.agents, jobs: data.jobs, workflows: data.workflows, artifacts: data.artifacts, schedules: data.schedules, learning: data.learning }} owner={!!owner} busy={busy} perform={action} request={request} />
         )}
         {page === "budgets" && (
           <div className="business-finances">

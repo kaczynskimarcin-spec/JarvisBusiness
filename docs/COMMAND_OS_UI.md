@@ -120,3 +120,35 @@ w sprawdzonym przebiegu i poziomego przepełnienia widoków mobilnych. Błąd ko
 wywołano lokalnym przechwyceniem odczytu, bez zmiany danych. Zrzuty `.tools/ui-final/`.
 Wdrożenie DEV/8100 zachowuje MOCK, budżet API 0 i paid=false. Bez pełnej regresji,
 uruchamiania kampanii, zmian backendu, logowania, uprawnień i akceptacji.
+
+## Karty decyzji — 2026-12-25
+
+Zakładka Decyzje prezentuje cel, zakres, limity kosztów PLN/USD, ograniczenia,
+ryzyka/uwagi, dostępne rekomendacje agentów i termin ważności. Osobne opisy obejmują
+kampanie, zadania AI, produkcję/akceptację produktów, instrukcje i rollback,
+harmonogramy, eskalacje zespołu, ręczne działania Commerce oraz pilotaże,
+aktywacje, wycofania ulepszeń i wnioski Learning. Nieznany typ ma zachowawczy opis
+z jawnym brakiem danych, bez domyślnie przyznawanego zakresu.
+
+Powiązane instrukcje, produkty, oferty, wnioski i oceny są pobierane wyłącznie
+istniejącymi odczytowymi endpointami. Rekomendacje pochodzą z dostępnych zakończonych
+zadań; nie są generowane ani zastępowane oceną UI. Brak danych i błędy odczytu są
+jawne. Opisy ryzyk wynikające z rodzaju zgody są oznaczone jako „Ryzyka i uwagi”,
+odrębnie od rekomendacji agentów. Teksty źródłowe pozostają w oryginalnym języku.
+
+Kwoty oznaczają limit zgody, nie koszt poniesiony. PLN przeliczamy jedynie przy
+kursie przypisanym do zgody/jej kampanii, z jawnymi buforami i informacją o wygasłej
+wycenie. Brak kursu/kwoty to „Nie określono”, nigdy domyślne zero. Dla zatwierdzeń
+bez wywołania modelu osobno opisano zerowy koszt samego zatwierdzenia i osobne
+limity późniejszych zadań. Ręczne wydatki Commerce zachowują walutę źródłową.
+JSON jest wyłącznie w zwiniętych szczegółach technicznych. Historia ładuje kolejne
+karty po dziesięć, bez utraty pozycji. Przyciski, request decyzji, owner/busy/expiry
+oraz autoryzacja backendu pozostają niezmienione; żadnej zgody nie zatwierdzono
+ani nie odrzucono w ramach tej pracy.
+
+Build TypeScript/Vite/Docker zaliczony. Celowany odczytowy odbiór Chromium 1440/390 px:
+JSON domyślnie ukryty i dostępny po rozwinięciu, koszty w dwóch walutach, termin,
+ładowanie historii i istniejące rekomendacje; brak błędów JS/odczytów i mobilnego
+przepełnienia w sprawdzonym przebiegu. Lokalne zrzuty `.tools/decision-ui/`.
+Wdrożenie DEV/8100 w MOCK, budżet 0, płatne wywołania wyłączone. Bez pełnej regresji,
+zmian backendu i mechanizmów autoryzacji.

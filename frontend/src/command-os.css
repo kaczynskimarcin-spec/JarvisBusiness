@@ -397,3 +397,41 @@
   .command-shell .campaign-list-row { grid-template-columns: minmax(0, 1fr) auto; gap: 9px; }
   .command-shell .campaign-controls { grid-column: 1 / -1; justify-content: flex-start; }
 }
+.command-shell .business-approvals .approval-card { padding: 22px 0; }
+.command-shell .business-approvals .approval-card:last-of-type { border-bottom: 0; }
+.command-shell .approval-goal { margin: 12px 0 16px; color: #c4d2da; font-size: 13px; line-height: 1.65; }
+.command-shell .approval-costs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-width: 620px; }
+.command-shell .approval-costs > div { background: #142029; border: 1px solid #293d48; border-radius: 9px; padding: 13px 15px; min-width: 0; }
+.command-shell .approval-costs small { display: block; color: #8d9ea9; font-size: 10px; margin-bottom: 8px; }
+.command-shell .approval-costs strong { color: #d3eee9; font-size: 18px; line-height: 1.4; overflow-wrap: anywhere; }
+.command-shell .approval-cost-note { max-width: 850px; color: #91a0ad; font-size: 11px; line-height: 1.7; margin: 10px 0 20px; }
+.command-shell .approval-description { display: grid; gap: 10px; margin: 0 0 20px; }
+.command-shell .approval-description > div { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 15px; }
+.command-shell .approval-description dt { color: #8e9da8; font-size: 11px; }
+.command-shell .approval-description dd { margin: 0; color: #c4d1da; font-size: 12px; line-height: 1.65; overflow-wrap: anywhere; }
+.command-shell .approval-checks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 22px; }
+.command-shell .approval-checks h4, .command-shell .approval-recommendations h4 { margin: 0 0 8px; color: #b7c8d1; font-size: 12px; font-weight: 600; }
+.command-shell .approval-checks ul, .command-shell .approval-recommendations ul { padding-left: 17px; margin: 0; color: #91a2ae; font-size: 12px; line-height: 1.75; }
+.command-shell .approval-checks li, .command-shell .approval-recommendations li { margin-bottom: 5px; overflow-wrap: anywhere; }
+.command-shell .approval-recommendations { margin-top: 20px; }
+.command-shell .approval-recommendations article { padding: 12px 14px; border-left: 2px solid #487a76; background: #111d23; margin-top: 9px; border-radius: 0 7px 7px 0; }
+.command-shell .approval-recommendations article > div { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin-bottom: 7px; font-size: 12px; }
+.command-shell .approval-recommendations article > div span { color: #83c8ba; }
+.command-shell .approval-recommendations article small { color: #8c9bab; }
+.command-shell .approval-missing { font-size: 11px; color: #8496a3; margin-top: 16px; }
+.command-shell .approval-deadline { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 11px; margin: 18px 0 12px; }
+.command-shell .approval-deadline > span { color: #8799a6; }
+.command-shell .approval-deadline time { color: #c3d1db; }
+.command-shell .approval-card > .actions { margin-top: 16px; }
+.command-shell .approval-reason { margin-top: 14px; font-size: 12px; }
+.command-shell .approval-more { margin-top: 16px; }
+@media (max-width: 560px) {
+  .command-shell .business-approvals .approval-card { padding: 18px 0; }
+  .command-shell .approval-checks { grid-template-columns: 1fr; gap: 16px; }
+  .command-shell .approval-description > div { grid-template-columns: 1fr; gap: 4px; }
+  .command-shell .approval-costs { gap: 8px; }
+  .command-shell .approval-costs > div { padding: 11px; }
+  .command-shell .approval-costs strong { font-size: 15px; }
+}
+.command-shell .approval-description > div { padding: 0; border: 0; background: none; }
+.command-shell .approval-description dd { font-weight: 400; }

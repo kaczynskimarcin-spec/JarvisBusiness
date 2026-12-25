@@ -1,6 +1,8 @@
 ﻿import React, { useEffect, useRef, useState } from "react";
 import { statusNames } from "./CommandCenter";
 import { displayTitle, stageLabels } from "./presentation";
+import ApprovalDetails, { useApprovalContext } from "./ApprovalDetails";
+import { describeApproval, type ApprovalContext } from "./approvalPresentation";
 
 type Row = Record<string, any>;
 type Request = (path: string, body?: unknown, method?: string) => Promise<any>;
@@ -119,23 +121,27 @@ export function ResearchRanking({ request, campaign, sources }: { request: Reque
   </>;
 }
 
-const approvalLabels: Record<string, string> = { product_acceptance: "Akceptacja prototypu", prompt_activation: "Zmiana instrukcji", agent_execution: "Uruchomienie agenta", paid_execution: "Płatne wykonanie", budget: "Budżet", budget_change: "Zmiana budżetu", schedule_activation: "Aktywacja harmonogramu" };
-export function ApprovalsView({ approvals, owner, busy, perform, request }: { approvals: Row[]; owner: boolean; busy: boolean; perform: Perform; request: Request }) {
+export function ApprovalsView({ approvals, owner, busy, perform, request, context = {} }: { approvals: Row[]; owner: boolean; busy: boolean; perform: Perform; request: Request; context?: ApprovalContext }) {
   const [tab, setTab] = useState("pending");
+  const [limit, setLimit] = useState(10);
   const pending = approvals.filter((a) => a.status === "pending" && new Date(a.expires_at).getTime() > Date.now());
   const history = approvals.filter((a) => !pending.includes(a));
   const rows = tab === "pending" ? pending : history;
+  const visible = rows.slice(0, limit);
+  const extra = useApprovalContext(visible, { ...context, approvals }, request);
   return <section className="panel business-approvals">
-    <div className="business-tabs" role="group" aria-label="Widok akceptacji"><button aria-pressed={tab === "pending"} onClick={() => setTab("pending")}>Oczekujące ({pending.length})</button><button aria-pressed={tab === "history"} onClick={() => setTab("history")}>Historia ({history.length})</button></div>
+    <div className="business-tabs" role="group" aria-label="Widok akceptacji"><button aria-pressed={tab === "pending"} onClick={() => { setTab("pending"); setLimit(10); }}>Oczekujące ({pending.length})</button><button aria-pressed={tab === "history"} onClick={() => { setTab("history"); setLimit(10); }}>Historia ({history.length})</button></div>
     {!rows.length && <p className="subtle">{tab === "pending" ? "Brak oczekujących decyzji." : "Historia jest pusta."}</p>}
-    {rows.map((a) => { const expired = a.status === "pending" && new Date(a.expires_at).getTime() <= Date.now(); const payload = a.payload || {}; return <article className="approval-card" key={a.id}>
-      <div className="business-row-heading"><h3>{approvalLabels[a.kind] || "Decyzja właściciela"}</h3><span className={`cc-pill state-${expired ? "expired" : a.status}`}>{label(expired ? "expired" : a.status)}</span></div>
-      <p className="subtle">{String(payload.title || payload.name || payload.agent_id || payload.model || "Decyzja dotyczy wskazanego poniżej zakresu.")}</p>
-      <div className="approval-facts">{[ ["Model", payload.model], ["Limit USD", payload.max_cost_usd], ["Agent", payload.agent_id], ["Wersja", payload.version] ].filter(([, value]) => value != null).map(([name, value]) => <span key={String(name)}>{name}: <strong>{String(value)}</strong></span>)}<span>{tab === "pending" ? "Ważne do" : "Termin"}: {date(a.expires_at)}</span></div>
-      <RawDetails value={{ kind: a.kind, payload: a.payload }} title="Pełny zakres decyzji" />
+    {extra.unavailable && <p className="subtle" role="status">Część powiązanych danych jest niedostępna. Brakujące kwoty i rekomendacje nie zostały uzupełnione.</p>}
+    {visible.map((a) => { const expired = a.status === "pending" && new Date(a.expires_at).getTime() <= Date.now(); const description = describeApproval(a, extra.context); return <article className="approval-card" key={a.id}>
+      <div className="business-row-heading"><h3>{description.title}</h3><span className={`cc-pill state-${expired ? "expired" : a.status}`}>{label(expired ? "expired" : a.status)}</span></div>
+      <ApprovalDetails approval={a} context={extra.context} />
+      <div className="approval-deadline"><span>{tab === "pending" ? "Ważne do" : "Termin ważności"}</span><time dateTime={a.expires_at}>{date(a.expires_at)}</time></div>
+      <RawDetails value={{ kind: a.kind, payload: a.payload }} title="Szczegóły techniczne" />
       {tab === "pending" && <div className="actions"><button className="primary" disabled={!owner || busy || expired} onClick={() => perform(() => request(`approvals/${a.id}/decision`, { decision: "approve", reason: "Owner approval from dashboard for the displayed scope" }))}>Zatwierdź zakres</button><button className="danger" disabled={!owner || busy || expired} onClick={() => perform(() => request(`approvals/${a.id}/decision`, { decision: "reject", reason: "Owner rejected from dashboard" }))}>Odrzuć</button></div>}
-      {a.reason && <blockquote>{a.reason}</blockquote>}
+      {a.reason && <details className="approval-reason"><summary>Uzasadnienie decyzji</summary><p>{a.reason}</p></details>}
     </article>; })}
+    {rows.length > limit && <button className="approval-more" onClick={() => setLimit((value) => value + 10)}>Pokaż kolejne {Math.min(10, rows.length - limit)}</button>}
     {!owner && tab === "pending" && pending.length > 0 && <small className="subtle">Zatwierdzanie wymaga sesji właściciela.</small>}
   </section>;
 }
