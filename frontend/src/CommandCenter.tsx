@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { connectionPath, type MapRect } from "./mapGeometry";
 
 type Row = Record<string, any>;
 type Request = (path: string, body?: unknown, method?: string) => Promise<any>;
@@ -14,21 +15,21 @@ const names: Record<string, string> = {
   learning: "Learning",
 };
 const positions: Record<string, [number, number]> = {
-  manager: [250, 65],
-  "independent-reviewer": [750, 65],
-  "market-research": [150, 195],
-  "financial-analyst": [150, 330],
-  "product-creator": [150, 435],
-  quality: [850, 195],
-  marketing: [850, 330],
-  performance: [850, 435],
-  learning: [500, 435],
+  manager: [280, 65],
+  "independent-reviewer": [720, 65],
+  "market-research": [170, 205],
+  "financial-analyst": [170, 325],
+  "product-creator": [170, 440],
+  quality: [830, 205],
+  marketing: [830, 325],
+  performance: [830, 440],
+  learning: [500, 440],
 };
 const mobilePositions: Record<string, [number, number]> = {
-  "market-research": [250, 50],
-  "financial-analyst": [750, 50],
-  manager: [250, 150],
-  "independent-reviewer": [750, 150],
+  manager: [250, 50],
+  "independent-reviewer": [750, 50],
+  "market-research": [250, 150],
+  "financial-analyst": [750, 150],
   "product-creator": [250, 250],
   quality: [750, 250],
   marketing: [250, 350],
@@ -177,8 +178,20 @@ function eventText(e: Row) {
     "workflow.product_approval_requested": "Wymagana decyzja właściciela",
     "approval.approved": "Zatwierdzono decyzję",
     "approval.rejected": "Odrzucono decyzję",
+    "agent_job.created": "Dodano zadanie agenta",
+    "product.version_created": "Zapisano nową wersję produktu",
+    "product.quality_queued": "Przekazano produkt do kontroli",
+    "product.acceptance_requested": "Produkt oczekuje na akceptację",
+    "product.acceptance_approved": "Zaakceptowano produkt",
+    "campaign.authorized": "Zatwierdzono zakres kampanii",
+    "campaign.completed": "Zakończono kampanię",
+    "job.queued": "Dodano zadanie do kolejki",
+    "job.retrying": "Zaplanowano ponowienie zadania",
+    "job.cancelled": "Anulowano zadanie",
+    "approval.expired": "Upłynął termin decyzji",
   };
-  return labels[e.event] || e.event.replaceAll("_", " ");
+  const families: Record<string, string> = { product: "Aktualizacja produktu", job: "Aktualizacja zadania", agent_job: "Aktualizacja zadania agenta", workflow: "Aktualizacja kampanii", approval: "Aktualizacja decyzji", learning: "Zapisano informacje o rozwoju", prompt: "Aktualizacja instrukcji", research: "Aktualizacja researchu", commerce: "Aktualizacja oferty", budget: "Aktualizacja budżetu", agent: "Aktualizacja agenta" };
+  return labels[e.event] || families[e.event.split(".")[0]] || "Zapisano zdarzenie systemu";
 }
 
 function approvalTitle(kind: string) {
@@ -543,6 +556,34 @@ export default function CommandCenter({
     warmed = useRef(false),
     disconnected = useRef(false);
   const createDialog = useRef<HTMLDialogElement>(null);
+  const mapRef = useRef<HTMLDivElement>(null);
+  const [geometry, setGeometry] = useState<{ cards: Record<string, MapRect>; core?: MapRect }>({ cards: {} });
+  const hasData = Boolean(data);
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || mapView !== "map") return;
+    let active = true;
+    const update = () => {
+      if (!active) return;
+      const bounds = map.getBoundingClientRect();
+      if (!bounds.width || !bounds.height) return;
+      const rect = (element: Element): MapRect => {
+        const r = element.getBoundingClientRect();
+        return { x: (r.left - bounds.left) * 1000 / bounds.width, y: (r.top - bounds.top) * 500 / bounds.height, width: r.width * 1000 / bounds.width, height: r.height * 500 / bounds.height };
+      };
+      const cards = Object.fromEntries([...map.querySelectorAll<HTMLElement>("[data-agent-id]")].map(node => [node.dataset.agentId!, rect(node)]));
+      const core = map.querySelector<HTMLElement>(".map-center-label");
+      const next = { cards, core: core?.offsetWidth ? rect(core) : undefined };
+      setGeometry(old => JSON.stringify(old) === JSON.stringify(next) ? old : next);
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(map);
+    map.querySelectorAll(".agent-node").forEach(node => observer.observe(node));
+    update();
+    document.fonts.ready.then(update);
+    return () => { active = false; observer.disconnect(); };
+  }, [hasData, compact, mapView]);
+  const guidePaths = useMemo(() => Object.fromEntries(links.map(([from, to]) => [`${from}:${to}`, connectionPath(from, to, geometry.cards, geometry.core)])), [geometry]);
   useEffect(() => {
     let disposed = false,
       timer: ReturnType<typeof setTimeout>;
@@ -752,17 +793,14 @@ export default function CommandCenter({
               <button aria-pressed={mapView === "list"} onClick={() => setMapView("list")}>Lista</button>
             </div>
           </div>
-          </details><div className="map-caption">
-            <span>{matchingAgents.length} / {data.agents.length} agentów · {activeAgents} w pracy</span>
-            <span>{stale ? "Dane nieaktualne" : "Stan backendu"} · {data.mode}</span>
-          </div>
+          </details>{(agentQuery || agentFilter !== "all") && <div className="map-caption"><span>Wyświetlono {matchingAgents.length} z {data.agents.length} agentów</span></div>}
 
           <div
             className={`map-viewport view-${mapView}`}
             tabIndex={0}
             aria-label="Interaktywna mapa współpracy dziewięciu agentów"
           >
-            <div className={`agent-map${mapView === "list" ? " agent-list-view" : ""}`} data-testid="agent-map">
+            <div ref={mapRef} className={`agent-map${mapView === "list" ? " agent-list-view" : ""}`} data-testid="agent-map">
               {mapView === "map" && <svg
                 className="connection-layer"
                 viewBox="0 0 1000 500"
@@ -778,7 +816,7 @@ export default function CommandCenter({
                     id="map-arrow"
                     markerWidth="6"
                     markerHeight="6"
-                    refX="5"
+                    refX="6"
                     refY="3"
                     orient="auto"
                   >
@@ -786,8 +824,6 @@ export default function CommandCenter({
                   </marker>
                 </defs>
                 {mapLinks.map(([from, to]) => {
-                  const [x1, y1] = mapPositions[from],
-                    [x2, y2] = mapPositions[to];
                   const pulse =
                     !stale &&
                     pulses.find(
@@ -796,10 +832,8 @@ export default function CommandCenter({
                         e.details.target_agent === to &&
                         e.until > Date.now(),
                     );
-                  const path =
-                    from === to
-                      ? `M${x1 - 45} ${y1} C${x1 - 130} ${y1 - 100} ${x1 + 130} ${y1 - 100} ${x1 + 45} ${y1}`
-                      : `M${x1} ${y1} C${x1 + (x2 - x1) * 0.5} ${y1} ${x1 + (x2 - x1) * 0.5} ${y2} ${x2} ${y2}`;
+                  const path = guidePaths[`${from}:${to}`] ?? connectionPath(from, to, geometry.cards, geometry.core);
+                  if (!path) return null;
                   return (
                     <g
                       key={from + to}
@@ -846,14 +880,15 @@ export default function CommandCenter({
                     }}
                     aria-label={`Otwórz agenta ${a.name}`}
                     data-testid={`agent-node-${a.id}`}
+                    data-agent-id={a.id}
                   >
                     <span className={`node-icon role-${a.id}`}>
                       <Icon id={a.id} />
                     </span>
                     <span className="node-copy">
-                      <strong>{a.name}</strong>
+                      <strong title={a.name}>{a.name}</strong>
                       <code title={a.model || ""}>
-                        {a.model || "Model nieustalony"}
+                        {a.provider === "mock" ? "Mock" : a.model || "Brak modelu"}
                       </code>
                       <span className="node-provider">{a.provider === "mock" ? "Mock · symulacja" : a.provider || "Provider nieustalony"}</span>
                     </span>
@@ -912,8 +947,9 @@ export default function CommandCenter({
           ))}
         </div>
         <small>
-          {campaign.id} · tylko wykonania rzeczywiste, bez wyników Mock.
+          Wyniki rzeczywiste · dane Mock poza postępem.
         </small>
+        <details className="os-campaign-reference"><summary>Identyfikator kampanii</summary><code>{campaign.id}</code></details>
       </section>
 <details className="panel process-panel os-process-details"><summary>Proces i niezależne oceny</summary>
           <div className="section-title">

@@ -503,16 +503,16 @@ export default function Products({
             >
               <ProductThumbnail product={p} request={request} token={token} />
               <strong>{p.title}</strong>
-              <span>
+              <span className="product-file-summary">
                 {p.files.length || 1} plików ·{" "}
-                {p.qa.passed ? "Testy plików OK" : "QA wymaga poprawy"}
+                {p.qa.passed ? "Pliki sprawdzone" : "Wymaga poprawek"}
               </span>
               <span className={"badge " + p.acceptance.status}>
                 {statuses[p.acceptance.status]}
               </span>
               <small>
                 {p.manifest.simulation
-                  ? "MOCK / rzeczywiste pliki"
+                  ? "Mock · rzeczywiste pliki"
                   : "Prototyp"}{" "}
                 · nieopublikowany
               </small>

@@ -84,20 +84,20 @@
 .command-shell .map-caption { font-size: 10px; padding: 0 7px 10px; border: 0; color: var(--os-muted); }
 .command-shell .map-viewport { border-radius: 10px; border: 1px solid #25313c; background: radial-gradient(ellipse at 50% 49%, #153135, #111d25 27%, #0d141c 64%, #0d131b); overflow: auto; }
 .command-shell .collaboration-panel .agent-map { height: 445px; min-width: 0; background-image: radial-gradient(#5f7c9129 .7px, transparent .7px); background-size: 18px 18px; }
-.command-shell .connection-base { stroke: #3e6570; stroke-width: .8; opacity: .5; stroke-dasharray: 3 6; }
+.command-shell .connection-base { stroke: #527984; stroke-width: .9; opacity: .38; stroke-dasharray: 3 5; }
 .command-shell .connection-layer g[data-highlighted="true"] .connection-base { stroke: #8be8dc; opacity: 1; stroke-width: 1.3; }
 .command-shell .connection-layer g[data-muted="true"] { opacity: .16; }
 .command-shell .connection-pulse { stroke: #6be8d5; stroke-width: 1.6; stroke-dasharray: 5 10; filter: drop-shadow(0 0 4px #69e3d477); }
 .command-shell .connection-pulse.control-pulse { stroke: #eab97a; filter: drop-shadow(0 0 3px #eab97a44); }
-.command-shell .agent-node { width: clamp(128px, 26%, 166px); min-height: 76px; padding: 9px 8px 22px; gap: 8px; background: linear-gradient(135deg, #18232d, #121b25); border: 1px solid #30404d; border-radius: 10px; box-shadow: 0 7px 15px #00000030; }
+.command-shell .agent-node { width: 194px; min-height: 92px; padding: 11px 10px 27px; gap: 9px; background: linear-gradient(135deg, #18232d, #121b25); border: 1px solid #30404d; border-radius: 10px; box-shadow: 0 7px 15px #00000030; }
 .command-shell .agent-node:hover { border-color: #6baca6; background: #1a2d32; box-shadow: 0 0 20px #69e3d414; z-index: 4; }
 .command-shell .agent-node:focus-visible { outline-color: #69e3d4; }
 .command-shell .agent-node .node-icon { width: 29px; height: 29px; border: 0; border-radius: 8px; background: #24313f; color: #9eafbf; }
 .command-shell .node-icon svg { width: 19px; height: 19px; }
-.command-shell .node-copy strong { font-size: 11px; font-weight: 590; line-height: 1.4; color: #e9edf2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.command-shell .node-copy code { font-size: 9px; color: #8796a7; margin-top: 4px; }
+.command-shell .node-copy strong { font-size: 12px; font-weight: 590; line-height: 1.35; color: #e9edf2; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: normal; }
+.command-shell .node-copy code { font-size: 10px; color: #9cabb8; margin-top: 5px; }
 .command-shell .node-copy .node-provider { display: none; }
-.command-shell .node-status { left: 45px; bottom: 8px; font-size: 9px; color: #8796a7; }
+.command-shell .node-status { left: 48px; bottom: 9px; font-size: 10px; color: #9cabb8; line-height: 1.2; }
 .command-shell .agent-node.state-running { background: linear-gradient(135deg, #193c3d, #122a2c); border-color: #4caaa0; box-shadow: 0 0 24px #4cdac31c; }
 .command-shell .state-running .node-icon { background: #28524d; color: #8df2e0; }
 .command-shell .state-running .node-status { color: #9eebdf; }
@@ -204,10 +204,10 @@
   .command-shell > main { padding: 20px; }
   .command-shell .os-dashboard { grid-template-columns: minmax(0, 1fr) 265px; gap: 12px; }
   .command-shell .os-left-column, .command-shell .os-right-column { gap: 12px; }
-  .command-shell .agent-node { width: 128px; gap: 6px; padding-inline: 7px; }
+  .command-shell .agent-node { width: 172px; gap: 8px; padding-inline: 10px; }
   .command-shell .agent-node .node-icon { width: 25px; height: 27px; }
-  .command-shell .node-copy strong { font-size: 10px; }
-  .command-shell .node-status { left: 38px; font-size: 8px; }
+  .command-shell .node-copy strong { font-size: 12px; }
+  .command-shell .node-status { left: 43px; font-size: 10px; }
   .command-shell .map-center-label { width: 96px; height: 96px; }
 }
 @media (min-width: 561px) and (max-width: 1040px) {
@@ -223,7 +223,7 @@
   .command-shell .os-dashboard { grid-template-columns: minmax(0, 1fr); }
   .command-shell .os-right-column { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   .command-shell .os-right-column .infrastructure { grid-column: 1 / -1; }
-  .command-shell .agent-node { width: clamp(128px, 26%, 166px); }
+  .command-shell .agent-node { width: 184px; }
   .command-shell .collaboration-panel .agent-map { height: 445px; }
   .command-shell .map-center-label { display: flex; }
   .command-shell .os-status-strip { gap: 10px 14px; }
@@ -255,9 +255,9 @@
   .command-shell .map-legend { font-size: 9px; gap: 7px; }
   .command-shell .collaboration-panel > .section-title { flex-wrap: wrap; gap: 8px; }
   .command-shell .collaboration-panel .agent-map { height: 570px; min-width: 0; }
-  .command-shell .agent-node { width: calc(50% - 14px); min-height: 79px; padding: 9px 7px 23px; gap: 6px; }
-  .command-shell .node-copy strong { font-size: 10px; }
-  .command-shell .node-copy code { font-size: 8px; }
+  .command-shell .agent-node { width: calc(50% - 14px); min-height: 96px; padding: 9px 7px 27px; gap: 6px; }
+  .command-shell .node-copy strong { font-size: 12px; }
+  .command-shell .node-copy code { font-size: 10px; }
   .command-shell .map-center-label { display: none; }
   .command-shell .map-footnote { flex-direction: column; gap: 4px; font-size: 9px; }
   .command-shell .agent-map.agent-list-view { height: auto; min-height: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 10px; gap: 10px; }
@@ -274,3 +274,107 @@
 @media (prefers-reduced-motion: reduce) {
   .command-shell *, .command-shell *::before, .command-shell *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* Shared alignment, readable controls and small-screen gutters. */
+.command-shell button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; line-height: 1.35; }
+.command-shell button svg, .command-shell .node-icon svg { display: block; flex-shrink: 0; }
+.command-shell nav button { justify-content: flex-start; }
+.command-shell nav button > span:first-child { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.command-shell .brand > b { display: flex; align-items: center; justify-content: center; padding: 0; font-size: 17px; letter-spacing: -1px; gap: 2px; }
+.command-shell .brand > b span { margin: 0; }
+.command-shell button.icon-button, .command-shell .header-actions button.os-session-exit { width: 34px; min-width: 34px; height: 34px; padding: 0; display: inline-grid; place-items: center; line-height: 1; }
+.command-shell .header-actions { align-items: center; }
+.command-shell .header-actions .os-refresh { min-height: 34px; }
+.command-shell .os-refresh > span:first-child { font-size: 19px; line-height: 1; }
+.command-shell button:focus-visible, .command-shell summary:focus-visible, .command-shell input:focus-visible, .command-shell select:focus-visible, .command-shell textarea:focus-visible, .command-shell [tabindex="0"]:focus-visible { outline: 2px solid #85eadc; outline-offset: 3px; box-shadow: 0 0 0 4px #69e3d414; }
+.command-shell .agent-node .node-icon { display: grid; place-items: center; line-height: 0; padding: 0; }
+.command-shell .node-copy { flex: 1; min-width: 0; }
+.command-shell .collaboration-panel .agent-map { height: 480px; }
+.command-shell .agent-map.agent-list-view { height: auto; }
+.command-shell .agent-list-view .agent-node { min-height: 92px; }
+.command-shell .os-map-options { margin-bottom: 12px; }
+.command-shell .os-map-options .map-controls { display: flex; flex-wrap: wrap; align-items: center; }
+.command-shell .agent-search { min-width: 150px; flex: 1; }
+.command-shell .map-controls select { max-width: 100%; }
+.command-shell .os-status-strip { font-size: 12px; }
+.command-shell .os-status-strip small, .command-shell .sync-status, .command-shell .business-mode-status { font-size: 11px; }
+.command-shell .campaign-strip > small { display: block; font-size: 11px; }
+.command-shell .os-campaign-reference { margin: 8px 0 0; }
+.command-shell .os-campaign-reference summary { font-size: 10px; font-weight: 400; color: #8796a7; }
+.command-shell .os-campaign-reference code { display: block; overflow-wrap: anywhere; margin-top: 8px; font-size: 11px; }
+.command-shell .event-row time { min-width: 44px; text-align: right; }
+.command-shell .event-row strong { line-height: 1.5; }
+.command-shell .event-row small { font-size: 11px; line-height: 1.45; }
+.command-shell .compact-approvals .empty-copy { padding: 3px 0; }
+.command-shell .compact-approvals > button { min-height: 34px; }
+.command-shell .event-footer { gap: 10px; flex-wrap: wrap; }
+.command-shell .os-settings-card { justify-content: flex-start; min-height: 88px; }
+.command-shell .os-settings-card > span { min-width: 0; }
+.command-shell .os-settings-card strong, .command-shell .os-settings-card small { overflow-wrap: anywhere; }
+.command-shell .os-settings-icon { display: grid; place-items: center; flex-shrink: 0; width: 32px; }
+.command-shell .product-thumbnail { position: relative; }
+.command-shell .product-thumbnail > img { position: absolute; inset: 0; width: 100%; height: 100%; max-height: 100%; display: block; object-fit: contain; }
+.command-shell .product-card { display: grid; text-align: left; justify-content: stretch; }
+.command-shell .product-card > strong { line-height: 1.55; overflow-wrap: anywhere; }
+.command-shell .product-card .product-file-summary { font-size: 11px; line-height: 1.5; }
+.command-shell .product-card > small { font-size: 10px; line-height: 1.5; }
+.command-shell .product-tabs, .command-shell .drawer-tabs { gap: 5px; flex-wrap: wrap; }
+.command-shell .product-tabs button, .command-shell .drawer-tabs button { min-height: 36px; }
+.command-shell .drawer-body { font-size: 13px; }
+.command-shell .drawer-heading h2 { overflow-wrap: anywhere; line-height: 1.4; }
+.command-shell .drawer-status { flex-wrap: wrap; row-gap: 8px; }
+.command-shell .drawer-status code { overflow-wrap: anywhere; }
+.command-shell .instructions-text, .command-shell pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.command-shell .table-wrap { min-width: 0; max-width: 100%; overflow-x: auto; }
+.command-shell td, .command-shell th { vertical-align: middle; }
+.command-shell td { overflow-wrap: anywhere; }
+.command-shell .actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.command-shell .business-toolbar { gap: 12px; align-items: center; }
+.command-shell .business-tabs button, .command-shell .event-filters button { min-height: 30px; }
+.command-shell .business-stage-list > div, .command-shell .campaign-list-row { gap: 12px; }
+.command-shell .approval-facts { gap: 8px 15px; flex-wrap: wrap; }
+.command-shell .approval-facts > span { overflow-wrap: anywhere; }
+@media (min-width: 1500px) {
+  .command-shell .collaboration-panel .agent-map { height: 515px; }
+}
+@media (min-width: 561px) and (max-width: 1040px) {
+  .command-shell nav button { justify-content: center; }
+}
+@media (max-width: 560px) {
+  .command-shell > main > header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 10px; align-items: center; }
+  .command-shell > main > header > div { width: auto; }
+  .command-shell header h1 { font-size: 19px; line-height: 1.35; letter-spacing: -.5px; }
+  .command-shell .header-actions { margin: 0; width: auto; }
+  .command-shell .os-refresh-text { display: none; }
+  .command-shell .header-actions .os-refresh { width: 34px; height: 34px; padding: 0; }
+  .command-shell nav button { justify-content: center; gap: 5px; }
+  .command-shell .collaboration-panel .agent-map { height: 570px; }
+  .command-shell .agent-map.agent-list-view { height: auto; }
+  .command-shell .node-status { left: 38px; font-size: 10px; }
+  .command-shell .map-legend { flex-wrap: wrap; font-size: 10px; }
+  .command-shell .os-map-options .map-controls > * { width: 100%; }
+  .command-shell .map-controls select { padding: 9px; }
+  .command-shell .map-view-toggle { display: flex; }
+  .command-shell .map-view-toggle button { flex: 1; }
+  .command-shell .os-status-strip { font-size: 11px; column-gap: 8px; }
+  .command-shell .business-mode-status { line-height: 1.6; margin-bottom: 10px; }
+  .command-shell .business-mode-status > span:last-child { font-size: 10px; }
+  .command-shell .cc-toolbar { margin-bottom: 12px; }
+  .command-shell .cc-toolbar > button { min-height: 36px; }
+  .command-shell .panel { padding: 15px; }
+  .command-shell .collaboration-panel { padding: 15px 10px 0; }
+  .command-shell .product-preview, .command-shell .product-files { min-width: 0; max-width: 100%; }
+  .command-shell .product-files > div { flex-wrap: wrap; gap: 8px; }
+  .command-shell .product-files code { overflow-wrap: anywhere; }
+  .command-shell .product-tabs button { flex: 1 1 auto; }
+  .command-shell .drawer-heading { padding: 18px; }
+  .command-shell .drawer-heading h2 { font-size: 18px; }
+  .command-shell .drawer-tabs { padding-inline: 18px; }
+  .command-shell .drawer-body { padding: 18px; }
+  .command-shell .os-system-page dl > div { flex-direction: column; gap: 7px; }
+}
+.command-shell .table-wrap { max-height: 65vh; overflow: auto; scrollbar-color: #3a5660 #10171d; }
+.command-shell .table-wrap thead th { position: sticky; top: 0; z-index: 1; background: #111b24; }
+.command-shell .badge.ok { color: #77ded0; background: #15322e; border-color: #27504b; }
+.command-shell .table-wrap table { min-width: 680px; }
+.command-shell .table-wrap th:first-child, .command-shell .table-wrap td:first-child { min-width: 155px; }

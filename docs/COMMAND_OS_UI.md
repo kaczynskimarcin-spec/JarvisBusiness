@@ -71,3 +71,29 @@ w kategorii Produkty. Zawiera rzeczywiste pliki STL, GLB, BLEND i PNG; oznaczeni
 dotyczy decyzji modelu. Pliki można oglądać i pobierać w istniejącym widoku produktu.
 Lokalne kopie modelu i renderu są w ignorowanym `artifacts/dev-preview/`.
 Nie wznowiono Pilota 001, nie zatwierdzono publikacji i nie zwiększono budżetu API.
+
+## Dopracowanie UX/UI — 2026-12-25
+
+Mapa używa wymiarów faktycznie wyświetlanych kart: połączenia biegną wolnymi
+korytarzami, mają zaokrąglone narożniki i kończą się przy krawędziach agentów.
+Zachowano kierunki przekazań, dotychczasowe zdarzenia i animacje wyłącznie nowych
+handoffów. Na telefonie Manager i Reviewer są obok siebie. Nazwy agentów zawijają
+się bez ucinania; oznaczenie Mock pozostaje jawne. Usunięto powtórzony podpis mapy,
+a identyfikator kampanii przeniesiono do rozwijanych szczegółów.
+
+Ujednolicono wyrównanie ikon/przycisków, focus klawiatury, odstępy, nagłówek mobilny,
+zakładki i szczegóły. Dodano czytelne etykiety statusów i zdarzeń, dopasowanie renderu
+do miniatury oraz przewijane długie tabele z nieruchomym nagłówkiem. Tabele zachowują
+czytelne szerokości kolumn na telefonie. Nie zmieniono logowania ani kontraktów API.
+
+Odbiór celowany w Chromium/Playwright obejmował istniejące dane DEV, nawigację,
+mapę/listę, zakładki agenta, focus, Escape/powrót focusu oraz portfolio i podgląd STL.
+Przy szerokościach 320, 390, 768, 1024, 1440 i 1920 px nie stwierdzono uciętych nazw
+ani kolizji ścieżek z kartami. Przejrzano wizualnie zrzuty desktop/tablet/mobile;
+sprawdzono pozostałe kategorie i widoki konfiguracji. Brak błędów JavaScript
+w sprawdzonych przebiegach. Skrypty blokowały zapisy do `/v1/`; nie testowano mutacji
+właściciela, nowych przekazań na żywo ani reconnect. To nie pełna regresja.
+
+Build TypeScript/Vite i obrazu Docker wykonano do wdrożenia API/workera w DEV/8100.
+Zachowano Mock, budżet 0 i wyłączone płatne wywołania. Bez migracji i kosztów API.
+Lokalne zrzuty odbioru: `.tools/ui-polish/` (ignorowane przez Git).

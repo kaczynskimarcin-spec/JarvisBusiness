@@ -1,4 +1,4 @@
-# JARVIS Business — MASTERMIND
+﻿# JARVIS Business — MASTERMIND
 
 Aktualizacja: **2026-12-25**. Ten dokument oddziela wizję, stan DEV, zmiany kodu
 oraz wykonane sprawdzenia. [Historia wdrożeń](history/MASTERMIND_2026-12-24.md)
@@ -32,20 +32,35 @@ To odbiór technicznej produkcji, nie jakości estetycznej, fizycznego wydruku a
 ## Frontend Command OS — wdrożony w DEV/8100
 
 2026-12-25 przebudowano zalogowany interfejs według dostarczonego wzorca HTML:
-pięć kategorii, pierścieniowa mapa dziewięciu agentów, kompaktowe statystyki,
+pięć kategorii, mapa dziewięciu agentów, kompaktowe statystyki,
 boczna kolumna decyzji/aktywności i osobna konfiguracja. Zachowano istniejące API,
 formularze, uprawnienia, sterowanie, rozróżnienie Mock/real oraz ekran logowania.
 Animacje nadal wynikają wyłącznie z nowych zdarzeń przekazań, bez odtwarzania historii
 po zmianie procesu. Po osobnym poleceniu właściciela wykonano build TypeScript/Vite
 i odtworzono kontenery API oraz workera. DEV działa na http://localhost:8100,
 bez zmiany PostgreSQL/n8n i schematu 0007. Zachowano MOCK, budżet API 0 i wyłączone
-płatne wywołania. Bez automatycznych testów interfejsu, pełnej regresji i odbioru
-przeglądarkowego. [Zakres i kontrakty danych](COMMAND_OS_UI.md).
+płatne wywołania. Pierwsze wdrożenie nie obejmowało odbioru przeglądarkowego. [Zakres i kontrakty danych](COMMAND_OS_UI.md).
 
 Przygotowano prywatny podgląd techniczny **Technical preview - Blender tray (Mock)**
 w portfolio Produkty przez istniejący endpoint i kolejkę. STL/GLB/BLEND/PNG są
 rzeczywistymi plikami, oceny modelu są Mock. Lokalne pliki są w
 `artifacts/dev-preview/`; bez publikacji, zmiany budżetów i wznowienia Pilota 001.
+
+## Dopracowanie UX/UI — odbiór przeglądarkowy
+
+2026-12-25 poprawiono rozmieszczenie dziewięciu agentów, routing połączeń według
+wymiarów kart, zawijanie nazw, wyrównanie ikon/przycisków, focus, miniatury produktów,
+odstępy i widoki mobilne. Uproszczono komunikaty oraz ukryto techniczny identyfikator
+kampanii w szczegółach. Długie tabele przewijają się z zachowaniem nagłówków.
+
+Celowany odbiór w Chromium obejmował nawigację, szczegóły agentów, portfolio,
+konfigurację i responsywność 320–1920 px. Bez kolizji kart/połączeń, ucinania nazw
+oraz błędów JavaScript w sprawdzonych przebiegach. Zweryfikowano focus klawiatury,
+Escape i powrót focusu. Wszystkie żądania modyfikujące dane były blokowane przez
+skrypty odbioru; nie uruchamiano kampanii ani operacji właściciela. Build i wdrożenie
+API/workera na localhost:8100; bez zmian backendu, DDL, danych biznesowych i logowania.
+MOCK, budżet 0, płatne API wyłączone. Bez pełnej regresji. Szczegóły i granice odbioru:
+[Command OS UI](COMMAND_OS_UI.md#dopracowanie-uxui--2026-12-25).
 
 ## Routing v1 — wdrożenie DEV i gotowość kampanii API
 

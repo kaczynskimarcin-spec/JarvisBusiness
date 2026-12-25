@@ -1,8 +1,8 @@
-import React, { useEffect, useState } from "react";
+﻿import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./style.css";
 import "./layout.css";
-import CommandCenter, { Icon } from "./CommandCenter";
+import CommandCenter, { Icon, statusNames } from "./CommandCenter";
 import Products from "./Products";
 import { CampaignList, ResearchRanking, ApprovalsView } from "./BusinessViews";
 import "./command.css";
@@ -62,7 +62,8 @@ const empty: Data = {
 const money = (value: unknown) => Number(value || 0).toFixed(4);
 const date = (value: string) => new Date(value).toLocaleString("pl-PL");
 function Badge({ value }: { value: string }) {
-  return <span className={"badge " + value}>{value.replaceAll("_", " ")}</span>;
+  const labels: Record<string, string> = { MOCK: "Mock", LIVE: "Live", APPROVAL_REQUIRED: "Wymagana zgoda", enabled: "Włączony", disabled: "Wyłączony", active: "Aktywny", draft: "Wersja robocza", configured: "Skonfigurowano", blocked: "Zablokowany", ok: "Dostępny" };
+  return <span className={"badge " + value} title={value}>{statusNames[value] || labels[value] || value.replaceAll("_", " ")}</span>;
 }
 function Json({ value }: { value: unknown }) {
   return <pre>{JSON.stringify(value, null, 2)}</pre>;
@@ -371,8 +372,8 @@ function App() {
           </div>
           <div className="header-actions">
             <Badge value={data.system.mode || "Nieustalony"} />
-            <button onClick={() => action(refresh)} disabled={busy}>
-              ↻ Odśwież
+            <button className="os-refresh" aria-label="Odśwież dane" title="Odśwież dane" onClick={() => action(refresh)} disabled={busy}>
+              <span aria-hidden="true">↻</span><span className="os-refresh-text">Odśwież</span>
             </button>
             <span className="workspace-session">{owner ? "Właściciel" : "Operator"}</span>
             <button className="os-session-exit" aria-label="Rozłącz sesję" title="Rozłącz sesję" onClick={() => { setConnected(false); setToken(""); setOwner(""); setData(empty); }}>↪</button>
@@ -725,7 +726,7 @@ function App() {
             <div className="finance-context"><span>Plan pilotażu: <strong>500 PLN</strong> · wymaga osobnej zgody na wydatki.</span><span>Sprzedaż i przychody: brak podłączonych danych.</span></div>
             <section className="panel">
               <h2>Budżety · USD</h2>
-              <div className="table-wrap">
+              <div className="table-wrap" tabIndex={0} role="region" aria-label="Tabela danych">
                 <table>
                   <thead>
                     <tr>
@@ -796,7 +797,7 @@ function App() {
               Trasy OpenAI są domyślnie wyłączone. Wygaśnięcie cennika blokuje
               wykonanie. Ustawienie modelu nie uruchamia API.
             </p>
-            <div className="table-wrap">
+            <div className="table-wrap" tabIndex={0} role="region" aria-label="Tabela danych">
               <table>
                 <thead>
                   <tr>
@@ -1020,7 +1021,7 @@ function App() {
         {page === "audit" && (
           <section className="panel">
             <h2>Trwała historia decyzji i wykonań</h2>
-            <div className="table-wrap">
+            <div className="table-wrap" tabIndex={0} role="region" aria-label="Tabela danych">
               <table>
                 <thead>
                   <tr>
@@ -1068,7 +1069,7 @@ function Empty({ text }: { text: string }) {
 }
 function JobTable({ rows }: { rows: Row[] }) {
   return rows.length ? (
-    <div className="table-wrap">
+    <div className="table-wrap" tabIndex={0} role="region" aria-label="Tabela danych">
       <table>
         <thead>
           <tr>
