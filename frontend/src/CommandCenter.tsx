@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { connectionPath, type MapRect } from "./mapGeometry";
+import { displayTitle } from "./presentation";
 
 type Row = Record<string, any>;
 type Request = (path: string, body?: unknown, method?: string) => Promise<any>;
@@ -92,6 +93,7 @@ function Pill({ status }: { status: string }) {
 }
 export function Icon({ id, size = 22 }: { id: string; size?: number }) {
   const paths: Record<string, React.ReactNode> = {
+    close: <path d="m6 6 12 12M18 6 6 18" />,
     overview: <><path d="m3 11 9-8 9 8M5 10v11h5v-6h4v6h5V10" /></>,
     workflows: <><rect x="3" y="3" width="6" height="6" rx="1" /><rect x="15" y="15" width="6" height="6" rx="1" /><path d="M9 6h9v9M6 9v9h9" /></>,
     settings: <><path d="m10 3-1 3-3 1-3 3v4l3 3 3 1 1 3h4l1-3 3-1 3-3v-4l-3-3-3-1-1-3z" /><circle cx="12" cy="12" r="3" /></>,
@@ -271,11 +273,11 @@ function AgentDrawer({
           <h2>{agent.name}</h2>
         </div>
         <button
-          className="icon-button"
+          className="icon-button close-button"
           onClick={close}
           aria-label="Zamknij szczegóły agenta"
         >
-          ×
+          <Icon id="close" size={16} />
         </button>
       </div>
       <div className="drawer-status">
@@ -547,7 +549,7 @@ export default function CommandCenter({
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
   const [newProcess, setNewProcess] = useState(false),
-    [title, setTitle] = useState("Kampania produktów cyfrowych — Mock");
+    [title, setTitle] = useState("Kampania produktów cyfrowych");
   const [mapView, setMapView] = useState("map");
   const [agentQuery, setAgentQuery] = useState("");
   const [agentFilter, setAgentFilter] = useState("all");
@@ -725,7 +727,7 @@ export default function CommandCenter({
           <small>Odczyt {time(data.observed_at)}</small>
         </div>
         <button className="primary" onClick={() => setNewProcess(true)}>
-          ＋ Nowa kampania · Mock
+          ＋ Nowa kampania
         </button>
       </div>
       {stale && (
@@ -741,11 +743,11 @@ export default function CommandCenter({
         <p role="status" className="notice">
           {notice}
           <button
-            className="icon-button"
+            className="icon-button close-button"
             aria-label="Zamknij komunikat"
             onClick={() => setNotice("")}
           >
-            ×
+            <Icon id="close" size={16} />
           </button>
         </p>
       )}
@@ -887,10 +889,7 @@ export default function CommandCenter({
                     </span>
                     <span className="node-copy">
                       <strong title={a.name}>{a.name}</strong>
-                      <code title={a.model || ""}>
-                        {a.provider === "mock" ? "Mock" : a.model || "Brak modelu"}
-                      </code>
-                      <span className="node-provider">{a.provider === "mock" ? "Mock · symulacja" : a.provider || "Provider nieustalony"}</span>
+                      {a.provider !== "mock" && <code title={a.model || ""}>{a.model || "Brak modelu"}</code>}
                     </span>
                     <span className="node-status">
                       <i />
@@ -906,7 +905,7 @@ export default function CommandCenter({
                 <span>JARVIS</span>
 
                 <small>
-                  {stale ? "Brak łączności" : pulses.filter((e) => e.until > Date.now()).length ? "Nowe przekazanie" : data.mode}
+                  {stale ? "Brak łączności" : pulses.filter((e) => e.until > Date.now()).length ? "Nowe przekazanie" : "Zespół"}
                 </small>
               </div>}
             </div>
@@ -916,7 +915,6 @@ export default function CommandCenter({
             <span>
               Kliknij agenta, aby zobaczyć szczegóły.
             </span>
-                <span title="Linie są przewodnikiem relacji; animacja oznacza nowe zdarzenie API.">Ruch = nowe przekazanie</span>
           </div>
         </section>
 <section className="panel campaign-strip">
@@ -946,10 +944,7 @@ export default function CommandCenter({
             </button>
           ))}
         </div>
-        <small>
-          Wyniki rzeczywiste · dane Mock poza postępem.
-        </small>
-        <details className="os-campaign-reference"><summary>Identyfikator kampanii</summary><code>{campaign.id}</code></details>
+        <details className="os-campaign-reference"><summary>Szczegóły kampanii</summary><small>Postęp obejmuje wyłącznie wyniki rzeczywiste, bez danych testowych.</small><code>{campaign.id}</code></details>
       </section>
 <details className="panel process-panel os-process-details"><summary>Proces i niezależne oceny</summary>
           <div className="section-title">
@@ -968,7 +963,7 @@ export default function CommandCenter({
               <option value="">Najnowszy proces</option>
               {data.workflows.map((flow: Row) => (
                 <option key={flow.id} value={flow.id}>
-                  {flow.title} · {flow.provider}
+                  {displayTitle(flow.title, flow.provider === "mock")}
                 </option>
               ))}
             </select>
@@ -976,9 +971,8 @@ export default function CommandCenter({
           {w ? (
             <>
               <div className="process-summary">
-                <h3>{w.title}</h3>
+                <h3>{displayTitle(w.title, w.provider === "mock")}</h3>
                 <span>
-                  {w.provider === "mock" ? "Mock · symulacja" : w.provider} ·{" "}
                   {w.completed_stages}/{w.total_stages} etapów
                 </span>
               </div>
@@ -1020,8 +1014,7 @@ export default function CommandCenter({
             </>
           ) : (
             <p className="empty-copy">
-              Brak procesów. Możesz uruchomić bezpłatny test zespołu z Mock
-              Provider.
+              Brak kampanii.
             </p>
           )}
           {!owner && <small>Sterowanie wymaga sesji właściciela.</small>}
@@ -1037,13 +1030,9 @@ export default function CommandCenter({
                     <>
                       <Pill status={decision.result.recommendation} />
                       <p>{decision.result.reasons?.[0]}</p>
-                      <small>
-                        {decision.provider === "mock"
-                          ? "Mock · symulacja"
-                          : decision.provider}
-                      </small>
                       <details>
                         <summary>Pełna decyzja</summary>
+                        <small>{decision.provider === "mock" ? "Dane testowe · symulowana ocena" : "Ocena rzeczywista"}</small>
                         <Json value={decision.result} />
                       </details>
                     </>
@@ -1178,9 +1167,6 @@ export default function CommandCenter({
                   <strong>{eventText(e)}</strong>
                   <small>
                     {names[e.agent_id] || e.actor}
-                    {e.details?.simulation || e.provider === "mock"
-                      ? " · Mock"
-                      : ""}
                     {e.details?.kind === "control" ? " · sterowanie" : ""}
                   </small>
                 </div>
@@ -1275,9 +1261,9 @@ export default function CommandCenter({
               });
             }}
           >
-            <h2>Nowa kampania Mock</h2>
+            <h2>Nowa kampania</h2>
             <p>
-              Symulowane oceny AI, rzeczywiste pliki. Bez płatnych wywołań i publikacji.
+              Kampania testowa z rzeczywistymi plikami. Bez wydatków i publikacji.
             </p>
             <label>
               Nazwa kampanii
@@ -1298,7 +1284,7 @@ export default function CommandCenter({
                 className="primary"
                 disabled={busy || title.trim().length < 3}
               >
-                Uruchom Mock
+                Uruchom test
               </button>
             </div>
           </form>

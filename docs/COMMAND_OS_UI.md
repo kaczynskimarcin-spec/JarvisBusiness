@@ -97,3 +97,26 @@ właściciela, nowych przekazań na żywo ani reconnect. To nie pełna regresja.
 Build TypeScript/Vite i obrazu Docker wykonano do wdrożenia API/workera w DEV/8100.
 Zachowano Mock, budżet 0 i wyłączone płatne wywołania. Bez migracji i kosztów API.
 Lokalne zrzuty odbioru: `.tools/ui-polish/` (ignorowane przez Git).
+
+## Uproszczenie widoków produktu — 2026-12-25
+
+Usunięto powtarzane oznaczenia Mock/mock-v1 z centrum, list kampanii, portfolio i
+aktywności. Tryb systemu pozostaje w konfiguracji; pochodzenie ocen, kampanii oraz
+produktów w rozwijanych szczegółach, wraz z oryginalnymi wartościami API. Filtry
+researchu nadal oddzielają wyniki rzeczywiste i testowe. Warstwa prezentacji skraca
+wyłącznie nazwy testowe; nie zmienia zapisanych tytułów, wyników ani kontraktów.
+
+Kampanie mają wyrównany do lewej tytuł i datę, osobną rozwijaną historię i tylko akcje
+odpowiadające uprawnieniom/statusowi. Przed pierwszym startem pilota nie pokazujemy
+zwykłego „Wznów”; bramki budżetowe i dedykowany launcher pozostają bez zmian.
+Przyciski zamknięcia używają tej samej ikony SVG, wymiaru 34×34 i obramowania 1 px.
+Komunikat błędu ma czytelny opis, a szczegóły pozostają rozwijane.
+
+Build TypeScript/Vite/Docker zaliczony. Odczytowy przegląd Chromium na 1440 i 390 px:
+centrum bez widocznych etykiet Mock, X szczegółów agenta i błędu wyśrodkowane
+(przesunięcie środka SVG 0 px), zamykanie działa, brak niedostępnych przycisków
+kampanii, historia dostępna, pochodzenie produktu zachowane. Brak błędów JavaScript
+w sprawdzonym przebiegu i poziomego przepełnienia widoków mobilnych. Błąd komunikatu
+wywołano lokalnym przechwyceniem odczytu, bez zmiany danych. Zrzuty `.tools/ui-final/`.
+Wdrożenie DEV/8100 zachowuje MOCK, budżet API 0 i paid=false. Bez pełnej regresji,
+uruchamiania kampanii, zmian backendu, logowania, uprawnień i akceptacji.

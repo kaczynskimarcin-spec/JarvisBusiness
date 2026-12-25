@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import "./products.css";
 import { statusNames } from "./CommandCenter";
+import { displayTitle } from "./presentation";
 
 type Row = Record<string, any>;
 type Request = (path: string, body?: unknown, method?: string) => Promise<any>;
@@ -502,7 +503,7 @@ export default function Products({
               }}
             >
               <ProductThumbnail product={p} request={request} token={token} />
-              <strong>{p.title}</strong>
+              <strong>{displayTitle(p.title, p.manifest.simulation === true)}</strong>
               <span className="product-file-summary">
                 {p.files.length || 1} plików ·{" "}
                 {p.qa.passed ? "Pliki sprawdzone" : "Wymaga poprawek"}
@@ -510,12 +511,6 @@ export default function Products({
               <span className={"badge " + p.acceptance.status}>
                 {statuses[p.acceptance.status]}
               </span>
-              <small>
-                {p.manifest.simulation
-                  ? "Mock · rzeczywiste pliki"
-                  : "Prototyp"}{" "}
-                · nieopublikowany
-              </small>
             </button>
           ))}
         </aside>}
@@ -525,8 +520,8 @@ export default function Products({
               <div className="product-detail-heading">
                 <div>
                   <button className="portfolio-back" onClick={() => setSelected("")}>← Portfolio</button>
-                  <h3>{product.title}</h3>
-                  <small>{product.manifest.simulation ? "Mock · rzeczywiste pliki, symulowana ocena AI" : "Prototyp"} · nieopublikowany</small>
+                  <h3>{displayTitle(product.title, product.manifest.simulation === true)}</h3>
+                  <details><summary>Pochodzenie produktu</summary><p>{product.manifest.simulation ? "Dane testowe · rzeczywiste pliki, symulowana ocena AI" : "Produkt rzeczywisty"} · nieopublikowany</p><small>{product.title}</small></details>
                 </div>
                 <button
                   disabled={busy}

@@ -372,7 +372,7 @@ function App() {
             <h1>{current[1]}</h1>
           </div>
           <div className="header-actions">
-            <Badge value={data.system.mode || "Nieustalony"} />
+            {(page === "settings" || configurationNavigation.includes(page)) && <Badge value={data.system.mode || "Nieustalony"} />}
             <button className="os-refresh" aria-label="Odśwież dane" title="Odśwież dane" onClick={() => action(refresh)} disabled={busy}>
               <span aria-hidden="true">↻</span><span className="os-refresh-text">Odśwież</span>
             </button>
@@ -380,17 +380,13 @@ function App() {
             <button className="os-session-exit" aria-label="Rozłącz sesję" title="Rozłącz sesję" onClick={() => { setConnected(false); setToken(""); setOwner(""); setData(empty); }}>↪</button>
           </div>
         </header>
-        <div className="business-mode-status" role="status">
-          <span className="mode-indicator" aria-hidden="true" />
-          <strong>{data.system.mode === "LIVE" ? "LIVE" : data.system.mode === "APPROVAL_REQUIRED" ? "Wymagana akceptacja" : data.system.mode === "MOCK" ? "Mock · symulacja AI" : "Tryb nieustalony"}</strong>
-          <span>API: {data.system.paid_calls_enabled ? "wymaga zgody" : "płatne wywołania wyłączone"}</span>
-        </div>
         {error && (
           <div role="alert" className="error">
-            <button aria-label="Zamknij błąd" onClick={() => setError("")}>
-              ×
+            <button className="close-button" aria-label="Zamknij błąd" onClick={() => setError("")}>
+              <Icon id="close" size={16} />
             </button>
-            {error}
+            <span>Nie udało się wykonać operacji. Spróbuj ponownie.</span>
+            <details><summary>Szczegóły</summary>{error}</details>
           </div>
         )}
         {notice && (
@@ -543,7 +539,7 @@ function App() {
             <PilotCampaign request={request} perform={action} owner={!!owner} busy={busy} />
             <CampaignList workflows={data.workflows} request={request} perform={action} owner={!!owner} busy={busy} />
             <details className="panel business-create-campaign">
-              <summary>＋ Nowa kampania · Mock</summary>
+              <summary>＋ Kampania testowa</summary>
             <section className="panel">
               <div className="form-grid">
                 <label>
@@ -593,7 +589,7 @@ function App() {
                   )
                 }
               >
-                Uruchom kampanię Mock
+                Uruchom test
               </button>
             </section>
             </details>

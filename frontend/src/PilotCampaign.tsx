@@ -52,8 +52,8 @@ export default function PilotCampaign({ request, perform, owner, busy }: {
     {data.workflow_id && <p className="subtle">Przygotowano · {data.source_count} źródeł · {data.approval_status === "pending" ? "oczekuje na zgodę budżetową" : data.approval_status === "approved" ? "budżet zatwierdzony" : "zgoda nieaktywna"}</p>}
     {error && <p className="error" role="alert">{error}</p>}
     <div className="actions">
-      <button disabled={!owner || busy || !!data.workflow_id} onClick={() => perform(async () => setData(await request("campaign-pilot/prepare", {})))}>Przygotuj jednorazową kampanię</button>
-      <button className="primary" disabled={!owner || busy || !!error || !data.can_start} onClick={() => perform(async () => { await request("campaign-pilot/start", {}); setData(await request("campaign-pilot")); })}>Uruchom po akceptacji budżetu</button>
+      {owner && !data.workflow_id && <button disabled={busy} onClick={() => perform(async () => setData(await request("campaign-pilot/prepare", {})))}>Przygotuj kampanię</button>}
+      {owner && data.can_start && <button className="primary" disabled={busy || !!error} onClick={() => perform(async () => { await request("campaign-pilot/start", {}); setData(await request("campaign-pilot")); })}>Uruchom kampanię</button>}
       {data.workflow_id && data.blockers.some((code: string) => /expired|changed/.test(code)) && <button disabled={!owner || busy} onClick={() => perform(async () => setData(await request("campaign-pilot/refresh", {})))}>Odśwież plan · nowa zgoda</button>}
     </div>
     {!owner && <p className="subtle">Przygotowanie i uruchomienie wymaga sesji właściciela.</p>}

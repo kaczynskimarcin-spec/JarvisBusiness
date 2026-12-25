@@ -383,3 +383,17 @@
 .command-shell .pilot-cost span { color: #94a4b7; font-size: 12px; }
 .command-shell .pilot-campaign > details { margin-top: 16px; }
 .command-shell .pilot-campaign li { margin-block: 7px; overflow-wrap: anywhere; }
+.command-shell button.close-button { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 34px; width: 34px; min-width: 34px; height: 34px; padding: 0; border: 1px solid #30434e; border-radius: 8px; background: #192731; color: #c9d6dd; line-height: 1; box-sizing: border-box; }
+.command-shell button.close-button svg { display: block; width: 16px; height: 16px; margin: 0; flex: 0 0 16px; }
+.command-shell button.close-button:hover { border-color: #69bdb1; background: #20363e; }
+.command-shell .campaign-select { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 5px; text-align: left; }
+.command-shell .campaign-select small { margin: 0; text-align: left; }
+.command-shell .campaign-list-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; }
+.command-shell .campaign-controls { display: flex; flex-wrap: wrap; gap: 7px; }
+.command-shell .campaign-current > details { margin: 12px 0; }
+.command-shell .product-detail-heading details { margin-top: 10px; }
+.command-shell .product-detail-heading details p { font-size: 12px; }
+@media (max-width: 560px) {
+  .command-shell .campaign-list-row { grid-template-columns: minmax(0, 1fr) auto; gap: 9px; }
+  .command-shell .campaign-controls { grid-column: 1 / -1; justify-content: flex-start; }
+}
