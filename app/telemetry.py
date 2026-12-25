@@ -14,6 +14,7 @@ DEPENDENCIES = {
     "reviewer": [("research", "result"), ("finance", "result")],
     "product": [("research", "result"), ("manager", "result"), ("reviewer", "result")],
     "quality": [("product", "result")],
+    "product_review": [("product", "result"), ("quality", "result")],
     "marketing": [("product", "result"), ("quality", "result")],
     "performance": [("marketing", "control")],
     "learning": [("performance", "result")],

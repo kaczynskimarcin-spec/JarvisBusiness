@@ -74,6 +74,9 @@ def router(factory, settings, authorize, owner):
     from app.commerce_api import router as commerce_router
 
     api.include_router(commerce_router(factory, settings, owner))
+    from app.pilot_campaign import router as pilot_router
+
+    api.include_router(pilot_router(factory, settings, owner))
     owner_only = [Depends(owner)]
 
     @api.get("/capabilities")
@@ -598,6 +601,12 @@ def router(factory, settings, authorize, owner):
                 raise DomainError("terminal_workflow")
             if request.action == "resume" and row.status != "paused":
                 raise DomainError("workflow_not_paused")
+            if request.action == "resume" and row.brief.get("pilot_profile"):
+                from app.pilot_campaign import check_plan
+
+                check_plan(s, row)
+                if not row.brief.get("pilot_started_at"):
+                    raise DomainError("use_pilot_start_after_budget_approval", 403)
             if request.action == "pause" and row.status != "running":
                 raise DomainError("workflow_not_running")
             row.status = {"pause": "paused", "resume": "running", "stop": "stopped"}[request.action]

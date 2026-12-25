@@ -53,11 +53,14 @@ def policy(row):
 
 
 def scope(row):
-    return {
+    value = {
         "id": str(row.id),
         "policy_hash": fingerprint(policy(row).model_dump(mode="json")),
         "deadline": row.deadline.isoformat(),
     }
+    if row.state.get("private_pilot_plan_hash"):
+        value["plan_hash"] = row.state["private_pilot_plan_hash"]
+    return value
 
 
 def request_activation(session, row, *, actor="owner"):
@@ -71,6 +74,8 @@ def request_activation(session, row, *, actor="owner"):
         "execution": policy(row).model_dump(mode="json"),
         "scope": "bounded_campaign_only_no_publication_or_policy_changes",
     }
+    if row.state.get("private_pilot_quote"):
+        payload["private_pilot_quote"] = row.state["private_pilot_quote"]
     existing = session.scalar(
         select(Approval).where(
             Approval.kind == "campaign_execution",
@@ -177,6 +182,10 @@ def admit(session, campaign_id, request):
     row = portfolio(session, campaign_id, lock=True)
     current = check_scope(session, row)
     config = policy(row)
+    if row.state.get("private_pilot_workflow_id"):
+        from app.pilot_campaign import validate_request
+
+        validate_request(session, row, request)
     if request.provider != config.provider:
         raise DomainError("campaign_provider_mismatch", 403)
     if request.max_cost_usd > config.max_job_cost_usd:

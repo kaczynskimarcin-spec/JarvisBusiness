@@ -438,3 +438,22 @@ wyraźnej polityki i zgody; nie dopuszczamy automatycznego mieszania kontekstów
 Najpierw stabilizujemy obecny modularny monolit i kontrakty. Ewentualne wydzielanie Core
 ma być stopniowe, bez przepisywania działającej infrastruktury. W tej iteracji nie dodano
 Personal, usług, frameworków ani nowych granic wdrożeniowych.
+
+## Jednorazowy Pilot API E2E 001 — przygotowany, bez uruchomienia
+
+2026-12-25 przygotowano profil 5 hipotez → 1 analiza → do 1 produktu → QA →
+końcowy Independent Reviewer → prywatna oferta. Zachowano Financial Analyst,
+niezależne pierwsze oceny Managera/Reviewera i osobną zgodę na produkcję.
+Maksymalnie 9 wywołań, bez retry/poprawek/delegacji i publikacji. Proponowany limit
+20 PLN; górna wycena z buforami 15.16 PLN. To odrębny zakres od research-only 10 PLN.
+
+Panel Kampanie pokazuje plan, modele, tokeny, wycenę, źródła i blokady. Przygotowanie
+używa istniejących Workflow/WorkflowStage, ResearchPortfolio, Approval i wspólnego
+budżetu. Nie zmienia domyślnej adaptacyjnej orkiestracji. Start wymaga osobnej zgody
+budżetowej i późniejszej kontrolowanej aktywacji runtime. MOCK/0/paid=false pozostają.
+Przed planem zebrano 28 rzeczywistych obserwacji w pięciu bezpłatnych zapytaniach
+Stack Exchange; niepowiązane wyniki HN odfiltrowano. Obserwacje nie potwierdzają sprzedaży.
+
+Sześć testów celowanych jarvis_test i Ruff zaliczone; build i odczyt panelu w Chromium
+zaliczone. Bez płatnego wykonania, nowego produktu, nowej migracji i pełnej regresji.
+[Plan, koszt i bramki uruchomienia](API_E2E_PILOT.md).

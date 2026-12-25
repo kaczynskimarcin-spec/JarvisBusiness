@@ -4,6 +4,7 @@ import "./style.css";
 import "./layout.css";
 import CommandCenter, { Icon, statusNames } from "./CommandCenter";
 import Products from "./Products";
+import PilotCampaign from "./PilotCampaign";
 import { CampaignList, ResearchRanking, ApprovalsView } from "./BusinessViews";
 import "./command.css";
 import "./login.css";
@@ -539,6 +540,7 @@ function App() {
         )}
         {page === "workflows" && (
           <div className="business-workflows">
+            <PilotCampaign request={request} perform={action} owner={!!owner} busy={busy} />
             <CampaignList workflows={data.workflows} request={request} perform={action} owner={!!owner} busy={busy} />
             <details className="panel business-create-campaign">
               <summary>＋ Nowa kampania · Mock</summary>

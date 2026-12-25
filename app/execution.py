@@ -26,6 +26,7 @@ def enqueue_agent(
     team_task=None,
     evaluation_deadline=None,
     campaign_id=None,
+    authorized_pilot=False,
 ):
     from app.role_contracts import output_contract
     from app.tools import validate_tools
@@ -340,6 +341,11 @@ def enqueue_agent(
     from app.campaign_policy import admit, resolve
 
     campaign_id = resolve(session, request, campaign_id)
+    if campaign_id and not authorized_pilot:
+        from app.campaign_policy import portfolio
+
+        if portfolio(session, campaign_id).state.get("private_pilot_plan_hash"):
+            raise DomainError("pilot_jobs_require_workflow_controller", 403)
     campaign_scope = admit(session, campaign_id, request) if campaign_id else None
     from app.learning_changes import admit_pilot
 

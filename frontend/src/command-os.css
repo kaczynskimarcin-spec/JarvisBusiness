@@ -378,3 +378,8 @@
 .command-shell .badge.ok { color: #77ded0; background: #15322e; border-color: #27504b; }
 .command-shell .table-wrap table { min-width: 680px; }
 .command-shell .table-wrap th:first-child, .command-shell .table-wrap td:first-child { min-width: 155px; }
+.command-shell .pilot-cost { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 20px; margin: 15px 0; }
+.command-shell .pilot-cost strong { color: #77ded0; font-size: 18px; }
+.command-shell .pilot-cost span { color: #94a4b7; font-size: 12px; }
+.command-shell .pilot-campaign > details { margin-top: 16px; }
+.command-shell .pilot-campaign li { margin-block: 7px; overflow-wrap: anywhere; }

@@ -65,7 +65,9 @@ def quote_campaign(campaign, catalog):
     steps = []
     total = Decimal(0)
     for step in campaign["model_steps"]:
-        tier = "economy" if step["phase"] == "screen" else tiers[step["agent_id"]]
+        tier = step.get("profile") or (
+            "economy" if step["phase"] == "screen" else tiers[step["agent_id"]]
+        )
         model = catalog["models"][tier]
         upper = (
             Decimal(step.get("max_input_tokens", 16384)) * Decimal(model["input"]) * Decimal("1.25")

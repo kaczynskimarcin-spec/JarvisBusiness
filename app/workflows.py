@@ -198,7 +198,20 @@ def advance_one(session, workflow, settings):
             return
         if len(jobs) >= workflow.max_steps:
             raise DomainError("workflow_step_limit")
-        agent_id, complexity = STAGES[stage]
+        pilot = workflow.brief.get("pilot_profile")
+        step = (
+            next(
+                (
+                    s
+                    for s in workflow.brief.get("pilot_plan", {}).get("quote", {}).get("steps", [])
+                    if s["phase"] == stage
+                ),
+                None,
+            )
+            if pilot
+            else None
+        )
+        agent_id, complexity = (step["agent_id"], step["complexity"]) if step else STAGES[stage]
         cap = (workflow.max_cost_usd / workflow.max_steps).quantize(
             Decimal("0.00000001"), rounding=ROUND_DOWN
         )
@@ -211,19 +224,37 @@ def advance_one(session, workflow, settings):
             text=json.dumps(context, ensure_ascii=False),
             complexity=complexity,
             provider=workflow.provider,
-            max_cost_usd=cap,
-            max_output_tokens=4096,
+            max_cost_usd=Decimal(step["upper_per_job_usd"]) if step else cap,
+            max_input_tokens=step["max_input_tokens"] if step else None,
+            max_output_tokens=step["max_output_tokens"] if step else 4096,
+            max_attempts=1 if pilot else 3,
             workflow_id=str(workflow.id),
             stage=stage,
             timeout_seconds=240 if stage == "product" else 120,
         )
-        job, created = enqueue_agent(session, request, f"workflow:{workflow.id}:{stage}", settings)
+        job, created = enqueue_agent(
+            session,
+            request,
+            f"workflow:{workflow.id}:{stage}",
+            settings,
+            authorized_pilot=bool(pilot),
+        )
+        if pilot:
+            from app.pilot_campaign import authorize_job
+
+            authorize_job(session, workflow, job, step)
         session.add(WorkflowStage(workflow_id=workflow.id, stage=stage, job_id=job.id))
         if created:
             from app.telemetry import stage_handoffs
 
             stage_handoffs(session, workflow, stage, job, jobs)
         jobs[stage] = job
+
+    if workflow.brief.get("pilot_profile"):
+        from app.pilot_campaign import advance
+
+        advance(session, workflow, jobs, done, submit)
+        return
 
     if workflow.brief.get("purpose") == "strategy":
         if "performance" not in done:

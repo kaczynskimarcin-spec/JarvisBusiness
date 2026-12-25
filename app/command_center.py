@@ -318,6 +318,8 @@ def snapshot(session, settings, workflow_id=None):
             "completed_stages": sum(j.status == "succeeded" for _, j in stages),
             "total_stages": len(team_tasks)
             if selected.brief.get("orchestration") == "adaptive"
+            else len(selected.brief["pilot_plan"]["quote"]["steps"])
+            if selected.brief.get("pilot_profile")
             else 3
             if selected.brief.get("purpose") == "strategy"
             else 5
