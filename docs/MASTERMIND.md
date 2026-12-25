@@ -431,6 +431,9 @@ Research, Product Engine, Commerce, Performance oraz domenowe doświadczenia Lea
 Kampania zachowuje jeden wspólny limit i jawny trace decyzji, produktów oraz wyników.
 
 **JARVIS Personal** pozostaje wyłącznie przyszłą koncepcją. Wymaga osobnego zakresu
+funkcji: przyszła personalizacja oraz zarządzanie całym ekosystemem JARVIS należą
+do JARVIS Personal. To kierunek rozwoju, bez implementacji w obecnym etapie.
+Personal wymaga osobnego zakresu
 danych, sekretów, uprawnień, narzędzi, budżetów i akceptacji. Współdzielenie mechanizmu
 pamięci nie oznacza wspólnego dostępu do danych. Transfer Business ↔ Personal wymaga
 wyraźnej polityki i zgody; nie dopuszczamy automatycznego mieszania kontekstów.
@@ -457,3 +460,81 @@ Stack Exchange; niepowiązane wyniki HN odfiltrowano. Obserwacje nie potwierdzaj
 Sześć testów celowanych jarvis_test i Ruff zaliczone; build i odczyt panelu w Chromium
 zaliczone. Bez płatnego wykonania, nowego produktu, nowej migracji i pełnej regresji.
 [Plan, koszt i bramki uruchomienia](API_E2E_PILOT.md).
+
+### Odczyt gotowości — 2026-12-25, 13:52 Europe/Warsaw
+
+Odczyt istniejącego API, bez uruchamiania zadań: workflow
+`5e20bb1a-9688-4a72-b613-aae777cf4ea4` ma status `stopped`, bez zapisanych etapów.
+`can_start=false`. Zgoda `a500ced4-7a73-4293-aada-0378e66d5e2a` ma status
+`approved` (decyzja właściciela z dashboardu 11:03:37), ważna do 2026-12-25
+17:03:21 Europe/Warsaw. Zgoda dotyczy zamrożonego planu; nie odblokowuje
+zatrzymanego workflow ani płatnego środowiska.
+
+Zakres pozostaje 5 hipotez → 1 analiza z finansami i niezależnymi pierwszymi
+ocenami → maksymalnie 1 produkt → QA → końcowy Reviewer → prywatna oferta.
+14 obserwacji, do 9 wywołań, bez retry/poprawek i publikacji; produkcja wymaga
+oddzielnej akceptacji. Limit właściciela 20 PLN, runtime 3.50138523 USD;
+zamrożona górna wycena 15.1550533376 PLN z buforami, nie nowa wycena rynkowa.
+
+API zgłasza blokady: nieautoryzowane limity agentów i wspólnego budżetu,
+nieaktywne trasy modeli, brak klucza w runtime, wyłączony płatny runtime,
+brak autoryzacji budżetu runtime, brak konfiguracji FX i workera LIVE.
+Blender nie jest zgłaszany jako bloker; ten odczyt nie zastępuje testu produkcji
+ani potwierdzenia dostępu konta OpenAI do modeli.
+
+Dashboard: Kampanie → Pilot API E2E 001 → Zakres, modele i gotowość.
+Przycisk „Uruchom kampanię” pojawia się wyłącznie w sesji właściciela przy
+`can_start=true`. Obecnego zatrzymanego szkicu nie można wznowić zwykłym
+sterowaniem. Po wygaśnięciu/zmianie planu dostępne „Odśwież plan · nowa zgoda”
+zastępuje nieuruchomiony szkic i wymaga ponownej akceptacji; samo odświeżenie
+nie aktywuje wydatków. Przed startem potrzebna jest osobno autoryzowana
+konfiguracja runtime i ponowna kontrola gotowości. W tej iteracji nie zmieniono
+konfiguracji, zgód ani stanu kampanii i nie wykonano płatnych wywołań.
+
+### Gotowość nowego planu — 2026-12-25, po konfiguracji LIVE
+
+Nowszy stan zastępuje powyższy odczyt: na polecenie właściciela aktywowano tylko
+trasy OpenAI wymagane przez dziewięć kroków pilota, limity pojedynczych zadań
+według wyceny oraz wspólny limit systemu i uczestniczących agentów 3.50138523 USD.
+Nie zmieniono uprawnień, narzędzi ani instrukcji. Bezpłatny GET /v1/models
+potwierdził poprawność lokalnego klucza i dostęp do czterech przypiętych modeli;
+nie dowodzi to jeszcze poprawności płatnego wywołania ani dostępnego salda konta.
+Oficjalny cennik OpenAI zweryfikowano ponownie. Najnowsza tabela NBP
+249/A/NBP/2026 z 23 grudnia nadal podaje 4.1542 PLN/USD. Runtime FX ważny do
+2026-12-26 00:00 UTC; ważność samego planu jest krótsza.
+
+DEV API i worker działają w LIVE przez jawny override
+`compose.dashboard-live.yaml`; podstawowy compose pozostaje domyślnie MOCK.
+Klucz i parametry lokalne pozostają w ignorowanym `.env`. Obie usługi healthy.
+Worker ma dostęp do sieci zewnętrznej. Przed aktywacją odczyt nie wykazał
+oczekujących zadań ani aktywnych workflow. Nie uruchomiono kampanii.
+
+Nowy workflow: `2444fc04-10e0-421f-9beb-32ffcc67c248`, status `paused`.
+Nowa zgoda: `5d196ca2-618d-42d9-98c0-51c075dfcd2a`, status `pending`.
+Hash: `d28313ded9aa4dbabb6e928ab425e7438302f09716c01d361dd9ed1ad71e4c6a`.
+Plan ważny do 2026-12-25 19:58:39 Europe/Warsaw, 14 obserwacji, ten sam zakres
+i limit 20 PLN (cap 3.50138523 USD; górna wycena 15.1550533376 PLN).
+Odczyt gotowości zwraca wyłącznie `owner_budget_approval_required`;
+`can_start=false`, 0 etapów i 0 tokenów OpenAI. Stara zgoda nie została
+przeniesiona na nowy plan. Zatrzymany szkic zachowano w historii.
+
+Uruchomienie przez właściciela: Decyzje → zatwierdzenie nowej kampanii i limitu
+20 PLN → Kampanie → Pilot API E2E 001 → „Uruchom kampanię”. Panel odświeża
+gotowość co pięć sekund; przycisk pojawi się po zgodzie, o ile pozostałe warunki
+nadal są spełnione. Osobna zgoda produkcyjna nadal obowiązuje. Bez publikacji.
+Sama konfiguracja LIVE nie stanowi zgody na wydatki; w tej iteracji nie
+zatwierdzono nowego planu ani nie wykonano płatnego żądania.
+
+Ponowne wdrożenie tej konfiguracji:
+`docker compose -f compose.yaml -f compose.dashboard-live.yaml up -d --no-deps --wait api worker`.
+Powrót do domyślnego MOCK: zwykłe `docker compose up -d --no-deps --wait api worker`
+przy lokalnych JARVIS_MODE=MOCK, JARVIS_API_BUDGET=0 i JARVIS_PAID_CALLS_ENABLED=false.
+Nie zmieniano schematu ani nie wykonywano pełnej regresji.
+
+Końcowy odczyt podczas kontroli dashboardu: nowa zgoda ma już status `approved`
+(nie była zatwierdzana przez skrypt tej iteracji), workflow nadal `paused`.
+API zwraca `blockers=[]`, `can_start=true`; Chromium potwierdził widoczny panel
+kampanii i przycisk uruchomienia. Skrypt przeglądarkowy blokował wszystkie metody
+poza GET. Startu nie wykonano. Powyższy stan `pending` dokumentuje moment
+przygotowania, a nie końcowy status. Kontrola kolejki/wywołania po starcie nie
+wchodziła w zakres tej iteracji.

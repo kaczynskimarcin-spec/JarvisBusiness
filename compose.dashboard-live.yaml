@@ -1,0 +1,20 @@
+# Explicit DEV opt-in for the dashboard pilot; normal compose remains MOCK.
+# Preparing this runtime does not approve or start a campaign.
+services:
+  api:
+    environment:
+      JARVIS_MODE: LIVE
+      JARVIS_PAID_CALLS_ENABLED: "true"
+      JARVIS_API_BUDGET: ${JARVIS_CAMPAIGN_USD_CAP:?Set the quoted campaign cap}
+      JARVIS_OPENAI_API_KEY: ${JARVIS_OPENAI_API_KEY:?Set the key locally}
+      JARVIS_USD_PLN_RATE: ${JARVIS_USD_PLN_RATE:?Set verified FX}
+      JARVIS_FX_VALID_UNTIL: ${JARVIS_FX_VALID_UNTIL:?Set FX expiry}
+  worker:
+    networks: [private, local]
+    environment:
+      JARVIS_MODE: LIVE
+      JARVIS_PAID_CALLS_ENABLED: "true"
+      JARVIS_API_BUDGET: ${JARVIS_CAMPAIGN_USD_CAP:?Set the quoted campaign cap}
+      JARVIS_OPENAI_API_KEY: ${JARVIS_OPENAI_API_KEY:?Set the key locally}
+      JARVIS_USD_PLN_RATE: ${JARVIS_USD_PLN_RATE:?Set verified FX}
+      JARVIS_FX_VALID_UNTIL: ${JARVIS_FX_VALID_UNTIL:?Set FX expiry}
