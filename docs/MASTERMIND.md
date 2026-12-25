@@ -5,6 +5,31 @@ oraz wykonane sprawdzenia. [Historia wdrożeń](history/MASTERMIND_2026-12-24.md
 zachowuje poprzednie ustalenia i dowody; nie opisuje automatycznie obecnego kodu.
 Specyfikacja operacyjna: [JARVIS_AGENT_SPEC_v0.1.md](JARVIS_AGENT_SPEC_v0.1.md).
 
+## Natywna produkcja 3D — naprawa i wdrożenie DEV
+
+2026-12-25 naprawiono start Blendera: bufor PulseAudio 64 MiB naruszał limit pliku
+8 MB jeszcze przed wykonaniem receptury. Procesy produkcyjne otrzymują `-noaudio`,
+bez podnoszenia limitów. Osobna warstwa obrazu instaluje systemowy NumPy dla Pythona
+Blendera; zależność uwzględniono też w konfiguracji CI. Obie ścieżki produkcji,
+receptura i deklaratywne CSG, eksportują STL, GLB, kompresowany BLEND i render PNG.
+GLB ma kontrolowaną konwersję jednostek, walidację samowystarczalności, geometrii
+i wymagań produktu oraz obsługę zapisu/typów artefaktów. Adapter Blender ma wersję 2.
+
+Osiem celowanych przypadków sprawdziło rzeczywiste narzędzia Blender/OpenSCAD/CadQuery,
+worker → zapisane artefakty → Quality, odrzucenie uszkodzenia, dobór GLB, zasoby
+zewnętrzne, timeout, izolację sekretów i niezmieniony limit plików. Cztery przypadki
+przeszły w pierwszym przebiegu, pozostałe cztery po poprawieniu danych testowych
+i jednoznacznego testu zapisu ponad limit. Ruff zaliczony. Testy DB tylko jarvis_test.
+
+Wdrożono API i worker w DEV/8100; bez nowego DDL, rewizja 0007. Tryb MOCK,
+budżet 0 i wyłączone płatne wywołania pozostają bez zmian. Frontend ma identyczną
+sumę kontrolną jak przed wdrożeniem; zastane zmiany Command OS pozostają poza tym
+wdrożeniem i commitem. Backup DEV i obraz rollbacku są lokalnie w
+`.tools/deployments/native-production/`. Bez pełnej regresji, publikacji i API modeli.
+To odbiór technicznej produkcji, nie jakości estetycznej, fizycznego wydruku ani popytu.
+[Dowody, ograniczenia i pliki odbioru](NATIVE_PRODUCTION.md).
+
+
 ## Routing v1 — wdrożenie DEV i gotowość kampanii API
 
 2026-12-25 właściciel zatwierdził dobór modeli z raportu jako bazę v1. Sol obsługuje

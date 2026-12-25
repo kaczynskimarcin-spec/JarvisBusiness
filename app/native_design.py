@@ -40,7 +40,7 @@ def cadquery_design(design):
 
 def blender_design(design):
     import bpy
-    from mathutils import Vector
+    from mathutils import Matrix, Vector
 
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete(use_global=False)
@@ -104,6 +104,19 @@ def blender_design(design):
     material = bpy.data.materials.new("Original product")
     material.diffuse_color = (0.08, 0.6, 0.48, 1)
     final.data.materials.append(material)
+    original = final.matrix_world.copy()
+    try:
+        final.matrix_world = Matrix.Scale(0.001, 4) @ original
+        bpy.ops.export_scene.gltf(
+            filepath=str(Path("blender.glb").resolve()),
+            export_format="GLB",
+            use_selection=True,
+            export_animations=False,
+            export_cameras=False,
+            export_lights=False,
+        )
+    finally:
+        final.matrix_world = original
     bpy.ops.object.camera_add(location=center + Vector((1.2, -1.6, 1.4)) * scale)
     camera = bpy.context.object
     camera.rotation_euler = (center - camera.location).to_track_quat("-Z", "Y").to_euler()
@@ -125,7 +138,7 @@ def blender_design(design):
         "PNG",
         str(Path("render.png").resolve()),
     )
-    bpy.ops.wm.save_as_mainfile(filepath=str(Path("tray.blend").resolve()))
+    bpy.ops.wm.save_as_mainfile(filepath=str(Path("tray.blend").resolve()), compress=True)
     bpy.ops.render.render(write_still=True)
 
 

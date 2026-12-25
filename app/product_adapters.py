@@ -168,7 +168,7 @@ def native_files(kind, spec, sandbox):
     )
     sandbox.run(kind, args)
     names = (
-        ("blender.stl", "tray.blend", "render.png")
+        ("blender.stl", "blender.glb", "tray.blend", "render.png")
         if kind == "blender"
         else ("cadquery.stl", "cadquery.step")
     )
@@ -215,11 +215,19 @@ for adapter in (
     ),
     ProductionAdapter(
         "blender",
-        ("stl", "blend", "png"),
-        ("blender.stl", "tray.blend", "render.png", "generate-blender.py", "dimensions.json"),
+        ("stl", "glb", "blend", "png"),
+        (
+            "blender.stl",
+            "blender.glb",
+            "tray.blend",
+            "render.png",
+            "generate-blender.py",
+            "dimensions.json",
+        ),
         lambda p, s, w: native_files("blender", s, w),
         packages=("trimesh", "Pillow"),
         executable="blender",
+        version="2",
     ),
 ):
     from app.dynamic_products import build as build_design

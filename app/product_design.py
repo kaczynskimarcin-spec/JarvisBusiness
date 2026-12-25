@@ -38,9 +38,9 @@ class AcceptanceChecks(StrictModel):
     watertight: bool = True
     required_text: list[str] = Field(default_factory=list, max_length=12)
     visual_criteria: list[str] = Field(default_factory=list, max_length=8)
-    visual_targets: list[Literal["stl", "step", "blend", "svg", "xlsx", "pdf", "html", "n8n"]] = (
-        Field(default_factory=list, max_length=8)
-    )
+    visual_targets: list[
+        Literal["stl", "glb", "step", "blend", "svg", "xlsx", "pdf", "html", "n8n"]
+    ] = Field(default_factory=list, max_length=8)
 
     @model_validator(mode="after")
     def bounded(self):

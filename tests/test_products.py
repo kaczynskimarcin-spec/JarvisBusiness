@@ -203,7 +203,7 @@ def test_product_queue_real_child_files_downloads_previews_and_acceptance(
                 select(Job).where(Job.agent_id == "quality").order_by(Job.created_at.desc())
             )
             context = json.loads(quality_job.payload["text"])
-            assert context["artifact_qa"]["file_count"] == 14
+            assert context["artifact_qa"]["file_count"] == 15
             assert len(quality_job.payload["text"].encode()) < 5000
         for file in product["files"]:
             path = f"/v1/products/{artifact_id}/files/{file['id']}"

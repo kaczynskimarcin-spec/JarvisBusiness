@@ -55,6 +55,11 @@ class ProductSandbox:
         executable = sys.executable if tool == "cadquery" else shutil.which(tool)
         if not executable:
             raise DomainError("product_tool_unavailable_" + tool, 422)
+        if tool == "blender":
+            # Background products never need audio. PulseAudio allocates a 64 MiB
+            # memfd at startup, which violates the intentional 8 MB file limit.
+            # Disable audio instead of weakening limits for generated files.
+            args = ["-noaudio", *args]
         env = {
             "PATH": os.environ.get("PATH", ""),
             "HOME": str(self.directory),

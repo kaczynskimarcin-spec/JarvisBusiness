@@ -15,6 +15,8 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
 COPY requirements.txt ./
 RUN pip install --no-cache-dir --require-hashes -r requirements.txt \
     && groupadd --gid 10001 jarvis && useradd --uid 10001 --gid jarvis --no-create-home jarvis
+RUN apt-get update && apt-get install -y --no-install-recommends python3-numpy \
+    && rm -rf /var/lib/apt/lists/*
 COPY app ./app
 COPY config ./config
 COPY prompts ./prompts

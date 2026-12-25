@@ -34,6 +34,7 @@ def engine_fingerprint():
         "product_specs.py",
         "product_sandbox.py",
         "product_validation.py",
+        "product_glb.py",
         "product_storage.py",
         "product_design.py",
         "dynamic_products.py",

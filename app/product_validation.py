@@ -57,7 +57,13 @@ def validate_file(name, content, spec):
         if not all(checks.values()):
             raise ValueError("Invalid file size")
         suffix = name.rsplit(".", 1)[-1]
-        if suffix == "stl":
+        if suffix == "glb":
+            from app.product_glb import glb_as_stl
+
+            report = validate_file("glb-geometry.stl", glb_as_stl(content), spec)
+            checks.update(self_contained_glb=True, **report["checks"])
+            detail = {**report["details"], "source_units": "meters", "source_up_axis": "Y"}
+        elif suffix == "stl":
             import trimesh
 
             mesh = trimesh.load(io.BytesIO(content), file_type="stl", force="mesh", process=True)

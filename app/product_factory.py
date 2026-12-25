@@ -8,6 +8,7 @@ __all__ = ["NATIVE", "MEDIA", "build_files", "capabilities", "prepare_product"]
 MEDIA = {
     "html": "text/html",
     "stl": "model/stl",
+    "glb": "model/gltf-binary",
     "blend": "application/x-blender",
     "step": "model/step",
     "scad": "text/plain",

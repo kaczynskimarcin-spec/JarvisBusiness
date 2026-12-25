@@ -1,5 +1,9 @@
 # Pracownia produktów — Product Creator i Quality
 
+Naprawa natywnej produkcji 2026-12-25: wyłączone audio Blendera, systemowy NumPy
+dla jego interpretera, eksport i techniczna walidacja GLB obok STL/BLEND/PNG.
+Aktualny odbiór i ograniczenia: [Natywna produkcja](NATIVE_PRODUCTION.md).
+
 ## Dynamiczny Product Engine — zmiana przed wdrożeniem
 
 Dodano projektowanie przez `ProductSpec.design_brief` i deklaratywny `design`,
@@ -22,7 +26,7 @@ parametrycznych generatorów, nie dowolne wykonywanie kodu wygenerowanego przez 
 
 | Format / narzędzie | Rzeczywiste pliki | Kontrola |
 | --- | --- | --- |
-| Blender, CPU | STL, `.blend`, PNG 640×480, źródło Python | Zamknięta siatka, orientacja, wymiary, objętość, niepusty render |
+| Blender, CPU | STL, GLB, `.blend`, PNG 640×480, źródło Python | Zamknięta siatka, orientacja, wymiary, objętość, jednostki GLB i niepusty render |
 | OpenSCAD | Edytowalny SCAD, STL | Siatka i wymiary jak wyżej |
 | CadQuery | STL, STEP, źródło Python | Poprawny solid przed eksportem; porównanie wymiarów i objętości STL |
 | openpyxl | XLSX: Expenses i Instructions | Formuły kwot brutto i sumy, walidacja wejścia, zamrożony nagłówek, brak makr/linków |

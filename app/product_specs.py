@@ -11,7 +11,7 @@ from app.product_design import DesignBrief, ProductDesign
 class ProductRequirements(StrictModel):
     category: Literal["utility_3d", "template", "document", "graphic", "automation", "bundle"]
     deliverables: list[
-        Literal["stl", "step", "blend", "scad", "png", "xlsx", "pdf", "svg", "html", "n8n"]
+        Literal["stl", "glb", "step", "blend", "scad", "png", "xlsx", "pdf", "svg", "html", "n8n"]
     ] = Field(default_factory=list, max_length=10)
     editable: bool = False
     render: bool = False

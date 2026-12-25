@@ -26,7 +26,7 @@ def cadquery_tray(data):
 def blender_tray(data):
     import bmesh
     import bpy
-    from mathutils import Vector
+    from mathutils import Matrix, Vector
 
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete(use_global=False)
@@ -70,6 +70,20 @@ def blender_tray(data):
     material = bpy.data.materials.new("Teal polymer")
     material.diffuse_color = (0.05, 0.55, 0.47, 1)
     obj.data.materials.append(material)
+    # glTF uses meters regardless of Blender's UI unit display; STL stays in mm.
+    original = obj.matrix_world.copy()
+    try:
+        obj.matrix_world = Matrix.Scale(0.001, 4) @ original
+        bpy.ops.export_scene.gltf(
+            filepath=str(Path("blender.glb").resolve()),
+            export_format="GLB",
+            use_selection=True,
+            export_animations=False,
+            export_cameras=False,
+            export_lights=False,
+        )
+    finally:
+        obj.matrix_world = original
     scale = max(w, d, h)
     bpy.ops.object.camera_add(location=(scale * 1.15, -scale * 1.5, scale * 1.3))
     camera = bpy.context.object
@@ -99,7 +113,7 @@ def blender_tray(data):
         )
     scene.render.image_settings.file_format = "PNG"
     scene.render.filepath = str(Path("render.png").resolve())
-    bpy.ops.wm.save_as_mainfile(filepath=str(Path("tray.blend").resolve()))
+    bpy.ops.wm.save_as_mainfile(filepath=str(Path("tray.blend").resolve()), compress=True)
     bpy.ops.render.render(write_still=True)
 
 

@@ -26,7 +26,13 @@ def outputs(adapter):
                 "generate-cadquery.py",
                 "cadquery-preview.png",
             ),
-            "blender": ("blender.stl", "product.blend", "render.png", "generate-blender.py"),
+            "blender": (
+                "blender.stl",
+                "blender.glb",
+                "product.blend",
+                "render.png",
+                "generate-blender.py",
+            ),
         }[adapter],
     }
 
@@ -300,7 +306,7 @@ def build(adapter, product, spec, sandbox):
             )
             sandbox.run(adapter, args)
             names = (
-                ("blender.stl", "render.png")
+                ("blender.stl", "blender.glb", "render.png")
                 if adapter == "blender"
                 else ("cadquery.stl", "cadquery.step")
             )
