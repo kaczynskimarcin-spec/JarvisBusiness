@@ -4,6 +4,7 @@ import "./style.css";
 import "./layout.css";
 import CommandCenter, { Icon, statusNames } from "./CommandCenter";
 import Products from "./Products";
+import CampaignCreate from "./CampaignCreate";
 import PilotCampaign from "./PilotCampaign";
 import { CampaignList, ResearchRanking, ApprovalsView } from "./BusinessViews";
 import "./command.css";
@@ -84,6 +85,9 @@ function App() {
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const [navigationOpen, setNavigationOpen] = useState(false);
+  const [linkedProductId, setLinkedProductId] = useState("");
+  const [linkedCampaignId, setLinkedCampaignId] = useState("");
+  const [campaignTemplate, setCampaignTemplate] = useState<Row | null>(null);
   useEffect(() => {
     setNavigationOpen(false);
   }, [page]);
@@ -96,10 +100,9 @@ function App() {
   const [selected, setSelected] = useState<Row | null>(null),
     [agentId, setAgentId] = useState("manager"),
     [prompts, setPrompts] = useState<Row[]>([]);
-  const [title, setTitle] = useState("Pierwszy eksperyment produktu cyfrowego"),
-    [niches, setNiches] = useState(
-      "szablony dla fotografów, arkusze dla freelancerów",
-    );
+  const [niches, setNiches] = useState(
+    "szablony dla fotografów, arkusze dla freelancerów",
+  );
   const [instruction, setInstruction] = useState(""),
     [note, setNote] = useState(""),
     [jsonInput, setJsonInput] = useState("");
@@ -220,7 +223,6 @@ function App() {
     setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
   const pending = data.approvals.filter((a) => a.status === "pending");
-  const active = data.jobs.filter((j) => j.status === "running");
   const system = data.budgets.find((b) => b.key === "system");
   const current = pages.find((p) => p[0] === page)!;
   const selectedAgent = data.agents.find((a) => a.id === agentId);
@@ -427,6 +429,7 @@ function App() {
             request={request}
             owner={!!owner}
             approvals={data.approvals}
+            context={{ agents: data.agents, jobs: data.jobs, workflows: data.workflows, artifacts: data.artifacts, schedules: data.schedules, learning: data.learning }}
             onChanged={refresh}
             navigate={(target, id) => {
               if (id) setAgentId(id);
@@ -438,6 +441,9 @@ function App() {
         )}
         {page === "products" && (
           <Products
+            initialProductId={linkedProductId}
+            workflows={data.workflows}
+            onOpenCampaign={(id) => { setLinkedCampaignId(id); setPage("workflows"); }}
             request={request}
             token={token}
             owner={!!owner}
@@ -536,63 +542,9 @@ function App() {
         )}
         {page === "workflows" && (
           <div className="business-workflows">
-            <PilotCampaign request={request} perform={action} owner={!!owner} busy={busy} />
-            <CampaignList workflows={data.workflows} request={request} perform={action} owner={!!owner} busy={busy} />
-            <details className="panel business-create-campaign">
-              <summary>＋ Kampania testowa</summary>
-            <section className="panel">
-              <div className="form-grid">
-                <label>
-                  Nazwa eksperymentu
-                  <input
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                  />
-                </label>
-                <label>
-                  Nisze do zbadania <small>oddziel przecinkiem</small>
-                  <input
-                    value={niches}
-                    onChange={(e) => setNiches(e.target.value)}
-                  />
-                </label>
-              </div>
-              <details>
-                <summary>Założenia finansowe i parametry eksperymentu</summary>
-                <p className="subtle">
-                  Brakujące koszty pozostaną nieznane. Domyślne wykonanie jest
-                  bezpłatną symulacją.
-                </p>
-                <textarea
-                  aria-label="Parametry eksperymentu JSON"
-                  rows={8}
-                  placeholder={
-                    '{"economics":{"price":"39","fee_fraction":"0.1"},"feedback":[],"performance":[]}'
-                  }
-                  value={jsonInput}
-                  onChange={(e) => setJsonInput(e.target.value)}
-                />
-              </details>
-              <button
-                className="primary"
-                disabled={busy}
-                onClick={() =>
-                  action(() =>
-                    request("workflows", {
-                      title,
-                      niches: niches
-                        .split(",")
-                        .map((s) => s.trim())
-                        .filter(Boolean),
-                      ...(jsonInput ? JSON.parse(jsonInput) : {}),
-                    }),
-                  )
-                }
-              >
-                Uruchom test
-              </button>
-            </section>
-            </details>
+            <CampaignCreate request={request} owner={!!owner} busy={busy} perform={action} template={campaignTemplate} onCreated={(id) => { setLinkedCampaignId(id); setCampaignTemplate(null); }} />
+            <details className="panel"><summary>Plan kampanii API · zgody i wycena</summary><PilotCampaign request={request} perform={action} owner={!!owner} busy={busy} onSelect={setLinkedCampaignId} /></details>
+            <CampaignList workflows={data.workflows} initialCampaignId={linkedCampaignId} onOpenProduct={(id) => { setLinkedProductId(id); setPage("products"); }} onDecisions={() => setPage("approvals")} onNewFrom={setCampaignTemplate} request={request} perform={action} owner={!!owner} busy={busy} />
           </div>
         )}
         {page === "research" && (
@@ -1063,40 +1015,6 @@ function Empty({ text }: { text: string }) {
       <span>◇</span>
       <p>{text}</p>
     </div>
-  );
-}
-function JobTable({ rows }: { rows: Row[] }) {
-  return rows.length ? (
-    <div className="table-wrap" tabIndex={0} role="region" aria-label="Tabela danych">
-      <table>
-        <thead>
-          <tr>
-            <th>Zadanie</th>
-            <th>Agent</th>
-            <th>Stan</th>
-            <th>Próby</th>
-            <th>Utworzono</th>
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((j) => (
-            <tr key={j.id}>
-              <td className="mono">{j.id.slice(0, 12)}</td>
-              <td>{j.agent_id || j.kind}</td>
-              <td>
-                <Badge value={j.status} />
-              </td>
-              <td>
-                {j.attempts}/{j.max_attempts}
-              </td>
-              <td>{date(j.created_at)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  ) : (
-    <Empty text="Historia pojawi się po pierwszym zadaniu." />
   );
 }
 createRoot(document.getElementById("root")!).render(<App />);

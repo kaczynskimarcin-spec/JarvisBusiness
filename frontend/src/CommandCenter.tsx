@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { connectionPath, type MapRect } from "./mapGeometry";
 import { displayTitle } from "./presentation";
+import WorkflowActions from "./WorkflowActions";
+import { ApprovalCard, useApprovalContext } from "./ApprovalDetails";
+import type { ApprovalContext } from "./approvalPresentation";
 
 type Row = Record<string, any>;
 type Request = (path: string, body?: unknown, method?: string) => Promise<any>;
@@ -79,7 +82,6 @@ export const statusNames: Record<string, string> = {
 const fmt = (n: unknown) => Number(n || 0).toLocaleString("pl-PL");
 const usd = (n: unknown) => "$" + Number(n || 0).toFixed(4);
 const time = (v: string) => new Date(v).toLocaleTimeString("pl-PL");
-const terminal = ["completed", "stopped", "failed", "succeeded"];
 function Json({ value }: { value: unknown }) {
   return <pre>{JSON.stringify(value, null, 2)}</pre>;
 }
@@ -194,17 +196,6 @@ function eventText(e: Row) {
   };
   const families: Record<string, string> = { product: "Aktualizacja produktu", job: "Aktualizacja zadania", agent_job: "Aktualizacja zadania agenta", workflow: "Aktualizacja kampanii", approval: "Aktualizacja decyzji", learning: "Zapisano informacje o rozwoju", prompt: "Aktualizacja instrukcji", research: "Aktualizacja researchu", commerce: "Aktualizacja oferty", budget: "Aktualizacja budżetu", agent: "Aktualizacja agenta" };
   return labels[e.event] || families[e.event.split(".")[0]] || "Zapisano zdarzenie systemu";
-}
-
-function approvalTitle(kind: string) {
-  const labels: Record<string, string> = {
-    workflow_product: "Utworzenie produktu",
-    agent_job: "Wykonanie zadania",
-    prompt_activation: "Aktywacja instrukcji",
-    campaign_activation: "Uruchomienie kampanii",
-    commerce_publication: "Publikacja oferty",
-  };
-  return labels[kind] || kind.replaceAll("_", " ");
 }
 
 function AgentDrawer({
@@ -515,15 +506,21 @@ export default function CommandCenter({
   request,
   owner,
   approvals,
+  context = {},
   onChanged,
   navigate,
 }: {
   request: Request;
   owner: boolean;
   approvals: Row[];
+  context?: ApprovalContext;
   onChanged: () => Promise<void>;
   navigate: (page: string, agentId?: string) => void;
 }) {
+  const approvalContext = useApprovalContext(
+    approvals.filter((a) => a.status === "pending" && new Date(a.expires_at).getTime() > Date.now()).slice(0, 1),
+    { ...context, approvals }, request,
+  );
   const [data, setData] = useState<Row | null>(null),
     [workflowId, setWorkflowId] = useState("");
   const [compact, setCompact] = useState(
@@ -981,35 +978,7 @@ export default function CommandCenter({
                 value={w.completed_stages}
                 aria-label="Postęp wybranego procesu"
               />
-              <div className="actions">
-                <button
-                  disabled={
-                    !owner || busy || !["running", "paused"].includes(w.status)
-                  }
-                  onClick={() =>
-                    perform(() =>
-                      request(`workflows/${w.id}/control`, {
-                        action: w.status === "paused" ? "resume" : "pause",
-                      }),
-                    )
-                  }
-                >
-                  {w.status === "paused"
-                    ? "▶ Wznów proces"
-                    : "Ⅱ Wstrzymaj proces"}
-                </button>
-                <button
-                  className="danger"
-                  disabled={!owner || busy || terminal.includes(w.status)}
-                  onClick={() =>
-                    perform(() =>
-                      request(`workflows/${w.id}/control`, { action: "stop" }),
-                    )
-                  }
-                >
-                  ■ Zatrzymaj proces
-                </button>
-              </div>
+              <WorkflowActions key={w.id} id={w.id} request={request} owner={owner} busy={busy} perform={perform} onDecisions={() => navigate("approvals")} />
               <details><summary>Jak działa wstrzymanie?</summary><p>Blokuje kolejne etapy. Bieżące ograniczone wywołanie może się zakończyć.</p></details>
             </>
           ) : (
@@ -1062,50 +1031,8 @@ export default function CommandCenter({
               </div>
               <span className="queue-count">{pending.length}</span>
             </div>
-            {pending.slice(0, 1).map((a) => (
-              <article className="approval-preview" key={a.id}>
-                <div>
-                  <strong>{approvalTitle(a.kind)}</strong>
-                  <small>
-                    Wygasa {new Date(a.expires_at).toLocaleString("pl-PL")}
-                  </small>
-                </div>
-                <details>
-                  <summary>Zakres decyzji</summary>
-                  <Json value={a.payload} />
-                </details>
-                <div className="actions">
-                  <button
-                    disabled={!owner || busy}
-                    onClick={() =>
-                      perform(() =>
-                        request(`approvals/${a.id}/decision`, {
-                          decision: "approve",
-                          reason:
-                            "Owner acceptance of the displayed scope from command center",
-                        }),
-                      )
-                    }
-                  >
-                    Zatwierdź
-                  </button>
-                  <button
-                    disabled={!owner || busy}
-                    onClick={() =>
-                      perform(() =>
-                        request(`approvals/${a.id}/decision`, {
-                          decision: "reject",
-                          reason:
-                            "Owner rejected the displayed scope from command center",
-                        }),
-                      )
-                    }
-                  >
-                    Odrzuć
-                  </button>
-                </div>
-              </article>
-            ))}
+            {approvalContext.unavailable && <p className="subtle">Część powiązanych danych jest niedostępna.</p>}
+            {pending.slice(0, 1).map((a) => <ApprovalCard key={a.id} compact approval={a} context={approvalContext.context} owner={owner} busy={busy} onDecision={(decision) => perform(() => request(`approvals/${a.id}/decision`, { decision, reason: decision === "approve" ? "Właściciel zatwierdził przedstawiony zakres w dashboardzie." : "Właściciel odrzucił przedstawiony zakres w dashboardzie." }))} />)}
             {!pending.length && (
               <p className="empty-copy">Brak oczekujących decyzji.</p>
             )}
@@ -1253,6 +1180,7 @@ export default function CommandCenter({
                   title,
                   niches: ["utility 3d accessories", "creator templates"],
                   provider: "mock",
+                  start_paused: true,
                   max_cost_usd: "0",
                   research_mode: "cached",
                 });
@@ -1284,7 +1212,7 @@ export default function CommandCenter({
                 className="primary"
                 disabled={busy || title.trim().length < 3}
               >
-                Uruchom test
+                Utwórz wersję roboczą
               </button>
             </div>
           </form>

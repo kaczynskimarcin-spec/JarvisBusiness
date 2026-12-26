@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { stageLabels } from "./presentation";
 
 type Row = Record<string, any>;
 type Request = (path: string, body?: unknown, method?: string) => Promise<any>;
@@ -21,9 +22,10 @@ const blockers: Record<string, string> = {
   blender_not_available: "Blender niedostępny w środowisku wykonania",
   live_worker_not_ready: "Worker API czeka na aktywację po zgodzie",
 };
-export default function PilotCampaign({ request, perform, owner, busy }: {
+export default function PilotCampaign({ request, perform, owner, busy, onSelect }: {
   request: Request; perform: (fn: () => Promise<unknown>) => Promise<void>;
   owner: boolean; busy: boolean;
+  onSelect?: (id: string) => void;
 }) {
   const [data, setData] = useState<Row | null>(null);
   const [error, setError] = useState("");
@@ -45,16 +47,17 @@ export default function PilotCampaign({ request, perform, owner, busy }: {
   if (!data) return <section className="panel" role="status">{error || "Pobieranie planu kampanii…"}</section>;
   const q = data.quote;
   return <section className="panel pilot-campaign">
-    <div className="business-row-heading"><h2>Pilot API E2E 001</h2><span className="origin-tag">Plan · bez publikacji</span></div>
-    <p>5 hipotez → 1 analiza → do 1 produktu → QA → Independent Reviewer → oferta</p>
+    <div className="business-row-heading"><h2>{data.title}</h2><span className="origin-tag">Plan · bez publikacji</span></div>
+    {data.integration_test && <p className="subtle">TEST integracji: Luna, realne pliki, bez walidacji biznesowej.</p>}
+    {data.resume ? <p className="subtle">Kontynuacja tej samej kampanii: zachowano {data.resume.preserved_stage_count} wyników i koszt {data.resume.spent_usd} USD. Pozostały budżet: {data.resume.remaining_budget_usd} USD. Limit 1 PLN nadal obejmuje wszystkie próby.</p> : q.previous_workflow_id && <p className="subtle">Nowy przebieg po błędzie. Limit 1 PLN obejmuje poprzedni koszt {q.previous_cost_usd} USD. Historia poprzedniej próby pozostaje zachowana.</p>}
+    <p>{data.resume ? q.steps.map((step: Row) => stageLabels[step.phase] || "Zadanie zespołu").join(" → ") : "5 hipotez → 1 analiza → do 1 produktu → QA → Independent Reviewer → oferta"}</p>
     <div className="pilot-cost"><strong>Maksymalny budżet: {q.proposed_limit_pln} PLN</strong><span>Górna wycena: {Number(q.buffered_upper_pln).toFixed(2)} PLN z buforami</span></div>
     <p className="subtle">Do {q.maximum_model_requests} wywołań, bez ponowień i poprawek. Produkcja wymaga osobnej zgody. Brak dowodów, negatywne QA lub veto Reviewera zatrzymują przebieg.</p>
     {data.workflow_id && <p className="subtle">Przygotowano · {data.source_count} źródeł · {data.approval_status === "pending" ? "oczekuje na zgodę budżetową" : data.approval_status === "approved" ? "budżet zatwierdzony" : "zgoda nieaktywna"}</p>}
     {error && <p className="error" role="alert">{error}</p>}
     <div className="actions">
       {owner && !data.workflow_id && <button disabled={busy} onClick={() => perform(async () => setData(await request("campaign-pilot/prepare", {})))}>Przygotuj kampanię</button>}
-      {owner && data.can_start && <button className="primary" disabled={busy || !!error} onClick={() => perform(async () => { await request("campaign-pilot/start", {}); setData(await request("campaign-pilot")); })}>Uruchom kampanię</button>}
-      {data.workflow_id && data.blockers.some((code: string) => /expired|changed/.test(code)) && <button disabled={!owner || busy} onClick={() => perform(async () => setData(await request("campaign-pilot/refresh", {})))}>Odśwież plan · nowa zgoda</button>}
+      {data.workflow_id && onSelect && <button onClick={() => onSelect(data.workflow_id)}>Otwórz kampanię i dostępne działania</button>}
     </div>
     {!owner && <p className="subtle">Przygotowanie i uruchomienie wymaga sesji właściciela.</p>}
     <details><summary>Zakres, modele i gotowość</summary>

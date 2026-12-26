@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   describeApproval,
   money,
@@ -27,6 +27,13 @@ export function useApprovalContext(
       typeof id === "string" && /^[0-9a-f-]{36}$/i.test(id);
     for (const row of rows) {
       const p = row.payload || {};
+      const workflowId = p.workflow_id || p.resume?.workflow_id ||
+        (context.workflows || []).find((w) => p.id && w.brief?.research_portfolio_id === p.id)?.id ||
+        (context.jobs || []).find((j) => j.id === row.job_id)?.execution_snapshot?.workflow_id;
+      if (uuid(workflowId)) {
+        add(`workflows/${workflowId}`, "workflows");
+        if (p.task_ids?.length || p.creation_tasks?.length) add(`workflows/${workflowId}/tasks`, "tasks");
+      }
       for (const id of [
         p.manager_job,
         p.reviewer_job,
@@ -50,24 +57,28 @@ export function useApprovalContext(
       const results = await Promise.allSettled(
         [...paths].map(async ([path, group]) => {
           const data = await api.current(path);
-          return { path, group, data: Array.isArray(data) ? data : [data] };
+          return { path, group, data: group === "tasks" ? data.tasks || [] : Array.isArray(data) ? data : [data] };
         }),
       );
       const reviewIds = new Set<string>();
+      const relatedPaths = new Map<string, string>();
       results.forEach((result) => {
         if (result.status !== "fulfilled") return;
         for (const row of result.value.data) {
-          const id = row.content?.reviewer_job_id;
-          if (uuid(id) && !(context.jobs || []).some((j) => j.id === id))
-            reviewIds.add(id);
+          for (const id of [row.content?.reviewer_job_id, row.evaluation?.reviewer_job_id]) {
+            if (uuid(id) && !(context.jobs || []).some((j) => j.id === id)) reviewIds.add(id);
+          }
+          const workflowId = row.execution_snapshot?.workflow_id;
+          if (uuid(workflowId) && !paths.has(`workflows/${workflowId}`)) relatedPaths.set(`workflows/${workflowId}`, "workflows");
+          const artifactId = row.artifact_id || row.result?.artifact_id || row.snapshot?.facts?.artifact_id;
+          if (uuid(artifactId) && !paths.has(`products/${artifactId}`)) relatedPaths.set(`products/${artifactId}`, "products");
         }
       });
       const reviews = await Promise.allSettled(
-        [...reviewIds].map(async (id) => ({
-          path: `jobs/${id}`,
-          group: "jobs",
-          data: [await api.current(`jobs/${id}`)],
-        })),
+        [...[...reviewIds].map((id) => [`jobs/${id}`, "jobs"]), ...relatedPaths].map(async ([path, group]) => {
+          const data = await api.current(path);
+          return { path, group, data: Array.isArray(data) ? data : [data] };
+        }),
       );
       if (!active) return;
       const next: Record<string, Row[]> = {};
@@ -89,7 +100,7 @@ export function useApprovalContext(
   for (const [group, data] of Object.entries(resources)) {
     merged[group] = [
       ...new Map(
-        [...data, ...(context[group] || [])].map((r) => [r.id, r]),
+        [...(context[group] || []), ...data].map((r) => [r.id, r]),
       ).values(),
     ];
   }
@@ -108,6 +119,7 @@ export default function ApprovalDetails({
   return (
     <>
       <p className="approval-goal">{d.goal}</p>
+      <dl className="approval-description"><div><dt>Dlaczego teraz</dt><dd>{d.reason}</dd></div></dl>
       <div className="approval-costs" aria-label="Limit kosztów decyzji">
         <div>
           <small>
@@ -172,6 +184,10 @@ export default function ApprovalDetails({
           </ul>
         </section>
       </div>
+      <dl className="approval-description approval-consequences">
+        <div><dt>Po zatwierdzeniu</dt><dd>{d.consequences[0]}</dd></div>
+        <div><dt>Po odrzuceniu</dt><dd>{d.consequences[1]}</dd></div>
+      </dl>
       {d.evaluations.length > 0 && (
         <section className="approval-recommendations">
           <h4>Rekomendacje agentów</h4>
@@ -182,6 +198,7 @@ export default function ApprovalDetails({
                 <span>{r.verdict}</span>
                 {r.test && <small>Ocena testowa</small>}
               </div>
+              {!r.reasons.length && <p className="subtle">Pełne uzasadnienie źródłowe jest dostępne w szczegółach technicznych.</p>}
               {r.reasons.length > 0 && (
                 <ul>
                   {r.reasons.map((reason: string, j: number) => (
@@ -200,4 +217,25 @@ export default function ApprovalDetails({
       )}
     </>
   );
+}
+
+/** Shared decision card: the same scope and actions in the overview and decision list. */
+export function ApprovalCard({ approval, context, owner, busy, onDecision, compact = false }: {
+  approval: Row; context: ApprovalContext; owner: boolean; busy: boolean;
+  onDecision: (decision: "approve" | "reject") => void; compact?: boolean;
+}) {
+  const d = describeApproval(approval, context);
+  const expired = new Date(approval.expires_at).getTime() <= Date.now();
+  const pending = approval.status === "pending" && !expired;
+  const status = approval.status === "pending" && expired ? "expired" : approval.status;
+  const labels: Record<string, string> = { pending: "Oczekuje", approved: "Zatwierdzono", rejected: "Odrzucono", expired: "Wygasła" };
+  return <article className={`approval-card${compact ? " approval-preview" : ""}`}>
+    <div className="business-row-heading"><h3>{d.title}</h3><span className={`cc-pill state-${status}`}>{labels[status] || "Zapisana decyzja"}</span></div>
+    <ApprovalDetails approval={approval} context={context} />
+    <div className="approval-deadline"><span>Termin ważności</span><time dateTime={approval.expires_at}>{new Date(approval.expires_at).toLocaleString("pl-PL")}</time></div>
+    {d.decisionReason && <p className="approval-reason">{d.decisionReason}</p>}
+    <details className="raw-details"><summary>Szczegóły techniczne i uzasadnienia źródłowe</summary><pre>{JSON.stringify({ kind: approval.kind, payload: approval.payload, decision_reason: approval.reason, source_recommendations: d.sourceRecommendations }, null, 2)}</pre></details>
+    {pending && <div className="actions"><button className="primary" disabled={!owner || busy} onClick={() => onDecision("approve")}>Zatwierdź zakres</button><button className="danger" disabled={!owner || busy} onClick={() => onDecision("reject")}>Odrzuć</button></div>}
+    {pending && !owner && <small className="subtle">Zatwierdzanie wymaga sesji właściciela.</small>}
+  </article>;
 }

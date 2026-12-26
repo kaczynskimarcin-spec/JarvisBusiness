@@ -133,6 +133,7 @@ const profiles: Record<string, Profile> = {
 };
 profiles.agent_execution = profiles.job_execution;
 profiles.paid_execution = profiles.job_execution;
+profiles.agent_job = profiles.job_execution;
 profiles.budget = profiles.budget_change = {
   title: "Zmiana budżetu",
   goal: "Zatwierdź wskazany limit środków.",
@@ -158,7 +159,61 @@ const recommendations: Record<string, string> = {
   conditional: "Warunkowo",
   not_viable: "Niewykonalne",
   insufficient_data: "Brak wystarczających danych",
+  unverifiable: "Nie można potwierdzić",
 };
+const reasons: Record<string, string> = {
+  campaign_execution: "Uruchomienie lub wznowienie kampanii wymaga zgody właściciela na zapisany zakres i budżet.",
+  job_execution: "Zadanie agenta wymaga osobnej autoryzacji przed wykonaniem.",
+  workflow_product: "Zespół dotarł do bramki produkcji i oczekuje zgody na stworzenie prywatnego produktu.",
+  product_acceptance: "Przygotowana wersja produktu oczekuje końcowej akceptacji właściciela.",
+  prompt_activation: "Przygotowano wersję instrukcji, która wymaga zatwierdzenia przed użyciem.",
+  schedule_activation: "Cykliczne działania wymagają świadomej zgody na harmonogram i jego limity.",
+  collaboration_resolution: "Zespół przekazał właścicielowi decyzję, której nie rozstrzygnął samodzielnie.",
+  commerce_publication: "Działanie na platformie sprzedażowej wymaga zgody właściciela.",
+  learning_change_pilot: "Proponowane ulepszenie wymaga ograniczonej ewaluacji przed ewentualną aktywacją.",
+  learning_change_activation: "Przygotowano wersję ulepszenia do decyzji właściciela; wyniki oceny podano poniżej, jeśli są dostępne.",
+  learning_change_rollback: "Przygotowano wycofanie wskazanej wersji konfiguracji.",
+  learning_lesson: "Wniosek zespołu wymaga zgody przed udostępnieniem w kolejnych zadaniach.",
+};
+const effects: Record<string, [string, string]> = {
+  campaign_execution: ["Autoryzuje zapisany zakres i limit kosztów. Przygotowany pilot nadal wymaga ręcznego startu; zgoda nie oznacza publikacji.", "Nie autoryzuje tego przebiegu. Ukończone wyniki i poniesione koszty pozostają zachowane."],
+  job_execution: ["Zadanie może trafić do wykonania w przyznanym limicie i może naliczyć koszt.", "To zadanie nie otrzyma zgody na wykonanie. Wcześniejsze wyniki i koszty pozostają."],
+  workflow_product: ["Odblokowuje przygotowanie produktu i jego kontrolę jakości w istniejących limitach.", "Produkcja pozostaje zablokowana dla tej zgody. Dotychczasowe analizy są zachowane."],
+  product_acceptance: ["Oznacza akceptację wskazanej wersji prywatnego produktu. Nie publikuje produktu.", "Produkt nie otrzyma tej akceptacji; jego pliki i raporty pozostają dostępne."],
+  prompt_activation: ["Aktywuje wskazaną wersję instrukcji dla nowych zadań.", "Wskazana wersja nie zostanie aktywowana. Obecne instrukcje pozostają w użyciu."],
+  schedule_activation: ["Odblokowuje harmonogram zgodnie z konfiguracją; kolejne wykonania podlegają swoim limitom i zgodom.", "Nie autoryzuje włączenia tego harmonogramu."],
+  collaboration_resolution: ["Pozwala kontrolerowi zastosować dokładnie opisane rozstrzygnięcie.", "Nie autoryzuje proponowanego rozstrzygnięcia ani dalszych działań w jego zakresie."],
+  commerce_publication: ["Autoryzuje wskazane działanie właściciela na platformie. Sama zgoda nie wykonuje automatycznej publikacji ani płatności.", "Wskazane działanie na platformie nie otrzyma autoryzacji. Oferta pozostaje zapisana."],
+  learning_change_pilot: ["Autoryzuje ograniczony test porównawczy w zapisanym budżecie; nie aktywuje ulepszenia na stałe.", "Test nie otrzyma autoryzacji. Aktualna konfiguracja pozostaje w użyciu."],
+  learning_change_activation: ["Umożliwia aktywację dokładnie ocenionej wersji przez istniejący mechanizm zmian; zachowuje możliwość wycofania.", "Ta wersja ulepszenia nie otrzyma zgody na aktywację."],
+  learning_change_rollback: ["Autoryzuje przywrócenie wskazanej konfiguracji; nie cofa wykonanych zadań ani kosztów.", "Nie autoryzuje wycofania tej wersji konfiguracji."],
+  learning_lesson: ["Autoryzuje udostępnienie wskazanego wniosku zgodnie z mechanizmem pamięci zespołu.", "Wniosek nie otrzyma tej zgody na wykorzystanie; zapis i historia pozostają."],
+};
+const reasonLabels: Record<string, string> = {
+  no_affordable_route: "Etap zatrzymano przed wywołaniem API: wejście nie mieściło się w zatwierdzonym limicie modelu lub kosztu. Przygotowano kontynuację po korekcie przekazywanych danych.",
+  pilot_quality_failed: "Poprzednia kontrola jakości zakończyła się negatywnie; przygotowano ponowną ocenę istniejącego produktu.",
+  stage_failed: "Poprzedni etap zakończył się błędem; przygotowano kontrolowane ponowienie.",
+  invalid_role_input: "Poprzedni etap zatrzymała niezgodność danych wejściowych.",
+  conflict_round_limit: "Agenci nie uzgodnili decyzji w dopuszczalnej liczbie rund.",
+  manager_reviewer_disagreement: "Manager i niezależny recenzent wydali różne oceny.",
+};
+const agentNames: Record<string, string> = {
+  manager: "Manager", "independent-reviewer": "Niezależny recenzent",
+  "market-research": "Badacz rynku", "financial-analyst": "Analityk finansowy",
+  "product-creator": "Twórca produktu", quality: "Kontrola jakości", marketing: "Marketing",
+  performance: "Analityk wyników", learning: "Agent uczący się",
+};
+const uuidPattern = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi;
+function polishText(value: unknown): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const known: Record<string, string> = {
+    "Owner rejected from dashboard": "Właściciel odrzucił zakres w dashboardzie.",
+    "Owner approval from dashboard for the displayed scope": "Właściciel zatwierdził przedstawiony zakres w dashboardzie.",
+    "Owner rejected the displayed scope from command center": "Właściciel odrzucił przedstawiony zakres w Centrum.",
+    "Owner acceptance of the displayed scope from command center": "Właściciel zatwierdził przedstawiony zakres w Centrum.",
+  };
+  return known[value] || reasonLabels[value] || (/[ąćęłńóśźż]|\b(brak|dane|wynik|produkt|koszt|wymaga|nie|zadanie|ocena|zgoda)\b/i.test(value) ? value : null);
+}
 const number = (v: unknown): number | null =>
   (typeof v === "number" || (typeof v === "string" && v.trim() !== "")) &&
   Number.isFinite(Number(v)) &&
@@ -189,7 +244,16 @@ export function describeApproval(approval: Row, context: ApprovalContext) {
   const p = approval.payload || {};
   const find = (key: string, id: unknown) =>
     (context[key] || []).find((r) => r.id === id);
-  const profile = profiles[approval.kind] || {
+  const profile = p.resume ? {
+    ...profiles.campaign_execution,
+    title: p.resume.retry_stage === "marketing" ? "Wznowienie TEST Luna — oferta sprzedażowa" : p.resume.retry_stage === "quality" ? "Wznowienie TEST Luna od QA" : "Wznowienie TEST Luna od produkcji",
+    goal: `Kontynuuj tę samą kampanię, zachowując ${p.resume.preserved_stage_count} wyników i dotychczasowe rozliczenia.`,
+    scope: p.resume.retry_stage === "marketing" ? "Wyłącznie przygotowanie prywatnej oferty, z zachowaniem produktu, pozytywnego QA i końcowej oceny recenzenta. Po akceptacji wymagany ręczny start w Kampaniach." : `${p.resume.retry_stage === "quality" ? "QA" : "Produkt → QA"} → końcowy Independent Reviewer → prywatna oferta. Po akceptacji wymagany ręczny start w Kampaniach.`,
+  } : approval.kind === "campaign_execution" && p.autonomy ? {
+    ...profiles.campaign_execution,
+    title: "Autonomiczna kampania · zakres i budżet",
+    scope: "Samodzielna współpraca agentów, prywatna produkcja, kontrola jakości, poprawki i oferta w zapisanych limitach. Po akceptacji uruchom kampanię z listy.",
+  } : profiles[approval.kind] || {
     title: "Decyzja właściciela",
     goal: "Zweryfikuj niestandardowy wniosek.",
     scope: "Brak opisu zakresu w obsługiwanym formacie.",
@@ -199,7 +263,7 @@ export function describeApproval(approval: Row, context: ApprovalContext) {
   };
   const job = find("jobs", approval.job_id);
   const workflow =
-    find("workflows", p.workflow_id || job?.execution_snapshot?.workflow_id) ||
+    find("workflows", p.workflow_id || p.resume?.workflow_id || job?.execution_snapshot?.workflow_id) ||
     (context.workflows || []).find(
       (w) => p.id && w.brief?.research_portfolio_id === p.id,
     );
@@ -215,12 +279,18 @@ export function describeApproval(approval: Row, context: ApprovalContext) {
   const schedule = find("schedules", p.schedule_id);
   const agentId = p.agent_id || change?.target || job?.agent_id;
   const agent = find("agents", agentId);
+  const readable = (value: string) => value.replace(uuidPattern, (id) => {
+    const item = find("products", id) || find("artifacts", id);
+    return item?.title || item?.manifest?.title || item?.name ||
+      find("workflows", id)?.brief?.title || "powiązany element";
+  });
   const facts: [string, string][] = [];
   const add = (name: string, value: unknown) => {
     if (typeof value === "string" || typeof value === "number")
-      facts.push([name, String(value)]);
+      facts.push([name, readable(String(value))]);
   };
-  add("Agent", agent?.name || agentId);
+  add("Agent", agentNames[agentId] || agent?.name);
+  if (job) add("Zadanie", job.title || stageLabels[job.execution_snapshot?.stage] || `Zadanie: ${agentNames[job.agent_id] || "agent zespołu"}`);
   add("Kampania", workflow?.brief?.title);
   add(
     "Produkt",
@@ -239,6 +309,15 @@ export function describeApproval(approval: Row, context: ApprovalContext) {
   add("Oferta", offer?.snapshot?.facts?.title);
   add("Platforma", offer?.platform);
   add("Harmonogram", schedule?.name);
+  const stages = workflow?.stages || [];
+  if (p.task_ids?.length || p.creation_tasks?.length) {
+    const tasks = p.task_ids || p.creation_tasks;
+    add("Zadania", tasks.map((id: string) => {
+      const task = find("tasks", id);
+      const stage = stages.find((s: Row) => s.job?.id === id || s.id === id);
+      return task?.title || task?.goal || stageLabels[stage?.stage] || "Zadanie zespołu (nazwa niedostępna)";
+    }).join(", "));
+  }
   if (product?.qa)
     add(
       "Kontrola plików",
@@ -255,6 +334,19 @@ export function describeApproval(approval: Row, context: ApprovalContext) {
   if (schedule?.min_interval_seconds)
     add("Minimalny odstęp", `${schedule.min_interval_seconds / 3600} godz.`);
   const limits = [...profile.limits];
+  if (p.resume) {
+    if (p.resume.retry_stage === "quality") {
+      add("Ponowna ocena QA", "Istniejący produkt, następnie Independent Reviewer i oferta");
+      limits.push("Poprzedni negatywny raport QA i jego koszt pozostają zachowane. Jedno dodatkowe zadanie QA, bez ponownej produkcji ani automatycznych ponowień.");
+    }
+    add("Zachowane etapy", p.resume.preserved_stage_count);
+    add("Pozostały zatwierdzony budżet", money(number(p.remaining_budget_usd), "USD"));
+    limits.push("Łączny limit pozostaje 1 PLN, wraz z wcześniejszymi kosztami. Bez eskalacji z TEST/Luna.");
+    if (p.resume.production_retry) {
+      add("Ponowienie produkcji", "Jedno dodatkowe wywołanie; pięć ukończonych etapów bez powtarzania");
+      limits.push("Nieudana produkcja pozostaje rozliczona. Ta zgoda dopuszcza dokładnie jedno dodatkowe zadanie produkcyjne, bez dalszych automatycznych ponowień.");
+    }
+  }
   if (p.max_output_tokens != null)
     limits.push(
       `Maksymalnie ${p.max_output_tokens} tokenów odpowiedzi, w tym rozumowanie.`,
@@ -282,6 +374,8 @@ export function describeApproval(approval: Row, context: ApprovalContext) {
     );
   if (p.execution?.max_jobs != null)
     limits.push(`Do ${p.execution.max_jobs} zadań w całej kampanii.`);
+    if (p.autonomy)
+      limits.push(`Do ${p.autonomy.max_recovery_attempts_per_task} naprawczej próby zadania po znanym błędzie odpowiedzi i rozliczeniu kosztu. Bez dodatkowej zgody na każdy krok; bez publikacji, zakupów, reklam i aktywacji zmian systemu.`);
   if (p.private_pilot_quote)
     limits.push(
       "Jedna próba każdego zadania, bez automatycznych ponowień i poprawek produktu.",
@@ -379,11 +473,13 @@ export function describeApproval(approval: Row, context: ApprovalContext) {
     approval.job_id,
     ...offerJobs.map((j: Row) => j.id),
     ...productJobs.map((j: Row) => j.id),
+    ...stages.filter((s: Row) => ["manager", "reviewer", "quality", "product_review"].includes(s.stage)).map((s: Row) => s.job?.id),
   ].filter(Boolean);
   const evaluations: Row[] = [];
+  const sourceRecommendations: Row[] = [];
   for (const id of [...new Set(linked)]) {
     const r =
-      find("jobs", id) ||
+      find("jobs", id) || stages.find((s: Row) => s.job?.id === id)?.job ||
       [...offerJobs, ...productJobs].find((j) => j.id === id);
     const result = r?.result;
     const verdict =
@@ -401,11 +497,14 @@ export function describeApproval(approval: Row, context: ApprovalContext) {
             ].includes(id)
           ? "independent-reviewer"
           : p.agent_id;
-    const actualAgent = r.agent_id || refAgent;
+    const stage = stages.find((s: Row) => s.job?.id === id)?.stage;
+    const stageAgents: Record<string, string> = { manager: "manager", reviewer: "independent-reviewer", product_review: "independent-reviewer", quality: "quality" };
+    const actualAgent = r.agent_id || stageAgents[stage] || refAgent;
+    sourceRecommendations.push({ agent: actualAgent, verdict, reasons: result.reasons || result.checks || result.risks, blockers: result.blockers });
     evaluations.push({
-      agent: find("agents", actualAgent)?.name || actualAgent,
+      agent: agentNames[actualAgent] || find("agents", actualAgent)?.name || "Agent zespołu",
       verdict: recommendations[verdict],
-      reasons: strings(result.reasons || result.checks || result.risks),
+      reasons: strings(result.reasons || result.checks || result.risks).map(polishText).filter(Boolean).map((text) => readable(text!)),
       test:
         r.execution_snapshot?.route?.provider === "mock" ||
         result.simulation === true,
@@ -423,22 +522,30 @@ export function describeApproval(approval: Row, context: ApprovalContext) {
     ? "Przywróć wcześniejszą wersję instrukcji agenta."
     : p.action === "stop"
       ? "Zatwierdź zatrzymanie wskazanej kampanii."
-      : typeof p.goal === "string"
-        ? p.goal
+      : typeof p.goal === "string" && polishText(p.goal)
+        ? readable(polishText(p.goal)!)
         : profile.goal;
   const scope =
     actions[p.action] ||
-    (prompt?.change_note
-      ? `Zmiana: ${prompt.change_note}`
-      : lesson?.content?.summary || profile.scope);
+    (polishText(prompt?.change_note || "") || polishText(lesson?.content?.summary || "") || profile.scope);
+  const kind = ["agent_execution", "paid_execution", "agent_job"].includes(approval.kind) ? "job_execution" : approval.kind;
+  const consequences = effects[kind] || ["Autoryzuje wyłącznie zapisany zakres. Brak opisu skutków wymaga sprawdzenia szczegółów technicznych.", "Nie udziela zgody na działania opisane we wniosku."];
+  const resumeMarker = [workflow?.brief?.pilot_resume, ...(workflow?.brief?.pilot_resume_history || [])]
+    .find((marker: Row | undefined) => marker?.approval_id === approval.id);
+  const reason = reasonLabels[p.reason] || reasonLabels[resumeMarker?.previous_error] ||
+    polishText(p.reason || p.rationale || "") || reasons[kind] || "Wniosek wymaga decyzji właściciela; szczegółowe uzasadnienie nie zostało udostępnione.";
   return {
     title: p.rollback_of ? "Przywrócenie instrukcji" : profile.title,
     goal,
     scope,
+    reason: readable(reason),
+    consequences,
+    decisionReason: approval.reason ? (polishText(approval.reason) || "Zapisano uzasadnienie źródłowe w szczegółach technicznych.") : null,
     facts,
     limits: [...new Set(limits)],
-    risks: [...new Set(risks)],
+    risks: [...new Set(risks.map(polishText).filter(Boolean).map((text) => readable(text!)))],
     evaluations,
+    sourceRecommendations,
     cost: { usd, pln, noCall, converted, fx, quote, native },
   };
 }

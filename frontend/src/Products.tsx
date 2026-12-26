@@ -1,7 +1,8 @@
-import React, { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import "./products.css";
 import { statusNames } from "./CommandCenter";
 import { displayTitle } from "./presentation";
+import { originLabels, productOrigin, productQualityStage, productFinalReview } from "./productPresentation";
 
 type Row = Record<string, any>;
 type Request = (path: string, body?: unknown, method?: string) => Promise<any>;
@@ -188,17 +189,23 @@ export default function Products({
   token,
   owner,
   download,
+  initialProductId = "",
+  workflows,
+  onOpenCampaign,
 }: {
   request: Request;
   token: string;
   owner: boolean;
   download: (id: string) => Promise<void>;
+  initialProductId?: string;
+  workflows: Row[];
+  onOpenCampaign: (id: string) => void;
 }) {
   const api = useRef(request);
   api.current = request;
   const [products, setProducts] = useState<Row[]>([]),
     [tools, setTools] = useState<Row>({});
-  const [selected, setSelected] = useState<string>(""),
+  const [selected, setSelected] = useState<string>(initialProductId),
     [fileId, setFileId] = useState("");
   const [preview, setPreview] = useState<Row | null>(null),
     [blob, setBlob] = useState("");
@@ -225,14 +232,32 @@ export default function Products({
     [reason, setReason] = useState("");
   const [loadingPreview, setLoadingPreview] = useState(false);
   const [view, setView] = useState("portfolio");
+  const [origin, setOrigin] = useState("business");
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [campaign, setCampaign] = useState<Row | null>(null);
+  const [campaignError, setCampaignError] = useState(false);
   const product = products.find((p) => p.id === selected),
     file = product?.files.find((f: Row) => f.id === fileId);
+  const linkedCampaign = campaign && campaign.id === product?.workflow_id ? campaign : workflows.find((w) => w.id === product?.workflow_id);
+  const visibleProducts = products.filter((p) => origin === "trash" ? !!p.deleted_at : !p.deleted_at && productOrigin(p, workflows.find((w) => w.id === p.workflow_id)) === origin);
+  useEffect(() => { if (initialProductId) { setSelected(initialProductId); setView("portfolio"); } }, [initialProductId]);
+  useEffect(() => { setConfirmDelete(false); if (product) setOrigin(product.deleted_at ? "trash" : productOrigin(product, workflows.find((w) => w.id === product.workflow_id))); }, [product?.id, product?.deleted_at]);
+  useEffect(() => {
+    setCampaign(null); setCampaignError(false);
+    if (!product?.workflow_id) return;
+    let active = true;
+    const update = () => api.current(`workflows/${product.workflow_id}`).then((w) => { if (active) { setCampaign(w); setCampaignError(false); } }).catch(() => { if (active) setCampaignError(true); });
+    update();
+    const timer = setInterval(update, 5000);
+    return () => { active = false; clearInterval(timer); };
+  }, [product?.workflow_id]);
   async function refresh() {
-    const [items, capability] = await Promise.all([
+    const [items, removed, capability] = await Promise.all([
       api.current("products"),
+      api.current("products?deleted=true"),
       api.current("products/tools"),
     ]);
-    setProducts(items);
+    setProducts([...items, ...removed]);
     setTools(capability.tools);
   }
   useEffect(() => {
@@ -350,7 +375,7 @@ export default function Products({
   return (
     <div className="products-center">
       <div className="product-intro">
-        <span className="subtle">{view === "create" ? "Ręczny prototyp" : `${products.length} produktów · portfolio prywatne`}</span>
+        <span className="subtle">{view === "create" ? "Ręczny prototyp" : `${products.filter((p) => !p.deleted_at).length} produktów · portfolio prywatne`}</span>
         <button onClick={() => { setView(view === "create" ? "portfolio" : "create"); setSelected(""); }}>{view === "create" ? "← Portfolio" : "＋ Utwórz ręcznie"}</button>
       </div>
       {error && (
@@ -488,10 +513,9 @@ export default function Products({
       {view === "portfolio" && <div className={`product-workspace${product ? " product-show-detail" : ""}`}>
         {!product &&
         <aside className="panel product-portfolio">
-          {!products.length && (
-            <p className="subtle">Produkty pojawią się po zakończeniu pracy agentów. Możesz też utworzyć prototyp ręcznie.</p>
-          )}
-          {products.map((p) => (
+          <div className="business-tabs product-origin-tabs" role="group" aria-label="Rodzaj produktów">{[["business", "Biznesowe"], ["test", "Testowe"], ["unknown", "Nieustalone"], ["trash", "Kosz"]].map(([key, title]) => <button key={key} aria-pressed={origin === key} onClick={() => setOrigin(key)}>{title} ({products.filter((p) => key === "trash" ? !!p.deleted_at : !p.deleted_at && productOrigin(p, workflows.find((w) => w.id === p.workflow_id)) === key).length})</button>)}</div>
+          {!visibleProducts.length && <p className="subtle">Brak produktów w tej kategorii.</p>}
+          {visibleProducts.map((p) => (
             <button
               key={p.id}
               className={
@@ -504,6 +528,9 @@ export default function Products({
             >
               <ProductThumbnail product={p} request={request} token={token} />
               <strong>{displayTitle(p.title, p.manifest.simulation === true)}</strong>
+              <small>Utworzono {new Date(p.created_at).toLocaleString("pl-PL")}</small>
+              {p.workflow_id && <small>Kampania: {workflows.find((w) => w.id === p.workflow_id)?.brief?.title || "Powiązana kampania"}</small>}
+              <span>{productQualityStage(p)}</span>
               <span className="product-file-summary">
                 {p.files.length || 1} plików ·{" "}
                 {p.qa.passed ? "Pliki sprawdzone" : "Wymaga poprawek"}
@@ -521,7 +548,12 @@ export default function Products({
                 <div>
                   <button className="portfolio-back" onClick={() => setSelected("")}>← Portfolio</button>
                   <h3>{displayTitle(product.title, product.manifest.simulation === true)}</h3>
-                  <details><summary>Pochodzenie produktu</summary><p>{product.manifest.simulation ? "Dane testowe · rzeczywiste pliki, symulowana ocena AI" : "Produkt rzeczywisty"} · nieopublikowany</p><small>{product.title}</small></details>
+                  <p className="subtle">{originLabels[productOrigin(product, linkedCampaign)]} · utworzono <time dateTime={product.created_at}>{new Date(product.created_at).toLocaleString("pl-PL")}</time></p>
+                  <p>{productQualityStage(product, linkedCampaign)}{campaignError ? " · nie udało się odświeżyć stanu kampanii" : ""}</p>
+                  {productFinalReview(product, linkedCampaign) && <p className="subtle">{productFinalReview(product, linkedCampaign)}</p>}
+                  {product.workflow_id ? <button className="product-campaign-link" onClick={() => onOpenCampaign(product.workflow_id)}>Kampania: {linkedCampaign?.brief?.title || "Otwórz powiązaną kampanię"} ↗</button> : <p className="subtle">Produkt utworzony poza kampanią.</p>}
+                  {linkedCampaign && <small>Stan kampanii: {statusNames[linkedCampaign.status] || "Nieustalony"}</small>}
+                  <details><summary>Pochodzenie produktu</summary><p>{productOrigin(product, linkedCampaign) === "test" ? "Rzeczywiste pliki testowe; nie potwierdzają wyników biznesowych." : productOrigin(product, linkedCampaign) === "business" ? "Produkt z przebiegu biznesowego; nie oznacza potwierdzonego popytu ani sprzedaży." : "Brak jednoznacznej informacji o pochodzeniu produktu."} · nieopublikowany</p><small>{product.title}</small></details>
                 </div>
                 <button
                   disabled={busy}
@@ -530,6 +562,11 @@ export default function Products({
                   Pobierz pakiet ZIP ↓
                 </button>
               </div>
+              {owner && <div className="actions">
+                {product.deleted_at ? <button disabled={busy} onClick={() => act(async () => { await request(`products/${product.id}/restore`, {}); setSelected(""); setMessage("Produkt przywrócony do portfolio."); })}>Przywróć produkt</button> : <button className="danger" disabled={busy || !!product.delete_blocker} onClick={() => setConfirmDelete(true)}>Usuń produkt</button>}
+                {!product.deleted_at && product.delete_blocker && <p className="subtle">{product.delete_blocker}</p>}
+              </div>}
+              {confirmDelete && <div className="campaign-blocker" role="alert"><p>Usunąć „{product.title}” z portfolio? Produkt trafi do kosza. Pliki, raporty jakości i koszty pozostaną zapisane.</p><div className="actions"><button className="danger" disabled={busy} onClick={() => act(async () => { await request(`products/${product.id}`, {}, "DELETE"); setSelected(""); setConfirmDelete(false); setMessage("Produkt przeniesiony do kosza."); })}>Usuń produkt</button><button disabled={busy} onClick={() => setConfirmDelete(false)}>Anuluj</button></div></div>}
               {product.manifest.usage_instructions && (
                 <details>
                   <summary>Instrukcje użycia i odtworzenia</summary>
@@ -666,7 +703,7 @@ export default function Products({
                         : "Wykryto błędy plików"}
                     </h4>
                     <button
-                      disabled={busy}
+                      disabled={busy || !!product.deleted_at}
                       onClick={() =>
                         act(async () => {
                           const j = await request(
@@ -742,6 +779,7 @@ export default function Products({
                   <button
                     disabled={
                       busy ||
+                      !!product.deleted_at ||
                       !product.qa.passed ||
                       product.quality[0]?.result.verdict !== "pass" ||
                       ["pending", "approved"].includes(
@@ -773,7 +811,7 @@ export default function Products({
                         {["approve", "reject"].map((decision) => (
                           <button
                             key={decision}
-                            disabled={busy || !owner || !reason.trim()}
+                            disabled={busy || !!product.deleted_at || !owner || !reason.trim()}
                             onClick={() =>
                               act(() =>
                                 request(

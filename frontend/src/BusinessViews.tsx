@@ -1,8 +1,10 @@
-﻿import React, { useEffect, useRef, useState } from "react";
+﻿import { useEffect, useRef, useState } from "react";
 import { statusNames } from "./CommandCenter";
 import { displayTitle, stageLabels } from "./presentation";
-import ApprovalDetails, { useApprovalContext } from "./ApprovalDetails";
-import { describeApproval, type ApprovalContext } from "./approvalPresentation";
+import { ApprovalCard, useApprovalContext } from "./ApprovalDetails";
+import { type ApprovalContext } from "./approvalPresentation";
+import WorkflowActions from "./WorkflowActions";
+import { originLabels, productOrigin, productQualityStage, productFinalReview } from "./productPresentation";
 
 type Row = Record<string, any>;
 type Request = (path: string, body?: unknown, method?: string) => Promise<any>;
@@ -15,7 +17,7 @@ export function RawDetails({ value, title = "Szczegóły techniczne" }: { value:
 }
 
 function Origin({ simulation }: { simulation: unknown }) {
-  return simulation === true ? <span className="origin-tag mock">Dane testowe · symulowana ocena</span> : simulation === false ? <span className="origin-tag">Wykonanie rzeczywiste</span> : <span className="origin-tag unknown">Tryb nieustalony</span>;
+  return simulation === true ? <span className="origin-tag mock">Dane testowe · nie są wynikiem biznesowym</span> : simulation === false ? <span className="origin-tag">Wykonanie rzeczywiste</span> : <span className="origin-tag unknown">Tryb nieustalony</span>;
 }
 
 export function DecisionComparison({ manager, reviewer }: { manager?: Row | null; reviewer?: Row | null }) {
@@ -31,14 +33,31 @@ export function DecisionComparison({ manager, reviewer }: { manager?: Row | null
   })}</div>;
 }
 
-export function CampaignList({ workflows, request, perform, owner, busy }: { workflows: Row[]; request: Request; perform: Perform; owner: boolean; busy: boolean }) {
-  const [selectedId, setSelectedId] = useState("");
+export function CampaignList({ workflows, request, perform, owner, busy, initialCampaignId = "", onOpenProduct, onDecisions, onNewFrom }: { workflows: Row[]; request: Request; perform: Perform; owner: boolean; busy: boolean; initialCampaignId?: string; onOpenProduct: (id: string) => void; onDecisions: () => void; onNewFrom: (workflow: Row) => void }) {
+  const [selectedId, setSelectedId] = useState(initialCampaignId);
+  const [origin, setOrigin] = useState("all");
+  const [query, setQuery] = useState("");
+  const [trash, setTrash] = useState(false);
+  const [removed, setRemoved] = useState<Row[]>([]);
+  useEffect(() => { if (initialCampaignId) { setSelectedId(initialCampaignId); setOrigin("all"); setQuery(""); } }, [initialCampaignId]);
   const [snapshot, setSnapshot] = useState<Row | null>(null);
   const [error, setError] = useState("");
-  const [reload, setReload] = useState(0);
   const api = useRef(request);
   api.current = request;
-  const id = workflows.some((w) => w.id === selectedId) ? selectedId : workflows[0]?.id || "";
+  useEffect(() => {
+    if (!trash) return;
+    let active = true;
+    const update = () => api.current("workflows?deleted=true").then((items) => {
+      if (active) { setRemoved(items); setError(""); }
+    }).catch(() => { if (active) setError("Nie można odświeżyć kosza kampanii."); });
+    update();
+    const timer = setInterval(update, 5000);
+    return () => { active = false; clearInterval(timer); };
+  }, [trash, busy]);
+  const isTest = (w: Row) => w.provider === "mock" || w.brief?.integration_test === true;
+  const source = trash ? removed : workflows;
+  const visible = source.filter((w) => (origin === "all" || isTest(w) === (origin === "test")) && (w.brief?.title || "").toLocaleLowerCase("pl-PL").includes(query.toLocaleLowerCase("pl-PL")));
+  const id = visible.some((w) => w.id === selectedId) ? selectedId : visible.find((w) => ["running", "paused", "waiting_approval"].includes(w.status))?.id || visible[0]?.id || "";
   useEffect(() => {
     setSnapshot(null);
     setError("");
@@ -47,38 +66,48 @@ export function CampaignList({ workflows, request, perform, owner, busy }: { wor
     let timer: ReturnType<typeof setTimeout>;
     async function update() {
       try {
-        const [summary, detail] = await Promise.all([api.current("command-center?workflow_id=" + id), api.current("workflows/" + id)]);
-        if (active) { setSnapshot({ id, summary, detail }); setError(""); }
+        const [summary, detail, products] = await Promise.all([api.current("command-center?workflow_id=" + id), api.current("workflows/" + id), api.current("products")]);
+        if (active) { setSnapshot({ id, summary, detail, products: products.filter((p: Row) => p.workflow_id === id) }); setError(""); }
       } catch (e) { if (active) setError("Nie można odświeżyć kampanii: " + String(e)); }
       finally { if (active) timer = setTimeout(update, 5000); }
     }
     update();
     return () => { active = false; clearTimeout(timer); };
-  }, [id, reload]);
+  }, [id]);
   const current = snapshot?.id === id ? snapshot : null;
   const progress = current?.summary.selected_workflow;
   const isHistory = (w: Row) => ["completed", "stopped", "failed", "expired", "rejected"].includes(w.status);
-  const history = workflows.filter(isHistory);
+  const history = visible.filter(isHistory);
   const renderRows = (rows: Row[]) => rows.map((w) => <div key={w.id} className={`campaign-list-row${id === w.id ? " selected" : ""}`}>
       <button className="campaign-select" aria-pressed={id === w.id} onClick={() => setSelectedId(w.id)}>
         <strong>{displayTitle(w.brief?.title || w.title, w.provider === "mock")}</strong><small>{date(w.created_at)}</small>
       </button>
       <span className={`cc-pill state-${w.status}`}>{label(w.status)}</span>
-      {owner && !["completed", "stopped", "failed", "expired", "rejected"].includes(w.status) && <div className="campaign-controls">
-        {["running", "paused"].includes(w.status) && !(w.brief?.pilot_profile && !w.brief?.pilot_started_at) && <button disabled={busy} onClick={() => perform(async () => { await request(`workflows/${w.id}/control`, { action: w.status === "paused" ? "resume" : "pause" }); setReload((n) => n + 1); })}>{w.status === "paused" ? "Wznów" : "Wstrzymaj"}</button>}
-        <button className="danger" disabled={!owner || busy || ["completed", "stopped", "failed"].includes(w.status)} onClick={() => perform(async () => { await request(`workflows/${w.id}/control`, { action: "stop" }); setReload((n) => n + 1); })}>Zatrzymaj</button>
-      </div>}
+      <small>{isTest(w) ? "Testowa" : "Biznesowa"}</small>
     </div>);
   return <section className="panel business-campaign-list">
-    {!workflows.length && <p className="subtle">Brak kampanii.</p>}
-    {renderRows(workflows.filter((w) => !isHistory(w)))}
-    {history.length > 0 && <details className="campaign-history"><summary>Historia ({history.length})</summary>{renderRows(history)}</details>}
+    <div className="business-toolbar"><div className="business-tabs" role="group" aria-label="Rodzaj kampanii">{[["all", "Wszystkie"], ["business", "Biznesowe"], ["test", "Testowe"]].map(([key, title]) => <button key={key} aria-pressed={!trash && origin === key} onClick={() => { setOrigin(key); setTrash(false); }}>{title} ({workflows.filter((w) => key === "all" || isTest(w) === (key === "test")).length})</button>)}<button aria-pressed={trash} onClick={() => { setTrash(true); setOrigin("all"); setSelectedId(""); }}>Kosz</button></div><input aria-label="Szukaj kampanii" placeholder="Szukaj kampanii…" value={query} onChange={(e) => setQuery(e.target.value)} /></div>
+    {!source.length && <p className="subtle">{trash ? "Kosz jest pusty." : "Brak kampanii."}</p>}
+    {renderRows(visible.filter((w) => !isHistory(w)))}
+    {!!source.length && !visible.length && <p className="subtle">Brak kampanii pasujących do filtrów.</p>}
+    {history.length > 0 && <details className="campaign-history" open={history.some((w) => w.id === id)}><summary>Historia ({history.length})</summary>{renderRows(history)}</details>}
     {error && <p role="alert" className="error">{error}</p>}
     {id && !current && !error && <p role="status" className="subtle">Pobieranie postępu…</p>}
     {progress && <div className={`campaign-current${error ? " is-stale" : ""}`}>
       <div className="business-row-heading"><strong>{displayTitle(progress.title, current?.detail.provider === "mock")}</strong><span>{progress.completed_stages}/{progress.total_stages} etapów{error ? " · ostatni odczyt" : ""}</span></div>
       <progress max={progress.total_stages} value={progress.completed_stages} aria-label="Postęp wybranej kampanii" />
-      <details><summary>Pochodzenie danych</summary><Origin simulation={current?.detail.provider === "mock"} /><p className="subtle">{current?.detail.brief?.title}</p></details>
+      <WorkflowActions key={id} id={id} request={request} owner={owner} busy={busy} perform={perform} onDecisions={onDecisions} />
+      {owner && !trash && <button disabled={busy} onClick={() => onNewFrom(current!.detail)}>Nowa kampania na podstawie tych założeń</button>}
+      <details><summary>Pochodzenie danych</summary><Origin simulation={current?.detail.provider === "mock" || current?.detail.brief?.integration_test === true} /><p className="subtle">{current?.detail.brief?.title}</p></details>
+      <div className="campaign-products"><h3>Produkty kampanii</h3>
+        {!current?.products.length && <p className="subtle">Ta kampania nie ma jeszcze zapisanego produktu.</p>}
+        {current?.products.map((p: Row) => <article key={p.id}>
+          <button onClick={() => onOpenProduct(p.id)}>{displayTitle(p.title, productOrigin(p, current?.detail) === "test")} ↗</button>
+          <small>{originLabels[productOrigin(p, current?.detail)]} · utworzono {date(p.created_at)}</small>
+          <span>{productQualityStage(p, current?.detail)}</span>
+          {productFinalReview(p, current?.detail) && <span>{productFinalReview(p, current?.detail)}</span>}
+        </article>)}
+      </div>
       <DecisionComparison manager={current?.summary.decisions.manager?.result} reviewer={current?.summary.decisions.reviewer?.result} />
       <details><summary>Etapy kampanii</summary><div className="business-stage-list">{current?.detail.stages.map((s: Row) => <div key={s.stage}><span>{stageLabels[s.stage] || "Zadanie zespołu"}</span><span>{label(s.job.status)}</span><RawDetails value={s.job.result || s.job.error_code} title="Wynik" /></div>)}</div></details>
     </div>}
@@ -133,14 +162,7 @@ export function ApprovalsView({ approvals, owner, busy, perform, request, contex
     <div className="business-tabs" role="group" aria-label="Widok akceptacji"><button aria-pressed={tab === "pending"} onClick={() => { setTab("pending"); setLimit(10); }}>Oczekujące ({pending.length})</button><button aria-pressed={tab === "history"} onClick={() => { setTab("history"); setLimit(10); }}>Historia ({history.length})</button></div>
     {!rows.length && <p className="subtle">{tab === "pending" ? "Brak oczekujących decyzji." : "Historia jest pusta."}</p>}
     {extra.unavailable && <p className="subtle" role="status">Część powiązanych danych jest niedostępna. Brakujące kwoty i rekomendacje nie zostały uzupełnione.</p>}
-    {visible.map((a) => { const expired = a.status === "pending" && new Date(a.expires_at).getTime() <= Date.now(); const description = describeApproval(a, extra.context); return <article className="approval-card" key={a.id}>
-      <div className="business-row-heading"><h3>{description.title}</h3><span className={`cc-pill state-${expired ? "expired" : a.status}`}>{label(expired ? "expired" : a.status)}</span></div>
-      <ApprovalDetails approval={a} context={extra.context} />
-      <div className="approval-deadline"><span>{tab === "pending" ? "Ważne do" : "Termin ważności"}</span><time dateTime={a.expires_at}>{date(a.expires_at)}</time></div>
-      <RawDetails value={{ kind: a.kind, payload: a.payload }} title="Szczegóły techniczne" />
-      {tab === "pending" && <div className="actions"><button className="primary" disabled={!owner || busy || expired} onClick={() => perform(() => request(`approvals/${a.id}/decision`, { decision: "approve", reason: "Owner approval from dashboard for the displayed scope" }))}>Zatwierdź zakres</button><button className="danger" disabled={!owner || busy || expired} onClick={() => perform(() => request(`approvals/${a.id}/decision`, { decision: "reject", reason: "Owner rejected from dashboard" }))}>Odrzuć</button></div>}
-      {a.reason && <details className="approval-reason"><summary>Uzasadnienie decyzji</summary><p>{a.reason}</p></details>}
-    </article>; })}
+    {visible.map((a) => <ApprovalCard key={a.id} approval={a} context={extra.context} owner={owner} busy={busy} onDecision={(decision) => perform(() => request(`approvals/${a.id}/decision`, { decision, reason: decision === "approve" ? "Właściciel zatwierdził przedstawiony zakres w dashboardzie." : "Właściciel odrzucił przedstawiony zakres w dashboardzie." }))} />)}
     {rows.length > limit && <button className="approval-more" onClick={() => setLimit((value) => value + 10)}>Pokaż kolejne {Math.min(10, rows.length - limit)}</button>}
     {!owner && tab === "pending" && pending.length > 0 && <small className="subtle">Zatwierdzanie wymaga sesji właściciela.</small>}
   </section>;

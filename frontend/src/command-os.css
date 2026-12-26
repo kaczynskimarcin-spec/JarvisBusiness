@@ -425,6 +425,22 @@
 .command-shell .approval-card > .actions { margin-top: 16px; }
 .command-shell .approval-reason { margin-top: 14px; font-size: 12px; }
 .command-shell .approval-more { margin-top: 16px; }
+.command-shell .campaign-blocker { margin: 12px 0; padding: 12px; border: 1px solid #3e4543; border-left: 2px solid #b49b65; border-radius: 7px; background: #141d23; overflow-wrap: anywhere; }
+.command-shell .campaign-blocker strong { font-size: 12px; }
+.command-shell .campaign-blocker p { color: #a4b3bd; font-size: 12px; line-height: 1.6; margin: 6px 0; }
+.command-shell .workflow-actions .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+.command-shell .workflow-attempts { display: grid; gap: 10px; margin-top: 12px; }
+.command-shell .workflow-attempts > div { display: grid; gap: 5px; padding: 10px 0; border-bottom: 1px solid #25313c; font-size: 12px; }
+.command-shell .workflow-attempts small { color: #8e9da8; }
+.command-shell .approval-consequences { margin-top: 18px; }
+.command-shell .approval-card h3 { overflow-wrap: anywhere; }
+.command-shell .approval-card pre { max-width: 100%; max-height: 360px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.command-shell .compact-approvals .approval-preview { max-height: 680px; overflow-y: auto; scrollbar-width: thin; }
+.command-shell .compact-approvals .approval-description > div { grid-template-columns: 1fr; gap: 3px; }
+.command-shell .compact-approvals .approval-checks { grid-template-columns: 1fr; gap: 12px; }
+.command-shell .compact-approvals .approval-costs > div { padding: 9px; }
+.command-shell .compact-approvals .approval-costs strong { font-size: 15px; }
+.command-shell .compact-approvals .business-row-heading { flex-wrap: wrap; gap: 8px; }
 @media (max-width: 560px) {
   .command-shell .business-approvals .approval-card { padding: 18px 0; }
   .command-shell .approval-checks { grid-template-columns: 1fr; gap: 16px; }
