@@ -90,10 +90,6 @@ button:disabled {
 .brand small {
   color: #7b9f9e;
 }
-.nav-caption {
-  font-size: 9px;
-  color: #62738c;
-}
 nav button {
   color: #8999b0;
   font-size: 11px;
@@ -123,27 +119,6 @@ h1 {
   font-size: 9px;
   letter-spacing: 1.9px;
 }
-.avatar {
-  background: #243734;
-  color: #b3ead9;
-}
-.mode-banner {
-  background: #171a1c;
-  border-color: #37382c;
-  padding: 11px 16px;
-  margin-bottom: 20px;
-  color: #d6bd85;
-}
-.mode-banner p {
-  color: #9e9c92;
-}
-.mode-banner strong {
-  font-weight: 550;
-}
-.banner-cost {
-  background: #2b2b21;
-  color: #c9bd9a;
-}
 .panel,
 .stats article {
   background: #111823;
@@ -162,12 +137,6 @@ h1 {
 }
 .stats article > span {
   color: #a2b0c5;
-}
-.list-row {
-  border-color: #263043;
-}
-.list-row strong {
-  color: #d7e1ef;
 }
 .tags span {
   background: #1b2636;
@@ -206,25 +175,6 @@ h1 {
   background: #21392f;
   color: #9fe0c0;
 }
-.agent-icon.c1,
-.agent-icon.c6 {
-  background: #2a2746;
-  color: #b7a9ed;
-}
-.agent-icon.c2,
-.agent-icon.c7 {
-  background: #1f334c;
-  color: #96bde8;
-}
-.agent-icon.c3,
-.agent-icon.c8 {
-  background: #3b3326;
-  color: #dec395;
-}
-.agent-icon.c4 {
-  background: #3b2930;
-  color: #d8a6b0;
-}
 dl div,
 td,
 th {
@@ -240,13 +190,6 @@ dd {
 .approval-card {
   background: #121c29;
   border-color: #2c3c50;
-}
-.comparison article {
-  background: #0d1521;
-  border-color: #2a3649;
-}
-.journey {
-  background: #13232a;
 }
 .notice {
   background: #142c26;
@@ -271,28 +214,14 @@ footer {
   border-color: #29364b;
   color: #8495ad;
 }
-.pipeline > div {
-  background: #152131;
-  border-color: #2d3e56;
-}
 .login {
   background: #080d15;
-}
-.login-art {
-  background:
-    radial-gradient(ellipse at 30% 65%, #203f3b88, transparent 65%), #0d1620;
 }
 .login form {
   background: #101924;
 }
 .login label {
   color: #b4c1d3;
-}
-.login .orb {
-  opacity: 0.25;
-  background: none;
-  border-color: #549a89;
-  box-shadow: 0 0 110px #519e9030;
 }
 .table-wrap {
   border-color: #263347;
@@ -343,51 +272,6 @@ tbody tr:hover {
 }
 .sync-status.disconnected i {
   background: #e38298;
-}
-.cc-metrics {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 15px;
-  margin-bottom: 20px;
-}
-.cc-metrics > article {
-  background: linear-gradient(120deg, #141d2a, #111822);
-  border: 1px solid #263246;
-  border-radius: 11px;
-  padding: 19px 21px;
-}
-.cc-metrics > article > div {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  font-size: 11px;
-  color: #9eacc1;
-}
-.metric-icon {
-  color: #7b91ac;
-  font-size: 16px;
-}
-.cc-metrics strong {
-  display: block;
-  color: #e3edf8;
-  font-family: Manrope, system-ui, sans-serif;
-  font-size: 29px;
-  font-weight: 650;
-  letter-spacing: -1px;
-  margin: 12px 0 9px;
-}
-.cc-metrics small {
-  font-size: 10px;
-  color: #8292aa;
-}
-.cc-main-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 300px;
-  gap: 19px;
-  align-items: stretch;
-}
-.cc-main-grid > .panel {
-  margin-bottom: 20px;
 }
 .collaboration-panel {
   padding: 23px 20px 14px;
@@ -816,11 +700,6 @@ progress::-moz-progress-bar {
   background: #9cddc7;
   border-radius: 5px;
 }
-.cc-lower-grid {
-  display: grid;
-  grid-template-columns: 1.5fr 1fr;
-  gap: 20px;
-}
 .process-panel select {
   font-size: 11px;
 }
@@ -1238,9 +1117,6 @@ progress::-moz-progress-bar {
   .shell > main {
     padding: 32px 38px;
   }
-  .cc-main-grid {
-    grid-template-columns: minmax(0, 1fr) 350px;
-  }
   .agent-map {
     height: 510px;
   }
@@ -1259,9 +1135,6 @@ progress::-moz-progress-bar {
   }
 }
 @media (max-width: 1350px) {
-  .cc-main-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .cc-events .event-list {
     height: 240px;
     min-height: 180px;
@@ -1270,23 +1143,11 @@ progress::-moz-progress-bar {
   .cc-events {
     display: block;
   }
-  .cc-main-grid > .cc-events {
-    display: flex;
-  }
-  .cc-lower-grid {
-    grid-template-columns: 1.3fr 1fr;
-  }
   .campaign-strip {
     gap: 20px;
   }
   .collaboration-panel .agent-map {
     min-width: 780px;
-  }
-  .cc-metrics > article {
-    padding: 16px;
-  }
-  .cc-metrics strong {
-    font-size: 26px;
   }
 }
 @media (max-width: 1100px) {
@@ -1300,35 +1161,11 @@ progress::-moz-progress-bar {
   .shell > main {
     padding: 24px 20px;
   }
-  .cc-lower-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .cc-main-grid > .cc-events {
-    display: flex;
-  }
-  .cc-main-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .campaign-strip {
     grid-template-columns: 1fr;
   }
   .campaign-stages {
     gap: 18px;
-  }
-  .cc-metrics {
-    gap: 10px;
-  }
-  .cc-metrics > article {
-    padding: 13px;
-  }
-  .cc-metrics article > div {
-    font-size: 9px;
-  }
-  .cc-metrics strong {
-    font-size: 25px;
-  }
-  .cc-metrics small {
-    font-size: 9px;
   }
   .sync-status small {
     display: none;
@@ -1368,12 +1205,6 @@ progress::-moz-progress-bar {
   h1 {
     font-size: 22px;
   }
-  .mode-banner {
-    padding: 10px 12px;
-  }
-  .mode-banner p {
-    font-size: 9px;
-  }
   .cc-toolbar {
     align-items: flex-start;
     gap: 8px;
@@ -1385,17 +1216,6 @@ progress::-moz-progress-bar {
   .cc-toolbar > .primary {
     font-size: 10px;
     padding: 10px;
-  }
-  .cc-metrics {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px;
-  }
-  .cc-metrics > article {
-    padding: 15px;
-  }
-  .cc-metrics strong {
-    font-size: 27px;
-    margin: 10px 0;
   }
   .collaboration-panel {
     padding: 18px 12px 12px;
@@ -1453,9 +1273,6 @@ progress::-moz-progress-bar {
   .campaign-stages > div > span {
     font-size: 9px;
   }
-  .cc-lower-grid {
-    gap: 0;
-  }
   .decision-pair {
     grid-template-columns: 1fr;
   }
@@ -1512,9 +1329,6 @@ progress::-moz-progress-bar {
   }
   .run-record > div {
     flex-wrap: wrap;
-  }
-  .login-art {
-    background: #0e1c25;
   }
   .cc-loading {
     padding: 30px;

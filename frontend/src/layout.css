@@ -29,16 +29,10 @@
   .header-actions {
     flex-shrink: 0;
   }
-  .list-row > div {
-    overflow-wrap: anywhere;
-  }
   .panel {
     min-width: 0;
   }
   .stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .agent-mini-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }

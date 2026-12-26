@@ -50,10 +50,6 @@
 .command-shell .header-actions .badge { color: #a6c3c0; background: #142220; border-color: #294441; font-size: 10px; }
 .command-shell .workspace-session { color: var(--os-muted); border-color: var(--line); }
 .command-shell .header-actions .os-session-exit { font-size: 17px; padding: 3px 8px; }
-.command-shell .business-mode-status { background: none; border: 0; padding: 0; margin-bottom: 15px; color: var(--os-muted); font-size: 11px; gap: 9px; }
-.command-shell .business-mode-status strong { color: #aabbbf; font-weight: 500; }
-.command-shell .business-mode-status > span:last-child { color: var(--os-muted); font-size: 11px; border-color: var(--line); }
-.command-shell .business-mode-status .mode-indicator { background: #8796a7; box-shadow: none; }
 .command-shell .os-back { padding: 0; margin: 0 0 5px; color: var(--os-muted); border: 0; background: none; font-size: 11px; }
 .command-shell .cc-toolbar { padding: 0; margin-bottom: 12px; gap: 12px; align-items: center; }
 .command-shell .sync-status { color: var(--os-muted); font-size: 11px; }
@@ -96,7 +92,6 @@
 .command-shell .node-icon svg { width: 19px; height: 19px; }
 .command-shell .node-copy strong { font-size: 12px; font-weight: 590; line-height: 1.35; color: #e9edf2; white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: normal; }
 .command-shell .node-copy code { font-size: 10px; color: #9cabb8; margin-top: 5px; }
-.command-shell .node-copy .node-provider { display: none; }
 .command-shell .node-status { left: 48px; bottom: 9px; font-size: 10px; color: #9cabb8; line-height: 1.2; }
 .command-shell .agent-node.state-running { background: linear-gradient(135deg, #193c3d, #122a2c); border-color: #4caaa0; box-shadow: 0 0 24px #4cdac31c; }
 .command-shell .state-running .node-icon { background: #28524d; color: #8df2e0; }
@@ -185,7 +180,7 @@
 .command-shell .drawer-heading h2 { font-size: 20px; font-weight: 600; }
 .command-shell .drawer-tabs, .command-shell .drawer-status { border-color: var(--line); }
 .command-shell .drawer-tabs [aria-selected="true"] { color: #69e3d4; border-color: #3b625c; background: #203333; }
-.command-shell .business-raw, .command-shell .business-decisions article, .command-shell .opportunity-detail, .command-shell .campaign-list-row { border-color: var(--line); }
+.command-shell .business-raw, .command-shell .business-decisions article, .command-shell .campaign-list-row { border-color: var(--line); }
 .command-shell .product-card { background: #11161d !important; border-color: #252f3b !important; }
 .command-shell .product-card:hover { border-color: #40756e !important; background: #152222 !important; }
 .command-shell .product-thumbnail { background: #0e171c; border-color: var(--line); }
@@ -242,8 +237,6 @@
   .command-shell .header-actions { flex-wrap: nowrap; gap: 5px; }
   .command-shell .header-actions > button { font-size: 10px; padding: 7px; }
   .command-shell .header-actions .badge { font-size: 8px; }
-  .command-shell .business-mode-status { gap: 6px; flex-wrap: wrap; font-size: 10px; }
-  .command-shell .business-mode-status > span:last-child { font-size: 10px; padding: 0; border: 0; }
   .command-shell .cc-toolbar { flex-wrap: wrap; }
   .command-shell .cc-toolbar > button { margin-left: auto; font-size: 11px; }
   .command-shell .sync-status { font-size: 10px; }
@@ -297,7 +290,7 @@
 .command-shell .agent-search { min-width: 150px; flex: 1; }
 .command-shell .map-controls select { max-width: 100%; }
 .command-shell .os-status-strip { font-size: 12px; }
-.command-shell .os-status-strip small, .command-shell .sync-status, .command-shell .business-mode-status { font-size: 11px; }
+.command-shell .os-status-strip small, .command-shell .sync-status { font-size: 11px; }
 .command-shell .campaign-strip > small { display: block; font-size: 11px; }
 .command-shell .os-campaign-reference { margin: 8px 0 0; }
 .command-shell .os-campaign-reference summary { font-size: 10px; font-weight: 400; color: #8796a7; }
@@ -332,8 +325,6 @@
 .command-shell .business-toolbar { gap: 12px; align-items: center; }
 .command-shell .business-tabs button, .command-shell .event-filters button { min-height: 30px; }
 .command-shell .business-stage-list > div, .command-shell .campaign-list-row { gap: 12px; }
-.command-shell .approval-facts { gap: 8px 15px; flex-wrap: wrap; }
-.command-shell .approval-facts > span { overflow-wrap: anywhere; }
 @media (min-width: 1500px) {
   .command-shell .collaboration-panel .agent-map { height: 515px; }
 }
@@ -357,8 +348,6 @@
   .command-shell .map-view-toggle { display: flex; }
   .command-shell .map-view-toggle button { flex: 1; }
   .command-shell .os-status-strip { font-size: 11px; column-gap: 8px; }
-  .command-shell .business-mode-status { line-height: 1.6; margin-bottom: 10px; }
-  .command-shell .business-mode-status > span:last-child { font-size: 10px; }
   .command-shell .cc-toolbar { margin-bottom: 12px; }
   .command-shell .cc-toolbar > button { min-height: 36px; }
   .command-shell .panel { padding: 15px; }
@@ -378,24 +367,17 @@
 .command-shell .badge.ok { color: #77ded0; background: #15322e; border-color: #27504b; }
 .command-shell .table-wrap table { min-width: 680px; }
 .command-shell .table-wrap th:first-child, .command-shell .table-wrap td:first-child { min-width: 155px; }
-.command-shell .pilot-cost { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 20px; margin: 15px 0; }
-.command-shell .pilot-cost strong { color: #77ded0; font-size: 18px; }
-.command-shell .pilot-cost span { color: #94a4b7; font-size: 12px; }
-.command-shell .pilot-campaign > details { margin-top: 16px; }
-.command-shell .pilot-campaign li { margin-block: 7px; overflow-wrap: anywhere; }
 .command-shell button.close-button { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 34px; width: 34px; min-width: 34px; height: 34px; padding: 0; border: 1px solid #30434e; border-radius: 8px; background: #192731; color: #c9d6dd; line-height: 1; box-sizing: border-box; }
 .command-shell button.close-button svg { display: block; width: 16px; height: 16px; margin: 0; flex: 0 0 16px; }
 .command-shell button.close-button:hover { border-color: #69bdb1; background: #20363e; }
 .command-shell .campaign-select { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 5px; text-align: left; }
 .command-shell .campaign-select small { margin: 0; text-align: left; }
 .command-shell .campaign-list-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; }
-.command-shell .campaign-controls { display: flex; flex-wrap: wrap; gap: 7px; }
 .command-shell .campaign-current > details { margin: 12px 0; }
 .command-shell .product-detail-heading details { margin-top: 10px; }
 .command-shell .product-detail-heading details p { font-size: 12px; }
 @media (max-width: 560px) {
   .command-shell .campaign-list-row { grid-template-columns: minmax(0, 1fr) auto; gap: 9px; }
-  .command-shell .campaign-controls { grid-column: 1 / -1; justify-content: flex-start; }
 }
 .command-shell .business-approvals .approval-card { padding: 22px 0; }
 .command-shell .business-approvals .approval-card:last-of-type { border-bottom: 0; }
