@@ -327,7 +327,8 @@ def test_campaign_scope_authorizes_jobs_without_per_job_approval_and_detects_tam
         "max_jobs": 240,
         "manual_spend_rates_usd": {"USD": "1"},
     }
-    prepared = settings.model_copy(update={"mode": "APPROVAL_REQUIRED"})
+    # The runtime cap also bounds admission: a zero cap correctly refuses any paid route.
+    prepared = settings.model_copy(update={"mode": "APPROVAL_REQUIRED", "api_budget": Decimal(1)})
     with factory.begin() as s:
         seed(s)
         for agent in s.scalars(select(Agent)):
@@ -495,7 +496,7 @@ def test_autonomous_recovery_is_bounded_and_never_retries_uncertain_cost(
         from app.workflow_controls import retry_guard
 
         with pytest.raises(DomainError, match="workflow_recovery_limit"):
-            retry_guard(s, s.get(Workflow, wid), s.get(Job, second.job_id))
+            retry_guard(s, s.get(Workflow, wid), s.get(Job, second.job_id), automatic=True)
 
 
 def test_shared_memory_kinds_match_database_and_unknown_kind_does_not_poison_transaction(factory):
