@@ -20,7 +20,10 @@ app/
   evaluations.py             Pary baseline/candidate i automatyczny scorer workera
   mock_coordination.py        Jawny, bezpłatny fixture planowania
   workflow_schemas.py         Parametry kampanii i ograniczenia współpracy
-  workflows.py                Kontroler adaptive oraz zgodny kontroler legacy
+  workflows.py                Jeden scheduler adaptive; szablony zgodności dla zapisanych kampanii
+  workflow_controls.py        Akcje dashboardu, retry/odzyskiwanie, kosz i kontrola rozliczeń
+  pilot_campaign.py           Zgodność zakresów i zgód istniejących pilotów
+  pilot_resume.py             Przygotowanie autoryzowanej kontynuacji dawnych przebiegów
   research_engine.py          Trwały portfel hipotez i handoffy 100 → 10 → 3
   research_contracts.py       Ograniczone wejścia kampanii i sygnały rynkowe
   research_sources.py         Rejestr adapterów, cache i backoff PostgreSQL
@@ -34,6 +37,7 @@ app/
   commerce_results.py         Raporty w SourceObservation, Performance i Learning
   commerce_api.py             Autoryzowane operacje Commerce
   execution.py                Snapshot, routing, uprawnienia, budżet i enqueue
+  prompt_bundle.py            Budowanie promptów i stałe instrukcje kontraktów hosta
   capabilities.py             Katalog kompetencji, wybór narzędzi i kontrola adapterów
   model_router.py             Ranking modeli: trudność, kompetencje, jakość i koszt
   product_engine.py           Planowanie i orkiestracja adapterów produkcyjnych
@@ -47,6 +51,8 @@ app/
   product_sandbox.py          Ograniczone polecenia natywne i katalog roboczy
   product_storage.py          Niezmienne wersje w Artifact/ArtifactFile, zapis atomowy
   product_factory.py          Zgodna fasada dotychczasowego generatora
+  product_response.py         Wiązanie odpowiedzi Creatora z zatwierdzoną specyfikacją
+  quality_gate.py             Wspólna ocena kryteriów produktu i dowodów QA
   product_specs.py            Typowane parametry, wymagania i wybór technologii
   product_validation.py       Walidacja rzeczywistych plików i kompletności paczki
   products.py                 Istniejące portfolio, wersje, Quality i akceptacje
@@ -70,9 +76,16 @@ migrations/versions/0006_market_research.py
                               Portfele i cache researchu; migracja zastosowana w DEV
 migrations/versions/0007_commerce_engine.py
                               Oferty i intenty; zastosowana w DEV po backupie i kontroli kopii
+migrations/versions/0008_learning_improvement_kind.py
+                              Typy doświadczeń ulepszeń Learning
+migrations/versions/0009_commerce_feedback_kind.py
+                              Typy doświadczeń pętli Commerce/Performance/Learning
 frontend/                     Istniejący React/TypeScript, interfejs Command OS
   src/main.tsx                Pięć kategorii, konfiguracja i istniejący klient API
   src/CommandCenter.tsx       Mapa dziewięciu agentów, zdarzenia, decyzje i sterowanie
+  src/CampaignCreate.tsx      Formularz kampanii i walidacja zakresu
+  src/WorkflowActions.tsx     Dostępne akcje pobierane z backendu
+  src/BusinessViews.tsx       Kampanie, research i decyzje
   src/command-os.css          Wzorzec Command OS; style tylko zalogowanej aplikacji
   src/login.css               Osobny ekran logowania, bez zmian
 docs/                         Specyfikacja, architektura i historyczne odbiory
@@ -87,7 +100,7 @@ kolejce. Pełny protokół, kompatybilność i stan wdrożenia opisuje
 [adaptacyjna współpraca](agent-collaboration.md).
 Wizja, decyzje, stan wdrożenia i roadmapa: [MASTERMIND](MASTERMIND.md).
 
-### Market Research P1 (kod niewdrożony)
+### Research i Learning — istniejące moduły
 
 - app/finance_contracts.py — wspólny EconomicsInput, datowane założenia i pochodzenie pól.
 - app/research_viability.py — ekonomika bazowa/stresowa przez istniejący kalkulator,
@@ -96,13 +109,12 @@ Wizja, decyzje, stan wdrożenia i roadmapa: [MASTERMIND](MASTERMIND.md).
   repozytoria i porównywalne miary uwagi; wspólny cache i backoff PostgreSQL.
 - app/market_intelligence.py — kotwice zapytań, aktualność, wieloźródłowa weryfikacja,
   oddzielenie wzmianki cenowej od oferty/sprzedaży.
-- docs/RESEARCH_EVIDENCE.md — kontrakty, ograniczenia i przyszły odbiór P1.
+- docs/RESEARCH_EVIDENCE.md — kontrakty i ograniczenia dowodów.
 
-### Domknięcie Learning (kod niewdrożony)
 
 - app/commerce_feedback.py — zależny przebieg Performance/Learning/Reviewer i trace decyzji.
 - app/learning_changes.py — wersje konfiguracji w istniejącej pamięci, ograniczone pilotaże,
   hostowe pomiary, aktywacja i rollback przez istniejące zgody.
 - app/learning_review.py — finalne niezależne review dowodów dla promptów i konfiguracji.
 - app/learning_outcomes.py — przypisanie kanonicznego raportu Commerce do eksperymentu.
-- docs/LEARNING_LOOP.md — zakres wykonawczy, endpointy, ograniczenia i przyszły odbiór.
+- docs/LEARNING_LOOP.md — zakres wykonawczy, endpointy i ograniczenia.

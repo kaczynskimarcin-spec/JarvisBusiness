@@ -4,14 +4,14 @@ Naprawa natywnej produkcji 2026-12-25: wyłączone audio Blendera, systemowy Num
 dla jego interpretera, eksport i techniczna walidacja GLB obok STL/BLEND/PNG.
 Aktualny odbiór i ograniczenia: [Natywna produkcja](NATIVE_PRODUCTION.md).
 
-## Dynamiczny Product Engine — zmiana przed wdrożeniem
+## Dynamiczny Product Engine
 
 Dodano projektowanie przez `ProductSpec.design_brief` i deklaratywny `design`,
 kompozycję brył, kolumn/formuł i grafiki oraz niezależną walidację zależną od wymagań.
 Poprawki korzystają z istniejącego workflow i budżetów. Przygotowano multimodalne QA
 z obrazami zapisanych artefaktów, lecz vision_policy pozostaje wyłączony bez owner quote.
-Brak testów, buildów, rzeczywistego wykonania narzędzi i zmian UX/UI tej iteracji.
-Poniższy opis legacy nie ogranicza nowej ścieżki. [Kontrakt i granice](DYNAMIC_PRODUCTS.md),
+Kontrole formatów nie potwierdzają jakości biznesowej lub fizycznej przydatności.
+Poniższy opis receptury legacy nie ogranicza ścieżki deklaratywnej. [Kontrakt i granice](DYNAMIC_PRODUCTS.md),
 [aktualny plan](MASTERMIND.md).
 
 ## Zakres
@@ -44,7 +44,7 @@ Podgląd PDF w dashboardzie przedstawia tekst odczytany z rzeczywistego dokument
 
 ## Dashboard i API
 
-Otwórz `http://localhost:8100`, zaloguj się i wybierz **Produkty**. Wybierz formaty,
+Otwórz `http://localhost:8100`, zaloguj się i wybierz **Produkty → Utwórz ręcznie**. Wybierz formaty,
 nazwę i wymiary. Przycisk **Utwórz rzeczywiste pliki · 0 PLN** dodaje zadanie do istniejącej
 kolejki, wymuszając Mock Provider i zerowy koszt. Dostępność narzędzi pochodzi z backendu;
 brak programu powoduje jawny błąd, bez zastępowania obiecanego formatu dokumentem HTML.
@@ -63,6 +63,9 @@ Wszystkie endpointy wymagają tokena dostępu:
 | GET `/products/tools` | Rzeczywista dostępność i wersje narzędzi |
 | POST `/products/build` | `{title, generation}`; `Idempotency-Key`; wyłącznie Mock |
 | GET `/products`, `/products/{id}` | Portfolio, pliki, raporty i status akceptacji |
+| GET `/products?deleted=true` | Kosz produktów |
+| DELETE `/products/{id}` | Właściciel: odwracalne usunięcie z portfolio; aktywna praca je blokuje |
+| POST `/products/{id}/restore` | Właściciel: przywrócenie bez uruchamiania zadania |
 | POST `/products/{id}/quality` | Idempotentne zadanie Quality; `Idempotency-Key` |
 | GET `/products/{id}/files/{file_id}` | Autoryzowany download z weryfikacją SHA-256 |
 | GET `/products/{id}/files/{file_id}/preview` | Sprawdzony podgląd danych |

@@ -1,3 +1,6 @@
+> Zapis historycznej procedury lub kontroli. Datowane statusy, limity i zgody
+> nie oznaczają bieżącej gotowości. Aktualny stan: [MASTERMIND](MASTERMIND.md).
+
 # Routing v1 — raport gotowości DEV, 2026-12-25
 
 **Gotowy do osobnej akceptacji ograniczonego pilota researchowego.** Nie uruchomiono

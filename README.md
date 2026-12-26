@@ -35,14 +35,14 @@ wszystkim użytkowe 3D, szablony, automatyzacje i zasoby fotograficzne na global
 anglojęzyczny. Dobór nisz/platform należy do agentów i opiera się na danych. Publikację,
 budżet i strategiczne zmiany zatwierdza właściciel. Profil znajduje się w
 [`config/business_strategy.json`](config/business_strategy.json); [opis strategii i wdrożenia](docs/team-workflow.md).
-Lejek portfelowy i adaptery Blender/OpenSCAD/CadQuery są planowane; nie zmieniają obecnych
-limitów workflow ani zakresu testów.
+Lejek i adaptery produkcyjne korzystają ze wspólnej kolejki i limitów kampanii.
+Dostępność narzędzi jest sprawdzana w środowisku wykonania.
 
 - Dziewięć ról z osobnymi kontraktami, instrukcjami i trwałą pamięcią: Manager,
   Independent Reviewer, Market Research, Financial Analyst, Product Creator,
   Quality, Marketing, Performance i Learning.
-- Workflow: ekstrakcja → research → obliczenia → niezależne oceny → zgoda właściciela
-  → oryginalny prototyp HTML → QA → szkic marketingu → KPI → Learning → niezależny review.
+- Adaptacyjny graf zadań: Manager planuje i deleguje, agenci uzupełniają dowody,
+  oceniają okazje niezależnie oraz tworzą i poprawiają produkt w zatwierdzonym zakresie.
 - Rejestry agentów, modeli i niezmiennych instrukcji; aktywacja i rollback przez decyzje.
 - Atomowe rezerwacje USD dla systemu/agenta/zadania, rozliczenie rzeczywistych tokenów
   według przypiętego cennika i zatrzymanie niepewnego kosztu po awarii.
@@ -50,16 +50,17 @@ limitów workflow ani zakresu testów.
   właściciela. Dyskusje są oznaczone jako dyskusje, nie sprzedaż. Ranking pozostaje
   nieokreślony, gdy brak porównywalnych dowodów popytu.
 - Deterministyczna ekonomika i KPI; brakujące koszty pozostają nieznane.
-- Rzeczywiste pliki HTML i pakiety ZIP, manifest, pochodzenie i testy pliku.
+- Product Engine: deklaratywne projekty, Blender/OpenSCAD/CadQuery, HTML, XLSX,
+  PDF/SVG i n8n; wersje, manifest, pliki do pobrania i niezależne QA.
+- Dashboard: sterowanie kampaniami, jawne retry, kosz i przywracanie produktów/kampanii.
 - Learning tworzy kandydatów i minimum 20 par porównawczych. Ewaluacja mock nie może
   stanowić dowodu poprawy ani dopuścić aktywacji.
 - Oficjalny SDK OpenAI ze structured outputs, odmowami, błędami i tokenami; bez retry SDK.
   Adapter obrazów i opcjonalny adapter Ollama są przygotowane, lecz nieaktywne.
 
 MOCK testuje przepływ oprogramowania. Nie stanowi rzeczywistej oceny rynku, wizualnego
-QA ani eksperymentu sprzedażowego. Pierwszą obsługiwaną ścieżką produktu jest oryginalny
-samodzielny workbook HTML; presety RAW, STL i pozostałe formaty wymagają własnych rendererów
-i rzeczywistych testów formatu.
+QA ani eksperymentu sprzedażowego. Poprawny plik nie dowodzi przydatności produktu,
+ergonomii ani popytu. Wymagane kryteria bez dostępnej metody weryfikacji pozostają jawne.
 
 ## Pierwszy eksperyment
 
@@ -68,11 +69,13 @@ panel szczegółów, porównanie ocen i sterowanie procesami. Animacje wynikają
 backendu. [Obsługa centrum zarządzania](docs/command-center.md) opisuje telemetrię,
 uprawnienia oraz rozdzielenie wyników Mock i rzeczywistej kampanii.
 
-Pierwsza rzeczywista kampania 100 → 10 → do 3 hipotez jest przygotowana w
-`config/campaigns/pilot-001.json`. Zebrano publiczne źródła i uruchomiono dashboard;
-płatne wykonanie wymaga lokalnego klucza i osobnej zgody 10 PLN.
-[Raport gotowości i instrukcja](docs/first-real-cycle.md) opisują wycenę, zakres i blokady.
-Opis poniżej dotyczy istniejącego, domyślnie symulowanego przepływu produktów.
+Kampanię tworzysz i obsługujesz w dashboardzie. API udostępnia akcje właściwe dla
+jej stanu: start, wstrzymanie, zatrzymanie i przygotowanie retry. Publikacja i koszty
+wymagają odpowiednich zgód. Wygasła zgoda lub historyczna wycena nie uruchamia nowego
+przebiegu. Ukończone wyniki i rozliczenia pozostają po zatrzymaniu i usunięciu do kosza.
+
+[MASTERMIND](docs/MASTERMIND.md) opisuje aktualny stan, ograniczenia i następne kroki.
+Pełny rzeczywisty E2E oraz jakość biznesowego produktu nie są jeszcze potwierdzone.
 
 W dashboardzie otwórz **Przepływy pracy**, podaj temat i kilka nisz. Domyślnie użyte
 zostaną zapisane źródła i mock. Źródła publiczne można zebrać wcześniej w widoku
@@ -122,8 +125,9 @@ mają osobne szablony. Budżet i ważna decyzja są sprawdzane również po stro
 samo włączenie node'a n8n nie nadaje uprawnień. Zmiana cron wymaga aktualizacji szablonu
 n8n i metadanych. DEV nie publikuje automatycznie konfiguracji n8n z dashboardu.
 
-Plan pilotażu **500 PLN** nie jest zgodą na wydatki. Budżety startują od zera,
-trasy OpenAI są wyłączone, worker MOCK nie pobiera płatnych zadań. Niepewnego kosztu
+Plan pilotażu **500 PLN** nie jest zgodą na wydatki. W domyślnej instalacji budżet
+API wynosi zero, a worker MOCK nie wykonuje płatnych zadań. Stan tras DEV może być
+inny po jawnej konfiguracji właściciela. Niepewnego kosztu
 nie zerujemy i nie ponawiamy automatycznie zapytania. Operator może uzgodnić go z dowodem
 rozliczenia przez chroniony endpoint.
 
@@ -135,7 +139,9 @@ Przygotowanie testu realnego API do **10 PLN**:
 
 Polecenie tylko zapisuje plan; nie wywołuje API. Uruchomienie wymaga odrębnej jednorazowej
 zgody, lokalnego klucza OpenAI, świeżego kursu/cennika i izolowanego profilu LIVE.
-Szczegóły w [planie testu](docs/live-test-plan.md). Nie włączaj LIVE dla całego stosu.
+Szczegóły historycznej procedury w [planie testu](docs/live-test-plan.md).
+Runtime LIVE wymaga aktualnej konfiguracji, ważnego zakresu i odpowiednich zgód;
+samo uruchomienie kontenera nie autoryzuje wywołania.
 
 ## Struktura i dokumentacja
 

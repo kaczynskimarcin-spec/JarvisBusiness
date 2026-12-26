@@ -1,3 +1,6 @@
+> Zapis historycznej procedury lub kontroli. Datowane statusy, limity i zgody
+> nie oznaczają bieżącej gotowości. Aktualny stan: [MASTERMIND](MASTERMIND.md).
+
 # Audyt środowiska — 2026-12-21
 
 - Windows AMD64; Python 3.12.10 (dostępny także 3.13).

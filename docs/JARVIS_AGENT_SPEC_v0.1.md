@@ -211,6 +211,30 @@ Nie powstają dane sprzedażowe ani potwierdzenie przydatności rynkowej. Fizycz
 przeliczenie w Excel/LibreOffice i ludzka ocena ergonomii pozostają jawnymi ograniczeniami.
 Pełne kontrakty, API, testy i granice opisuje [PRODUCT_STUDIO.md](PRODUCT_STUDIO.md).
 
+## Naprawy backendu — 2026-12-26 (bez wdrożenia)
+
+- Limit `recovery_attempts` dotyczy wyłącznie automatycznych napraw. Ręczne
+  ponowienie nadal wymaga rozliczenia kosztów, dostępnych kroków i obowiązujących zgód.
+- Feedback ponowienia zawiera `provider_diagnostics` ostatniej próby, również dla
+  zamrożonej oceny i wejść pilotażu. Pakiet dowodowy i wynik drugiego oceniającego
+  nie są modyfikowane.
+- Routing korzysta z pozostałego budżetu po kosztach wszystkich prób, rezerwacjach
+  i wycenach oczekujących zadań. Nie dzieli limitu kampanii przez liczbę kroków.
+  Kwotę rezerwacji nadal wylicza router, a istniejący mechanizm blokad pilnuje limitów.
+  Nowa propozycja autonomii wymaga zgody właściciela; zapisane zgody nie są rozszerzane.
+- Po maksymalnie trzech rundach sporu powstaje końcowe zadanie Managera, obejmujące
+  zastrzeżenia Reviewera. Jego wyniki pozostają niezależne i zachowane. Odrzucenie
+  lub potrzeba nowych dowodów kończy pracę jako decyzja biznesowa, bez błędu limitu
+  konfliktu. Końcowe zadanie nadal podlega limitom kroków, kosztów i czasu.
+- Nowo przygotowany pilot i brief produktu dopuszczają maksymalnie trzy rundy
+  poprawek. Nie oznacza to dodatkowych wywołań poza zatwierdzonym planem pilotażu.
+
+Nie potwierdzono przyczyny `invalid_structured_output` ostatniej kampanii Luna:
+silnik Docker/PostgreSQL był niedostępny podczas naprawy. Adapter i walidacja
+odpowiedzi pozostają bez zmian. Testy integracyjne wymagają osobnej bazy
+`jarvis_test`; brak tej bazy nie jest zaliczeniem testów. Nie uruchomiono kampanii,
+nie aktywowano zgód ani promptów w bazie i nie wykonano commita.
+
 ## Historia zmian
 
 - **0.3, 2026-12-22:** kontrolowane generatory rzeczywistych plików, niezależna walidacja, portfolio i akceptacja prototypu; bez opłat i publikacji.

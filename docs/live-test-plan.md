@@ -1,3 +1,6 @@
+> Zapis historycznej procedury lub kontroli. Datowane statusy, limity i zgody
+> nie oznaczają bieżącej gotowości. Aktualny stan: [MASTERMIND](MASTERMIND.md).
+
 # Płatne wykonanie — aktualny plan
 
 Aktualny plan pierwszego eksperymentu to ograniczona kampania researchowa:

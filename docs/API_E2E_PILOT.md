@@ -1,3 +1,6 @@
+> Zapis historycznej procedury lub kontroli. Datowane statusy, limity i zgody
+> nie oznaczają bieżącej gotowości. Aktualny stan: [MASTERMIND](MASTERMIND.md).
+
 ﻿# Pilot API E2E 001 — plan do akceptacji
 
 Status: przygotowanie, bez płatnego wykonania i publikacji. Panel: **Kampanie →

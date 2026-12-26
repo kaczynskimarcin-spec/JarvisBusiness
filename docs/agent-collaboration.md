@@ -1,15 +1,15 @@
 # Adaptacyjna współpraca agentów
 
-Stan: 2026-12-22. Migracja Alembic `0005` i aktualny kod są wdrożone w DEV.
-Wykonano kopię/restore, sprawdzenie migracji, Ruff i ograniczone smoke Mock/HTTP;
-pełna regresja pozostaje odroczona. Wyniki i roadmapa: [MASTERMIND](MASTERMIND.md).
-Dotychczasowe raporty odbioru dotyczą wcześniejszej wersji koordynacji.
+Stan: 2026-12-26. Schemat do `0009`. Aktualny stan i wyniki kontroli:
+[MASTERMIND](MASTERMIND.md). Historyczne odbiory nie potwierdzają jakości nowego E2E.
 
 ## Zadania zamiast obowiązkowej sekwencji
 
-Nowe kampanie domyślnie mają `orchestration: adaptive`. Kampanie zapisane wcześniej bez
-tego pola oraz jawne `orchestration: legacy` zachowują poprzedni kontroler etapów.
-Nie konwertujemy rozpoczętych kampanii ani ich wyników.
+Nowe kampanie używają `orchestration: adaptive`. Dawne szablony są propozycjami
+etapów dla tego samego grafu, a nie osobnym schedulerem. Wyniki i warunki dawnych
+zgód pozostają zachowane. Formularz dashboardu przygotowuje `autonomous=true`:
+jedna zgoda obejmuje płatne zadania, prywatną produkcję, QA, poprawki i ofertę.
+Po zatwierdzeniu właściciel uruchamia kampanię. Mock pozostaje bezpłatną symulacją.
 
 `TaskProposal` określa klucz, agenta, typ, cel, zależności, kryteria akceptacji i złożoność.
 Typy: planning, research, finance, assessment, creation, quality, marketing, performance,
@@ -20,7 +20,7 @@ brak cykli i zależności w obrębie jednej kampanii. Cały pakiet jest transakc
 Manager proponuje plan i kolejne zmiany przez `collaboration.tasks`; pozostali agenci
 także mogą proponować zadania. Zakończenie wymaga zaakceptowanych wyników i jawnego
 `collaboration.complete` od Managera. Pusty plan bez zakończenia lub oczekiwanej odpowiedzi
-wstrzymuje kampanię do wyjaśnienia. Zablokowany graf trafia do właściciela.
+kończy autonomiczny przebieg jawnym raportem blokady, bez zgody na samo zatrzymanie.
 
 Każde zadanie korzysta z istniejącego `enqueue_agent`, routingu, rezerwacji budżetu,
 workerów i transakcyjnego finalize z fencingiem. Nie ma dodatkowej kolejki, frameworka,
@@ -41,7 +41,9 @@ Reanalizy zajmują zwykłe miejsca w grafie i otrzymują nowe wyniki oraz histor
 Manager nie może sam unieważnić weta Reviewera.
 
 `max_conflict_rounds` wynosi domyślnie i maksymalnie **3**. Wyczerpanie kroków, czasu
-lub kosztów może zakończyć dialog wcześniej. Po limicie rund powstaje osobna decyzja
+lub kosztów może zakończyć dialog wcześniej. W autonomicznym zakresie nierozwiązany
+konflikt kończy przebieg raportem; nie wymaga pośredniej decyzji właściciela.
+W historycznym zakresie ręcznym po limicie rund powstaje osobna decyzja
 `collaboration_resolution` właściciela, związana z konkretnym konfliktem i listą zadań.
 Może ona dopuścić dalsze przygotowanie offline albo zatrzymać kampanię; nie zwiększa
 budżetu, uprawnień i deadline ani nie zastępuje zgody na prototyp lub płatne wykonanie.
@@ -64,9 +66,10 @@ się istniejącym sterowaniem po uzupełnieniu informacji.
 
 Nieudane Quality tworzy poprawkę Creator i nowe sprawdzenie Quality, z zachowaniem
 poprzednich plików, opinii i kryteriów. Przekierowywani są jedynie niewysłani konsumenci.
-`max_revision_rounds`: domyślnie **2**, zakres **0–3**. Poprawki zachowują zatwierdzoną
-recepturę i zakres generowania; nie dodają wykonywania dowolnego kodu. Usterki spoza
-możliwości receptury wymagają eskalacji. Marketing zależny od produktu wymaga zależności
+`max_revision_rounds`: domyślnie **2**, zakres **0–3**. Poprawki zachowują zatwierdzone
+wymagania i zakres generowania; projekt może korzystać z dostępnych technologii,
+bez wykonywania dowolnego kodu. Brak możliwości usunięcia wady daje jawny raport
+ograniczeń. Marketing zależny od produktu wymaga zależności
 od jego kontroli jakości. Publikacja pozostaje poza autonomicznym wykonaniem.
 
 ## Limity i pamięć
@@ -77,6 +80,9 @@ pytania, nadzór, reanalizy i poprawki współdzielą jeden limit kroków. Głę
 delegowania: domyślnie **3**, zakres **1–4**. Maksimum wiadomości: **128** na kampanię.
 Nowe zadania mają jedną próbę; niepewny koszt nie zwalnia rezerwacji ani nie powoduje
 automatycznego ponowienia. Niedopasowanie do istniejącego routingu nie zwiększa limitów.
+Zatwierdzony zakres autonomiczny może dopuścić jeden nowy Job naprawczy po znanym
+błędzie kontraktu i rozliczeniu kosztu, z feedbackiem dla agenta. API/timeout i niepewne
+koszty są wykluczone. Próba naprawcza zużywa wspólny budżet i limit zadań.
 
 Migracja dodaje `team_tasks`, `task_dependencies`, `agent_messages`, `task_conflicts`
 i `shared_experiences`. Dotychczasowe Job/Run/AgentMemory/Artifact i historia promptów
@@ -103,6 +109,7 @@ Trasy poniżej mają prefiks `/v1` i istniejącą autoryzację Bearer:
 | Trasa | Zakres |
 |---|---|
 | GET /workflows/{id}/tasks | Zadania oraz zależności |
+| POST /workflows/{id}/autonomy | Nowy zakres dla zatrzymanej kampanii; token właściciela; bez startu |
 | POST /workflows/{id}/tasks | Pakiet propozycji, dodatkowy token właściciela |
 | GET/POST /workflows/{id}/messages | Historia; zapis właściciela z Idempotency-Key |
 | GET /workflows/{id}/conflicts | Rundy i rozstrzygnięcia |

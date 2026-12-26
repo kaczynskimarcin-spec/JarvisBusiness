@@ -6,7 +6,7 @@ Historyczne deklaracje o migracjach i kontrolach dotyczą wyłącznie opisanych 
 # JARVIS Business — MASTERMIND
 
 Żywy zapis wizji, decyzji i kierunku projektu. Aktualizacja: **2026-12-24**.
-Specyfikacja operacyjna: [JARVIS_AGENT_SPEC_v0.1.md](JARVIS_AGENT_SPEC_v0.1.md).
+Specyfikacja operacyjna: [JARVIS_AGENT_SPEC_v0.1.md](../JARVIS_AGENT_SPEC_v0.1.md).
 
 ## Commerce Engine — DEV, podstawowa kontrola uruchomienia
 
@@ -73,7 +73,7 @@ narzędzia zgodności n8n oraz organizacji CI. UX/UI bez zmian.
 Następnie: uzgodniona walidacja funkcjonalna, rzeczywiste autoryzacje platform,
 udokumentowany zakres operacji, rezerwacje kosztu i bezpieczne konektory. Dopiero potem
 kontrolowany eksperyment sprzedażowy właściciela. Osobowości, strojenie instrukcji,
-UX/UI i pełna regresja pozostają na końcu. Szczegóły: [Commerce Engine](COMMERCE_ENGINE.md).
+UX/UI i pełna regresja pozostają na końcu. Szczegóły: [Commerce Engine](../COMMERCE_ENGINE.md).
 
 ## Market Research Engine — DEV, podstawowa kontrola uruchomienia
 
@@ -136,7 +136,7 @@ To podstawowa kontrola wdrożenia, nie odbiór funkcjonalny całego silnika.
 Następnie: uzgodniona bezpłatna walidacja cache, blokad, awarii,
 harmonogramów i handoffów; później autoryzowane konektory ofert/transakcji, kalibracja
 rankingu na rzeczywistych wynikach i rozwój pokrycia rynku. Osobowości, strojenie promptów,
-UX/UI i pełna regresja pozostają na końcu. Szczegóły: [Market Research Engine](MARKET_RESEARCH_ENGINE.md).
+UX/UI i pełna regresja pozostają na końcu. Szczegóły: [Market Research Engine](../MARKET_RESEARCH_ENGINE.md).
 
 ## Wizja
 
@@ -145,7 +145,7 @@ weryfikuje ekonomikę, tworzy oryginalne produkty, sprawdza jakość i przygotow
 Uczy się na rzeczywistych wynikach, zachowując możliwość odtworzenia każdej decyzji.
 Właściciel kontroluje wydatki, publikację i strategiczne zmiany zachowania systemu.
 
-Strategia [global-digital-products-v1](../config/business_strategy.json): rynek globalny,
+Strategia [global-digital-products-v1](../../config/business_strategy.json): rynek globalny,
 domyślnie anglojęzyczny; priorytet użytkowych modeli 3D, szablonów, automatyzacji,
 zasobów fotograficznych i innych skalowalnych produktów cyfrowych. Lejek **100 nisz →
 10 pogłębionych analiz → 3 dopracowane produkty** jest celem kampanii portfelowej.
@@ -199,9 +199,9 @@ brak automatycznego ponowienia niepewnego płatnego wywołania, token właścici
 decyzji i konfiguracji. Akceptacja konfliktu nie aktywuje budżetu ani publikacji.
 API obsługuje podgląd grafu, komunikację, konflikty, rekomendacje i wspólne doświadczenia.
 
-Dokumenty szczegółowe: [struktura projektu](PROJECT_STRUCTURE.md),
-[protokół współpracy](agent-collaboration.md), [silnik](stage2-engine.md),
-[narzędzia produktów](PRODUCT_STUDIO.md), [runbook](runbook.md).
+Dokumenty szczegółowe: [struktura projektu](../PROJECT_STRUCTURE.md),
+[protokół współpracy](../agent-collaboration.md), [silnik](../stage2-engine.md),
+[narzędzia produktów](../PRODUCT_STUDIO.md), [runbook](../runbook.md).
 
 ## Aktualny stan i weryfikacja
 
@@ -461,7 +461,7 @@ Lokalne metadane: `.tools/learning-deployment.json`; poprzednie obrazy zachowano
   pozostaje oddzielnym pobieraniem. Sprzedaż ma jawny kontrakt kierunku integracji,
   nie działający konektor. Obrazy i publikacja pozostają za odrębnymi bramkami zgody.
 
-Szczegóły przepływu i granic: [architektura](architecture.md). Schemat pozostaje na
+Szczegóły przepływu i granic: [architektura](../architecture.md). Schemat pozostaje na
 `0005`, tryb domyślny Mock, koszt API tej iteracji 0 PLN. Zakres kontroli wdrożenia opisano
 powyżej; szersza walidacja funkcjonalna, pełna regresja i odbiór pozostają do uzgodnienia.
 
@@ -539,7 +539,7 @@ w istniejącej bazie. Realne eksperymenty i aktywacja instrukcji wymagają osobn
    i zgodzie na wydatki, uczenie na realnych obserwacjach. Publikacja wymaga osobnej zgody.
 5. **Na końcu:** osobowości agentów, optymalizacja instrukcji, UX/UI i pełna regresja.
 
-Szczegółowe priorytety i warunki uruchomienia: [roadmapa](roadmap.md).
+Szczegółowe priorytety i warunki uruchomienia: [roadmapa](../roadmap.md).
 
 Aktualizując dokument, oddzielaj wdrożone zachowanie, faktycznie wykonane sprawdzenia
 i zamierzenia. Nie zapisuj sekretów, surowych danych klientów ani treści autoryzacji.

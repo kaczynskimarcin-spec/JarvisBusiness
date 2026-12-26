@@ -1,3 +1,6 @@
+> Zapis historycznej procedury lub kontroli. Datowane statusy, limity i zgody
+> nie oznaczają bieżącej gotowości. Aktualny stan: [MASTERMIND](MASTERMIND.md).
+
 # Pierwszy rzeczywisty cykl — gotowość kampanii
 
 Stan na 2026-12-21: dashboard i backend działają, zebrano rzeczywiste źródła publiczne,
