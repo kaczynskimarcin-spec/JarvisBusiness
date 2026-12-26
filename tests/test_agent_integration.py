@@ -313,3 +313,31 @@ def test_role_tools_revocation_blocks_job(team, settings):
         enqueue_agent(
             s, AgentJobCreate(agent_id="product-creator", text="{}"), "denied-product", settings
         )
+
+
+def test_owner_pauses_resumes_and_stops_a_queued_job(team, settings, pg_engine):
+    from fastapi.testclient import TestClient
+    from pydantic import SecretStr
+
+    from app.main import create_app
+
+    with team.begin() as s:
+        job, _ = enqueue_agent(
+            s, AgentJobCreate(agent_id="learning", text="{}"), "job-control", settings
+        )
+        job_id = job.id
+    live = settings.model_copy(update={"owner_token": SecretStr("o" * 40)})
+    caller = {"Authorization": "Bearer " + settings.api_token.get_secret_value()}
+    with TestClient(create_app(live, pg_engine)) as api:
+
+        def control(action, headers):
+            return api.post(f"/v1/jobs/{job_id}/control", json={"action": action}, headers=headers)
+
+        assert control("pause", caller).status_code == 403
+        owner = {**caller, "X-Owner-Token": "o" * 40}
+        assert control("pause", owner).json()["status"] == "paused"
+        assert claim_job(team, "paused-job", settings=settings) is None
+        assert control("resume", owner).json()["status"] == "queued"
+        assert control("stop", owner).json()["status"] == "failed"
+        assert claim_job(team, "stopped-job", settings=settings) is None
+        assert control("resume", owner).status_code == 409
