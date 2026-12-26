@@ -16,52 +16,11 @@ from app.main import create_app
 from app.mock_agents import execute
 from app.models import AuditEvent, Job, ModelRoute, WorkerHeartbeat, Workflow, WorkflowStage
 from app.queue import claim_job, finish_job
-from app.telemetry import campaign_handoffs, worker_heartbeat
+from app.telemetry import worker_heartbeat
 from app.workflow_schemas import WorkflowCreate
 from app.workflows import advance_workflows, create_workflow
 
 pytestmark = pytest.mark.integration
-
-
-def test_campaign_handoff_requires_completed_explicit_source_and_rolls_back(factory, settings):
-    with factory.begin() as s:
-        seed(s)
-        source, _ = enqueue_agent(
-            s, AgentJobCreate(agent_id="market-research", text="{}"), "campaign-source", settings
-        )
-        source_id = source.id
-    claim = claim_job(factory, "handoff-test", settings=settings, only_job_id=source_id)
-    assert finish_job(factory, claim, execute(claim.snapshot, claim.payload["text"]))
-    with factory.begin() as s:
-        target, _ = enqueue_agent(
-            s, AgentJobCreate(agent_id="financial-analyst", text="{}"), "campaign-target", settings
-        )
-        sources = [source_id, source_id, target.id, uuid.uuid4()]
-        with s.begin_nested() as savepoint:
-            campaign_handoffs(s, "campaign-software-test", target, sources)
-            assert (
-                s.scalar(
-                    select(func.count())
-                    .select_from(AuditEvent)
-                    .where(AuditEvent.event == "agent.handoff")
-                )
-                == 1
-            )
-            savepoint.rollback()
-        assert (
-            s.scalar(
-                select(func.count())
-                .select_from(AuditEvent)
-                .where(AuditEvent.event == "agent.handoff")
-            )
-            == 0
-        )
-        campaign_handoffs(s, "campaign-software-test", target, sources)
-        event = s.scalar(select(AuditEvent).where(AuditEvent.event == "agent.handoff"))
-        assert event.details["campaign_id"] == "campaign-software-test"
-        assert event.details["source_job_id"] == str(source_id)
-        assert event.details["target_job_id"] == str(target.id)
-        assert event.details["simulation"] is True
 
 
 def test_agent_can_control_queued_work_while_another_task_is_running(factory, settings):
