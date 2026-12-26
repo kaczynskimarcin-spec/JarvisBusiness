@@ -1,9 +1,8 @@
 import { test, expect } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
-const token = process.env.JARVIS_E2E_TOKEN;
-const owner =
-  process.env.JARVIS_E2E_OWNER_TOKEN || process.env.JARVIS_OWNER_TOKEN;
+import { login, openSection, owner, token } from "./helpers";
+
 test("products: actual files, 3D interaction, previews, QA, acceptance and downloads", async ({
   page,
 }) => {
@@ -11,17 +10,9 @@ test("products: actual files, 3D interaction, previews, QA, acceptance and downl
   test.setTimeout(240000);
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
-  await page.goto("/");
-  await page.getByLabel("Token dostępu").fill(token!);
-  await page.getByLabel("Token właściciela", { exact: false }).fill(owner!);
-  await page.getByRole("button", { name: "Otwórz centrum" }).click();
-  await page
-    .getByRole("button", { name: "Produkty", exact: false })
-    .first()
-    .click();
-  await expect(
-    page.getByRole("heading", { name: "Od projektu do pliku." }),
-  ).toBeVisible();
+  await login(page, true);
+  await openSection(page, "Produkty");
+  await page.getByRole("button", { name: "＋ Utwórz ręcznie" }).click();
   const title = `Original files ${test.info().project.name} ${Date.now()}`;
   await page.getByLabel("Nazwa produktu", { exact: true }).fill(title);
   await expect(
@@ -33,11 +24,8 @@ test("products: actual files, 3D interaction, previews, QA, acceptance and downl
     .getByRole("button", { name: "Utwórz rzeczywiste pliki", exact: false })
     .click();
   await expect(
-    page.getByRole("button", { name: new RegExp(title) }),
-  ).toBeVisible({ timeout: 150000 });
-  await expect(
     page.getByRole("heading", { name: title, exact: true }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 150000 });
   await expect(
     page.getByRole("img", { name: "Interaktywny podgląd modelu 3D" }),
   ).toBeVisible();
@@ -51,6 +39,7 @@ test("products: actual files, 3D interaction, previews, QA, acceptance and downl
     .not.toBe(before);
   await page.getByRole("button", { name: "Oddal model", exact: true }).click();
   await page.getByRole("button", { name: "Reset widoku", exact: true }).click();
+  await canvas.scrollIntoViewIfNeeded(); // Mouse events only reach visible points.
   const box = await canvas.boundingBox();
   await page.mouse.move(box!.x + 100, box!.y + 80);
   await page.mouse.down();

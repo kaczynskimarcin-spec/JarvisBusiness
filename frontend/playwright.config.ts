@@ -5,6 +5,7 @@ export default defineConfig({
   workers: 1, // Mutating scenarios share one real queue and must not race each other.
   use: {
     baseURL: process.env.JARVIS_E2E_URL || "http://127.0.0.1:8100",
+    actionTimeout: 15000, // Report the blocked step instead of the whole-test timeout.
     trace: "retain-on-failure",
   },
   reporter: "list",

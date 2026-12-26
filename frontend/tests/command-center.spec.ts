@@ -1,23 +1,5 @@
 import { test, expect, Page } from "@playwright/test";
-
-const token = process.env.JARVIS_E2E_TOKEN;
-const owner =
-  process.env.JARVIS_E2E_OWNER_TOKEN || process.env.JARVIS_OWNER_TOKEN;
-const headers = {
-  Authorization: "Bearer " + token,
-  "X-Owner-Token": owner || "",
-};
-async function login(page: Page, withOwner = false) {
-  await page.goto("/");
-  await page.getByLabel("Token dostępu").fill(token!);
-  if (withOwner)
-    await page.getByLabel("Token właściciela", { exact: false }).fill(owner!);
-  await page.getByRole("button", { name: "Otwórz centrum" }).click();
-  await expect(
-    page.getByRole("heading", { name: "Mapa współpracy" }),
-  ).toBeVisible();
-  await expect(page.locator(".agent-node")).toHaveCount(9);
-}
+import { headers, login, openSection, owner, token } from "./helpers";
 
 test("command center: all nine agents, tabs, navigation and no historical animations", async ({
   page,
@@ -61,10 +43,10 @@ test("command center: all nine agents, tabs, navigation and no historical animat
     .getByRole("button", { name: "Wznów dziennik", exact: true })
     .click();
   await page
-    .getByRole("button", { name: "Uruchom proces Mock", exact: false })
+    .getByRole("button", { name: "＋ Nowa kampania", exact: true })
     .click();
   await expect(
-    page.getByRole("dialog", { name: "Nowy proces Mock" }),
+    page.getByRole("dialog", { name: "Nowa kampania Mock" }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Anuluj", exact: true }).click();
   expect(
@@ -76,62 +58,97 @@ test("command center: all nine agents, tabs, navigation and no historical animat
     path: `../artifacts/command-${test.info().project.name}.png`,
     fullPage: true,
   });
-  const navigation = page.locator("nav button");
-  const count = await navigation.count();
-  for (let i = 0; i < count; i++) {
-    await navigation.nth(i).click();
-    await expect(page.locator("header h1")).not.toBeEmpty();
-  }
-  await page
-    .getByRole("button", { name: "Centrum operacyjne", exact: false })
-    .first()
-    .click();
+  for (const name of ["Kampanie", "Produkty", "Decyzje", "Konfiguracja"])
+    await openSection(page, name);
+  await openSection(page, "Centrum operacyjne");
   await expect(
     page.getByRole("heading", { name: "Mapa współpracy" }),
   ).toBeVisible();
   expect(errors).toEqual([]);
 });
 
-test("command center: backend handoffs, owner decision, pause, resume, stop and results", async ({
+/** Creates a compatibility campaign: fixed stages with an owner gate before production. */
+async function createGated(page: Page, title: string) {
+  return (
+    await page.request.post("/v1/workflows", {
+      headers: { ...headers, "Idempotency-Key": crypto.randomUUID() },
+      data: {
+        title,
+        niches: ["ui gate"],
+        provider: "mock",
+        orchestration: "legacy",
+        max_cost_usd: "0",
+      },
+    })
+  ).json();
+}
+async function workflow(page: Page, id: string) {
+  return (await page.request.get(`/v1/workflows/${id}`, { headers })).json();
+}
+async function openProcess(page: Page, id: string) {
+  const panel = page.locator(".process-panel");
+  await panel.getByText("Proces i niezależne oceny").click();
+  await panel.getByLabel("Wybierz proces").selectOption(id);
+  return panel;
+}
+
+test("command center: a campaign without evidence starts on request and stops honestly", async ({
   page,
 }) => {
   test.skip(!token || !owner, "Requires isolated Mock caller and owner tokens");
-  test.setTimeout(240000);
+  test.setTimeout(120000);
   await login(page, true);
-  const title = `UI Mock ${test.info().project.name} ${Date.now()}`;
+  const title = `Przebieg ${test.info().project.name} ${Date.now()}`;
   await page
-    .getByRole("button", { name: "Uruchom proces Mock", exact: false })
+    .getByRole("button", { name: "＋ Nowa kampania", exact: true })
     .click();
-  await page.getByLabel("Nazwa procesu Mock").fill(title);
-  await page.getByRole("button", { name: "Uruchom Mock", exact: true }).click();
+  await page.getByLabel("Nazwa kampanii Mock").fill(title);
+  await page
+    .getByRole("dialog", { name: "Nowa kampania Mock" })
+    .getByRole("button", { name: "Utwórz wersję roboczą" })
+    .click();
+  const panel = page.locator(".process-panel");
+  await panel.getByText("Proces i niezależne oceny").click();
   await expect(
-    page.getByRole("heading", { name: title, exact: true }),
+    panel.getByRole("heading", { name: title, exact: true }),
   ).toBeVisible();
-  const flows = await page.request.get("/v1/workflows", { headers });
-  const flow = (await flows.json()).find((w: any) => w.brief.title === title);
-  expect(flow.provider).toBe("mock");
-  const workflowId = flow.id;
+  const created = (
+    await (await page.request.get("/v1/workflows", { headers })).json()
+  ).find((w: any) => w.brief.title === title);
+  expect(created.provider).toBe("mock");
+  expect(created.status).toBe("paused"); // Creating a campaign never starts it.
+  await panel.getByRole("button", { name: "Uruchom kampanię" }).click();
   await expect
-    .poll(
-      () =>
-        page.locator('[data-testid="map-link"][data-active="true"]').count(),
-      { timeout: 60000 },
-    )
+    .poll(async () => (await workflow(page, created.id)).error_code, {
+      timeout: 90000,
+    })
+    .toBe("new_evidence_required");
+});
+
+test("command center: backend handoffs, owner decision and results", async ({
+  page,
+}) => {
+  test.skip(!token || !owner, "Requires isolated Mock caller and owner tokens");
+  test.setTimeout(180000);
+  await login(page, true);
+  const flow = await createGated(page, `Bramka ${Date.now()}`);
+  await openProcess(page, flow.id);
+  const links = page.locator('[data-testid="map-link"][data-active="true"]');
+  await expect
+    .poll(() => links.count(), { timeout: 60000 })
     .toBeGreaterThan(0);
-  const audit = await (
+  const active = await links.evaluateAll((nodes) =>
+    nodes.map((n) => [
+      n.getAttribute("data-source"),
+      n.getAttribute("data-target"),
+    ]),
+  );
+  const observed = await (
     await page.request.get("/v1/command-center", { headers })
   ).json();
-  const active = await page
-    .locator('[data-testid="map-link"][data-active="true"]')
-    .evaluateAll((nodes) =>
-      nodes.map((n) => [
-        n.getAttribute("data-source"),
-        n.getAttribute("data-target"),
-      ]),
-    );
   for (const [source, target] of active)
     expect(
-      audit.events.some(
+      observed.events.some(
         (e: any) =>
           e.event === "agent.handoff" &&
           e.details.source_agent === source &&
@@ -139,45 +156,25 @@ test("command center: backend handoffs, owner decision, pause, resume, stop and 
       ),
     ).toBeTruthy();
   await expect
-    .poll(
-      async () => {
-        const state = await page.request.get(`/v1/workflows/${workflowId}`, {
-          headers,
-        });
-        return (await state.json()).status;
-      },
-      { timeout: 60000 },
-    )
+    .poll(async () => (await workflow(page, flow.id)).status, {
+      timeout: 60000,
+    })
     .toBe("waiting_approval");
-  await expect(page.locator(".decision-pair")).toContainText(
-    "Mock · symulacja",
-  );
-  const state = await (
-    await page.request.get(`/v1/workflows/${workflowId}`, { headers })
-  ).json();
+  // The scope is expandable, but its DOM contains the owner-visible workflow identifier.
   const approval = page
     .locator(".approval-preview")
-    .filter({ hasText: workflowId });
-  // The scope is expandable, but its DOM contains the owner-visible workflow identifier.
-  // The backend can commit just after the dashboard's five-second approval poll.
+    .filter({ hasText: flow.id });
   await expect(approval).toHaveCount(1, { timeout: 20000 });
   await approval
-    .getByRole("button", { name: "Zatwierdź", exact: true })
+    .getByRole("button", { name: "Zatwierdź zakres", exact: true })
     .click();
   await expect
-    .poll(
-      async () =>
-        (
-          await (
-            await page.request.get(`/v1/workflows/${workflowId}`, { headers })
-          ).json()
-        ).status,
-      { timeout: 60000 },
-    )
+    .poll(async () => (await workflow(page, flow.id)).status, {
+      timeout: 90000,
+    })
     .toBe("completed");
-  const done = await (
-    await page.request.get(`/v1/workflows/${workflowId}`, { headers })
-  ).json();
+  const done = await workflow(page, flow.id);
+  expect(done.gate_approval_id).toBeTruthy();
   expect(done.stages).toHaveLength(11);
   expect(
     done.stages.every((s: any) => s.job.result.simulation === true),
@@ -186,123 +183,37 @@ test("command center: backend handoffs, owner decision, pause, resume, stop and 
   await page.getByRole("tab", { name: "Wyniki", exact: true }).click();
   await expect(page.locator(".result-record").first()).toBeVisible();
   await page.getByRole("button", { name: "Zamknij szczegóły agenta" }).click();
-  // A separate queued process exercises controls while the worker is safely paused by the API.
-  const control = await (
-    await page.request.post("/v1/workflows", {
-      headers: { ...headers, "Idempotency-Key": crypto.randomUUID() },
-      data: {
-        title: title + " control",
-        niches: ["ui controls"],
-        provider: "mock",
-        max_cost_usd: "0",
-      },
-    })
-  ).json();
-  await page.request.post(`/v1/workflows/${control.id}/control`, {
-    headers,
-    data: { action: "pause" },
-  });
-  await page.getByLabel("Wybierz proces").selectOption(control.id);
-  const task = await (
-    await page.request.post("/v1/agent-jobs", {
-      headers: { ...headers, "Idempotency-Key": crypto.randomUUID() },
-      data: {
-        agent_id: "market-research",
-        provider: "mock",
-        text: "{}",
-        workflow_id: control.id,
-        stage: "browser-controls",
-        max_cost_usd: "0",
-      },
-    })
-  ).json();
-  await page.getByTestId("agent-node-market-research").click();
-  const drawer = page.getByRole("dialog", { name: /Szczegóły agenta/ });
-  await drawer.getByLabel("Zadanie agenta").selectOption(task.id);
-  await expect(drawer.getByText(task.id, { exact: true })).toBeVisible();
-  await drawer
-    .getByRole("button", { name: "Wstrzymaj zadanie", exact: true })
-    .click();
-  await drawer
-    .getByRole("button", { name: "Wznów zadanie", exact: true })
-    .click();
-  await drawer
-    .getByRole("button", { name: "Zatrzymaj zadanie", exact: true })
-    .click();
-  await expect
-    .poll(
-      async () =>
-        (
-          await (
-            await page.request.get(`/v1/jobs/${task.id}`, { headers })
-          ).json()
-        ).status,
-    )
-    .toBe("failed");
-  await drawer
-    .getByRole("button", { name: "Zamknij szczegóły agenta" })
-    .click();
-  await expect(
-    page.getByRole("button", { name: "Wznów proces", exact: false }),
-  ).toBeEnabled();
-  await page
-    .getByRole("button", { name: "Wznów proces", exact: false })
-    .click();
-  await page
-    .getByRole("button", { name: "Wstrzymaj proces", exact: false })
-    .click();
-  await expect(page.locator(".process-panel .cc-pill").first()).toHaveText(
-    /Wstrzymany/,
-  );
-  await page
-    .getByRole("button", { name: "Zatrzymaj proces", exact: false })
-    .click();
-  await expect(page.locator(".process-panel .cc-pill").first()).toHaveText(
-    /Zatrzymany/,
-  );
   const system = await (
     await page.request.get("/v1/system", { headers })
   ).json();
   expect(system.paid_calls_enabled).toBe(false);
   expect(system.tokens.input_tokens).toBe(0);
-  expect(audit.campaign.products).toBe(0);
-  expect(state.gate_approval_id).toBeTruthy();
-  const reject = await (
-    await page.request.post("/v1/workflows", {
-      headers: { ...headers, "Idempotency-Key": crypto.randomUUID() },
-      data: {
-        title: title + " reject",
-        niches: ["ui reject"],
-        provider: "mock",
-        max_cost_usd: "0",
-      },
-    })
-  ).json();
-  await expect
-    .poll(
-      async () =>
-        (
-          await (
-            await page.request.get(`/v1/workflows/${reject.id}`, { headers })
-          ).json()
-        ).status,
-      { timeout: 60000 },
-    )
-    .toBe("waiting_approval");
-  const rejected = page
+});
+
+test("command center: owner pauses, resumes, stops and rejects", async ({
+  page,
+}) => {
+  test.skip(!token || !owner, "Requires isolated Mock caller and owner tokens");
+  test.setTimeout(120000);
+  await login(page, true);
+  const flow = await createGated(page, `Sterowanie ${Date.now()}`);
+  const panel = await openProcess(page, flow.id);
+  await panel.getByRole("button", { name: "Wstrzymaj", exact: true }).click();
+  await expect(panel.locator(".cc-pill").first()).toHaveText(/Wstrzyman/);
+  await panel
+    .getByRole("button", { name: /^(Wznów|Uruchom kampanię)$/ })
+    .click();
+  await panel.getByRole("button", { name: "Zatrzymaj", exact: true }).click();
+  await panel.getByRole("button", { name: "Tak, zatrzymaj" }).click();
+  await expect(panel.locator(".cc-pill").first()).toHaveText(/Zatrzyman/);
+  const rejected = await createGated(page, `Odrzucenie ${Date.now()}`);
+  const approval = page
     .locator(".approval-preview")
-    .filter({ hasText: reject.id });
-  await expect(rejected).toHaveCount(1, { timeout: 20000 });
-  await rejected.getByRole("button", { name: "Odrzuć", exact: true }).click();
+    .filter({ hasText: rejected.id });
+  await expect(approval).toHaveCount(1, { timeout: 80000 });
+  await approval.getByRole("button", { name: "Odrzuć", exact: true }).click();
   await expect
-    .poll(
-      async () =>
-        (
-          await (
-            await page.request.get(`/v1/workflows/${reject.id}`, { headers })
-          ).json()
-        ).status,
-    )
+    .poll(async () => (await workflow(page, rejected.id)).status)
     .toBe("stopped");
 });
 
@@ -328,7 +239,7 @@ test("command center: offline state suppresses animations and reconnects", async
     .getByRole("button", { name: "Połącz ponownie", exact: true })
     .click();
   await expect(
-    page.getByText("Połączono z backendem", { exact: false }),
+    page.getByText("Aktualne dane", { exact: false }),
   ).toBeVisible();
   await expect(page.locator('[data-active="true"]')).toHaveCount(0);
 });

@@ -93,5 +93,5 @@ jobs:
             artifacts/command-*.png
             artifacts/products-*.png
             artifacts/product-compat/report.json
-            artifacts/pilot-001/dashboard-*.png
+            artifacts/readiness-*.png
           retention-days: 7
