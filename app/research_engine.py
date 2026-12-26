@@ -330,8 +330,11 @@ def apply_research_plan(session, workflow, job, raw):
         if category not in request.categories:
             raise DomainError("research_category_outside_scope", 403)
         spec = config["adapters"].get(question.adapter, {})
-        if question.adapter not in request.adapters or category not in spec.get("categories", []):
+        if question.adapter not in request.adapters:
             raise DomainError("research_source_outside_scope", 403)
+        if category not in spec.get("categories", []):
+            # An authorized source without this category cannot answer: skip the query only.
+            continue
         query = normalize(question.query)
         if (question.adapter, query) in seen:
             continue

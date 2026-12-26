@@ -59,13 +59,17 @@ class EvidenceResearchPlan(StrictModel):
     @model_validator(mode="after")
     def bounded_plan(self):
         keys = [item.key for item in self.hypotheses]
+        # Both corrections only narrow the proposal; neither adds a query or evidence.
+        if self.direction == "stop":
+            self.questions = []
+        for question in self.questions:
+            if question.hypothesis_key not in keys and question.category is not None:
+                question.hypothesis_key = None
         if len(set(keys)) != len(keys) or any(
             q.hypothesis_key not in keys if q.hypothesis_key else q.category is None
             for q in self.questions
         ):
             raise ValueError("Questions require unique hypotheses in the same plan")
-        if self.direction == "stop" and self.questions:
-            raise ValueError("A stop recommendation cannot request collection")
         if any(len(value) > 160 for h in self.hypotheses for value in h.alternatives):
             raise ValueError("Alternative descriptions must be bounded")
         return self
