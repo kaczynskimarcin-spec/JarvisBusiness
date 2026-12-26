@@ -1,4 +1,5 @@
 import argparse
+import copy
 import logging
 import multiprocessing
 import os
@@ -8,6 +9,8 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
+
+from sqlalchemy import exc as db_errors
 
 from app.config import get_settings
 from app.db import build_engine, check_ready, session_factory
@@ -156,6 +159,52 @@ def execute_claim(claim: Claim, heartbeat=None, settings=None) -> dict:
         tool_directory.cleanup()
 
 
+# Connection loss and pool exhaustion are temporary; constraint/programming errors are not.
+TRANSIENT_DB_ERRORS = (
+    db_errors.OperationalError,
+    db_errors.InterfaceError,
+    db_errors.TimeoutError,
+)
+
+
+def finalize(factory, claim, outcome, deadline, *, sleep=time.sleep, clock=time.monotonic):
+    """Retry only the local write, never the provider call, until our lease ends.
+
+    A commit whose acknowledgement was lost is safe: the next try is fenced by finish_job.
+    """
+    delay = 0.25
+    while True:
+        try:
+            # finish_job enriches its outcome in place; every attempt needs the original.
+            return finish_job(factory, claim, copy.deepcopy(outcome))
+        except TRANSIENT_DB_ERRORS as exc:
+            remaining = deadline - clock()
+            if remaining <= 0:
+                raise
+            logger.warning(
+                "finalize_retry",
+                extra={
+                    "event": "job.finalize_retry",
+                    "job_id": str(claim.job_id),
+                    "error_type": type(exc).__name__,
+                },
+            )
+            sleep(min(delay, remaining))
+            delay = min(delay * 2, 4)
+
+
+def tolerate_db_outage(operation):
+    """Telemetry and stop polling must not kill a call that may already be billed."""
+    try:
+        return operation()
+    except TRANSIENT_DB_ERRORS as exc:
+        logger.warning(
+            "progress_unavailable",
+            extra={"event": "worker.progress_unavailable", "error_type": type(exc).__name__},
+        )
+        return False
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--once", action="store_true", help="Process at most one available job")
@@ -192,6 +241,7 @@ def main():
 
                 # Failure in one controller must not prevent lease recovery or claim.
                 advance_controllers(factory, settings)
+                claim_started = time.monotonic()
                 claim = claim_job(
                     factory,
                     worker_id,
@@ -212,13 +262,16 @@ def main():
                         last_check = [0.0]
 
                         def progress(current_claim=claim, check_state=last_check):
-                            heartbeat(current_claim.job_id)
+                            tolerate_db_outage(lambda: heartbeat(current_claim.job_id))
                             if time.monotonic() - check_state[0] < 1:
                                 return False
                             check_state[0] = time.monotonic()
-                            with factory() as session:
-                                current = session.get(Job, current_claim.job_id)
-                                return current.cancel_requested
+
+                            def stop_requested():
+                                with factory() as session:
+                                    return session.get(Job, current_claim.job_id).cancel_requested
+
+                            return tolerate_db_outage(stop_requested)
 
                         outcome = execute_claim(claim, progress, settings)
                     except DomainError as exc:
@@ -228,7 +281,12 @@ def main():
                             "retryable": False,
                             "billing": "not_sent",
                         }
-                    accepted = finish_job(factory, claim, outcome)
+                    accepted = finalize(
+                        factory,
+                        claim,
+                        outcome,
+                        claim_started + claim.timeout_seconds + settings.lease_grace_seconds,
+                    )
                     logger.info(
                         "job_finished",
                         extra={
