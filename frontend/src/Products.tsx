@@ -286,7 +286,10 @@ export default function Products({
             setError("Zadanie nie powiodło się: " + j.error_code);
           if (j.status === "succeeded") {
             refresh().catch((e) => setError(String(e)));
-            if (j.result?.artifact_id) setSelected(j.result.artifact_id);
+            if (j.result?.artifact_id) {
+              setSelected(j.result.artifact_id);
+              setView("portfolio"); // The details live there, not in the creation form.
+            }
           }
         })
         .catch((e) => {
