@@ -89,3 +89,11 @@ Zmień świadomie `requirements*.in`, zweryfikuj metadane PyPI i obrazy, użyj
 --output-file requirements.txt requirements.in`, analogicznie dev. Nie edytuj hashy ręcznie.
 Uruchom testy na rzeczywistym PostgreSQL i pełny smoke. Zapisz logiczny commit i push
 dopiero po potwierdzeniu prywatności repo.
+
+## Odświeżenie cen modeli
+
+1. Porównaj `config/models.json` z [cennikiem OpenAI](https://developers.openai.com/api/docs/pricing)
+   (Standard, krótki kontekst). OpenAI nie podaje daty ważności: `price_valid_until`
+   to nasz termin ponownej kontroli, zwykle dwa tygodnie. Po nim płatne zadania są blokowane.
+2. Wdróż nową wersję, potem uruchom `.\.venv\Scripts\python.exe -m scripts.refresh_prices`.
+   Skrypt aktualizuje ceny istniejących tras przez API właściciela i nie włącza żadnej z nich.
