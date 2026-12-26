@@ -256,4 +256,10 @@ nie aktywowano zgód ani promptów w bazie i nie wykonano commita.
   i po rozliczeniu kosztu. Model otrzymuje złamaną regułę, bez treści odpowiedzi.
 - Naprawa ponownie przechodzi limity zadania, agenta, kampanii i systemu. Gdy rezerwacja
   się nie mieści, zapytanie nie jest wysyłane, a kampania kończy się błędem.
+- Schemat dopuszcza tylko identyfikatory, które aplikacja podała w zadaniu (np. okazje rynkowe),
+  albo `null`. Aplikacja przyjmuje własny identyfikator okazji i zamienia go na kandydata.
+- Projekt produktu z wymaganiem, którego żadne dostępne narzędzie nie sprawdzi, jest odrzucany
+  przed zleceniem płatnego wykonania. Kontrola jakości nie jest przez to łagodniejsza.
+- Koszt kampanii w panelu pochodzi z księgi kosztów i obejmuje wywołania nieudane.
+  Twardy limit od początku liczy konto budżetu kampanii.
 - Niepewny koszt nigdy nie jest ponawiany. Dowód offline: `tests/test_luna_campaign.py`.
