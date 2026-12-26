@@ -247,18 +247,44 @@ def settled_costs(session, jobs, provider):
     return costs
 
 
+# Host rules on a well-formed proposal that the response schema cannot express.
+PROPOSAL_ERRORS = {
+    "agent_competency_mismatch",
+    "communication_tools_are_read_only",
+    "duplicate_task_key",
+    "initial_assessment_dependencies_differ",
+    "initial_assessment_evidence_only",
+    "initial_assessment_pair_required",
+    "initial_assessment_roles_differ",
+    "initial_reanalysis_only",
+    "product_marketing_requires_quality_dependency",
+    "quality_requires_product_dependency",
+    "reconciliation_reanalysis_only",
+    "research_candidate_not_found",
+    "task_dependency_cycle",
+    "task_dependency_not_found",
+    "task_key_conflict",
+    "task_outside_research_scope",
+    "task_role_forbidden",
+    "tool_unavailable_or_forbidden",
+}
+REPAIRABLE_ERRORS = PROPOSAL_ERRORS | {
+    "invalid_structured_output",
+    "openai_incomplete",
+    "campaign_reflection_evidence_not_in_context",
+    "campaign_reflection_coverage_required",
+    "lesson_evidence_not_in_host_context",
+    "unverifiable_evidence_reference",
+}
+
+
 def repairable_response(config, task, job):
+    """One automatic repair per task; cost and budget are checked again by retry()."""
     return bool(
         config
         and config.autonomous
         and task
-        and job.error_code
-        in {
-            "invalid_structured_output",
-            "campaign_reflection_evidence_not_in_context",
-            "campaign_reflection_coverage_required",
-            "lesson_evidence_not_in_host_context",
-        }
+        and job.error_code in REPAIRABLE_ERRORS
         and task.specification.get("recovery_attempts", 0) < config.max_recovery_attempts
     )
 
@@ -696,7 +722,11 @@ def retry(session, workflow, old, settings, *, automatic=False):
             if last_run
             else {},
             "instruction": (
-                "Correct the response contract violation; do not invent evidence or widen scope."
+                "The previous response was cut off at its output limit. Return a much shorter "
+                "complete response: fewer list items and brief texts; do not widen scope."
+                if old.error_code == "openai_incomplete"
+                else "Correct the response contract violation; do not invent evidence or "
+                "widen scope."
             ),
         },
     }

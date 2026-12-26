@@ -1,5 +1,7 @@
 """Official SDK adapter. Network is reachable only after the engine's durable dispatch gate."""
 
+import re
+
 import httpx2
 import openai
 from pydantic import ValidationError
@@ -13,7 +15,7 @@ def strict_schema(schema):
 
 
 def validation_diagnostics(error, contract):
-    """Keep schema locations and error codes, never model values or validator messages."""
+    """Keep schema locations, error codes and host-authored rules, never model values."""
     fields = set()
 
     def collect(node):
@@ -26,8 +28,16 @@ def validation_diagnostics(error, contract):
                 collect(value)
 
     collect(contract.model_json_schema())
+
+    def rule(item):
+        # Contract rules are constant plain sentences; anything carrying data is dropped.
+        text = item["msg"].removeprefix("Value error, ")
+        constant = re.fullmatch(r"[A-Z][a-z]+(?:[ -][A-Za-z]+){2,20}", text)
+        return {"rule": text} if item["type"] == "value_error" and constant else {}
+
     return [
         {
+            **rule(item),
             "type": item["type"],
             "location": [
                 part if isinstance(part, int) or part in fields else "<field>"

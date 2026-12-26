@@ -1865,6 +1865,46 @@ def validate_task_execution(session, job):
             raise DomainError("product_approval_required", 403)
 
 
+def process_initial_actions(session, workflow, task, job):
+    """Deliver the follow-up proposals of one initial assessment."""
+    coordination = CollaborationOutput.model_validate(
+        task_result(session, task).get("collaboration") or {}
+    )
+    if coordination.research_plan:
+        from app.research_engine import apply_research_plan
+
+        apply_research_plan(session, workflow, job, coordination.research_plan)
+    if any(p.kind not in {"research", "finance", "performance"} for p in coordination.tasks):
+        raise DomainError("initial_reanalysis_only", 403)
+    add_tasks(session, workflow, coordination.tasks, parent=task)
+    for index, message in enumerate(coordination.messages):
+        deliver_message(session, workflow, task, job, message, f"job:{task.job_id}:message:{index}")
+
+
+def reject_proposal(session, workflow, task, job, exc):
+    """Treat a proposal that breaks a host rule like an invalid response: one bounded repair."""
+    from app.campaign_policy import autonomous_policy
+    from app.workflow_controls import PROPOSAL_ERRORS, repairable_response
+
+    if exc.code not in PROPOSAL_ERRORS:
+        return False
+    previous = job.error_code
+    job.error_code = exc.code
+    if not repairable_response(autonomous_policy(session, workflow), task, job):
+        job.error_code = previous
+        return False
+    job.status, task.processed = "failed", False
+    audit(
+        session,
+        "team.proposal_rejected",
+        workflow.id,
+        actor="worker",
+        job_id=job.id,
+        details={"code": exc.code, "stage": task.key},
+    )
+    return True
+
+
 def advance_adaptive(session, workflow, settings):
     now = session.scalar(select(func.now()))
     if workflow.deadline <= now:
@@ -1899,8 +1939,9 @@ def advance_adaptive(session, workflow, settings):
                 with session.begin_nested():
                     process_result(session, workflow, task, job)
             except DomainError as exc:
-                escalate(session, workflow, exc.code)
-        elif job.status == "failed":
+                if not reject_proposal(session, workflow, task, job, exc):
+                    escalate(session, workflow, exc.code)
+        if job.status == "failed":
             from app.campaign_policy import autonomous_policy
             from app.workflow_controls import repairable_response, retry
 
@@ -1953,30 +1994,15 @@ def advance_adaptive(session, workflow, settings):
         for task in pair:
             if task.specification.get("initial_actions_processed"):
                 continue
-            coordination = CollaborationOutput.model_validate(
-                task_result(session, task).get("collaboration") or {}
-            )
-            if coordination.research_plan:
-                from app.research_engine import apply_research_plan
-
-                apply_research_plan(
-                    session, workflow, session.get(Job, task.job_id), coordination.research_plan
-                )
-            if any(
-                p.kind not in {"research", "finance", "performance"} for p in coordination.tasks
-            ):
-                escalate(session, workflow, "initial_reanalysis_only")
+            job = session.get(Job, task.job_id)
+            try:
+                with session.begin_nested():
+                    process_initial_actions(session, workflow, task, job)
+            except DomainError as exc:
+                if not reject_proposal(session, workflow, task, job, exc):
+                    escalate(session, workflow, exc.code)
+                # An accepted repair starts on the next tick, through the failed-job path.
                 return
-            add_tasks(session, workflow, coordination.tasks, parent=task)
-            for index, message in enumerate(coordination.messages):
-                deliver_message(
-                    session,
-                    workflow,
-                    task,
-                    session.get(Job, task.job_id),
-                    message,
-                    f"job:{task.job_id}:message:{index}",
-                )
             task.specification = {**task.specification, "initial_actions_processed": True}
     if collection_pending(session, workflow):
         return
