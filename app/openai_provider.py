@@ -1,7 +1,5 @@
 """Official SDK adapter. Network is reachable only after the engine's durable dispatch gate."""
 
-import json
-
 import httpx2
 import openai
 from pydantic import ValidationError
@@ -197,26 +195,6 @@ class OpenAIProvider:
             "status": "succeeded",
             "result": result,
             "visual_reviewed": bool(images),
-        }
-
-    def generate_image(self, *, model, prompt, source=None):
-        # Caller must reserve a separately verified image quote; never used by mock workflows.
-        if source is None:
-            result = self.client.images.generate(
-                model=model, prompt=prompt, size="1024x1024", quality="low", n=1
-            )
-        else:
-            result = self.client.images.edit(
-                model=model,
-                prompt=prompt,
-                image=("source.png", source, "image/png"),
-                size="1024x1024",
-                quality="low",
-                n=1,
-            )
-        return {
-            "image_base64": result.data[0].b64_json,
-            "usage": json.loads(result.usage.model_dump_json()) if result.usage else None,
         }
 
     def close(self):

@@ -1,4 +1,4 @@
-"""Owner controls over existing workflows, queue admission and pilot approvals."""
+"""Owner controls over existing workflows and queue admission."""
 
 import uuid
 
@@ -150,9 +150,9 @@ MESSAGES = {
         "Koszt jednego z wywołań jest niepewny.",
         "Sprawdź rozliczenie w Finansach. Nie ponawiaj wywołania przed uzgodnieniem kosztu.",
     ),
-    "pilot_quote_expired": (
-        "Wygasła wycena kampanii.",
-        "Nie używaj starej zgody. Nowy plan wymaga aktualnej wyceny i akceptacji.",
+    "pilot_retired": (
+        "To zakończony pilot, dostępny tylko do odczytu.",
+        "Wyniki i koszty pozostają w historii. Utwórz nową kampanię, aby kontynuować.",
     ),
     "runtime_fx_expired": (
         "Wygasł kurs użyty do wyceny.",
@@ -373,9 +373,7 @@ def resume_guard(session, workflow):
         if not baselines or evidence_fingerprint(session, workflow) in baselines:
             raise DomainError("new_evidence_required", 409)
     if workflow.brief.get("pilot_profile"):
-        from app.pilot_campaign import check_plan
-
-        check_plan(session, workflow)
+        raise DomainError("pilot_retired", 409)
     from app.campaign_policy import check_scope, for_workflow, portfolio
 
     campaign_id = for_workflow(session, workflow.id)
@@ -484,69 +482,8 @@ def state(session, workflow, settings):
         actions.append({"action": "pause", "label": "Wstrzymaj"})
     if workflow.deadline <= now and workflow.status != "completed":
         blockers.append(problem("workflow_deadline"))
-        from app.pilot_campaign import KEY
-
-        if (
-            workflow.brief.get("pilot_profile")
-            and not workflow.brief.get("pilot_started_at")
-            and workflow.idempotency_key == KEY
-        ):
-            actions.append({"action": "refresh_plan", "label": "Odśwież plan · nowa zgoda"})
-    elif workflow.brief.get("pilot_profile") and not workflow.brief.get("recovery"):
-        from app.pilot_campaign import preview
-
-        try:
-            pilot = preview(session, settings)
-        except DomainError as exc:
-            return {
-                "actions": actions,
-                "blockers": [problem(exc.code)],
-                "pending_decisions": 0,
-                "history": history,
-            }
-        if pilot["workflow_id"] == str(workflow.id):
-            blockers.extend(problem(code) for code in pilot["blockers"])
-            if pilot["can_start"]:
-                actions.append(
-                    {
-                        "action": "resume",
-                        "label": "Uruchom kontynuację"
-                        if workflow.brief.get("pilot_resume")
-                        else "Uruchom kampanię API",
-                    }
-                )
-            marker = workflow.brief.get("pilot_resume") or {}
-            if not workflow.brief.get("pilot_started_at") and any(
-                "expired" in code or "changed" in code for code in pilot["blockers"]
-            ):
-                actions.append({"action": "refresh_plan", "label": "Odśwież plan · nowa zgoda"})
-            code = workflow.error_code
-            resumable = workflow.brief.get("orchestration") != "adaptive" and (
-                (code == "invalid_role_input")
-                or (code == "stage_failed" and not workflow.brief.get("pilot_product_retry"))
-                or (
-                    code == "pilot_quality_failed" and not workflow.brief.get("pilot_quality_retry")
-                )
-                or (
-                    code == "no_affordable_route"
-                    and not workflow.brief.get("pilot_marketing_resume")
-                )
-            )
-            if (
-                workflow.status in {"failed", "stopped"}
-                and resumable
-                and (not marker or marker.get("resumed_at"))
-                and not (set(pilot["blockers"]) - {"owner_budget_approval_required"})
-            ):
-                actions.append(
-                    {"action": "prepare_resume", "label": "Przygotuj kontynuację · nowa zgoda"}
-                )
-        if (
-            workflow.status == "paused"
-            and not blockers
-            and not any(a["action"] == "resume" for a in actions)
-        ):
-            actions.append({"action": "resume", "label": "Wznów"})
+    elif workflow.brief.get("pilot_profile"):
+        blockers.append(problem("pilot_retired"))
     elif workflow.status == "paused":
         try:
             resume_guard(session, workflow)
@@ -676,16 +613,7 @@ def retry(session, workflow, old, settings, *, automatic=False):
             provider=workflow.provider,
             text=old.payload["text"],
             complexity=route.get("decision", {}).get("requested_complexity", route["complexity"]),
-            max_cost_usd=next(
-                (
-                    step["upper_per_job_usd"]
-                    for step in workflow.brief.get("pilot_plan", {})
-                    .get("quote", {})
-                    .get("steps", [])
-                    if step["phase"] == stage.stage
-                ),
-                route["reservation_usd"],
-            ),
+            max_cost_usd=route["reservation_usd"],
             max_input_tokens=route["max_input_tokens"],
             max_output_tokens=route["max_output_tokens"],
             max_attempts=1,
@@ -698,7 +626,6 @@ def retry(session, workflow, old, settings, *, automatic=False):
             request,
             f"owner-retry:{workflow.id}:{old.id}",
             settings,
-            authorized_pilot=bool(workflow.brief.get("pilot_profile")),
         )
         stage.job_id = job.id
         workflow.status, workflow.error_code = "paused", None

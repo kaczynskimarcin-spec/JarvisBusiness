@@ -370,7 +370,7 @@ def evidence_fingerprint(session, workflow):
 
 
 def sync_stage_policy(session, workflow, settings):
-    """Compatibility/approved-scope policies propose data; only admit() schedules jobs."""
+    """The compatibility policy proposes data; only admit() schedules jobs."""
     from app.workflows import STAGES, advance_legacy
 
     predecessors = {
@@ -1492,8 +1492,8 @@ def process_result(session, workflow, task, job):
         task.accepted = quality_passed(result)
     task.processed = True
     if workflow.brief.get("stage_policy"):
-        # Approved stage policy only supplies scope/inputs. Execution is shared;
-        # model proposals cannot add calls outside the owner's quoted pilot.
+        # The stage policy only supplies scope/inputs. Execution is shared;
+        # model proposals cannot add calls outside the fixed template.
         return
     coordination = CollaborationOutput.model_validate(result.get("collaboration") or {})
     if task.specification.get("final_conflict_decision"):
@@ -1609,7 +1609,7 @@ def process_result(session, workflow, task, job):
 def owner_decides(workflow):
     """Compatibility templates put both assessments before the owner, who may still proceed.
 
-    Approved pilots and adaptive campaigns keep requiring two accepted assessments.
+    Adaptive campaigns keep requiring two accepted assessments.
     """
     return workflow.brief.get("stage_policy") == "legacy_compatibility"
 
@@ -1749,14 +1749,6 @@ def admit(session, workflow, task, settings, *, retry_of=None):
             cap = Decimal("0")
     if task.phase == "initial_assessment":
         context = enrich_input(session, workflow, task, context, None)
-    step = next(
-        (
-            item
-            for item in workflow.brief.get("pilot_plan", {}).get("quote", {}).get("steps", [])
-            if item["phase"] == task.key
-        ),
-        None,
-    )
     request = AgentJobCreate(
         agent_id=task.agent_id,
         change_version_id=workflow.brief.get("change_version_id")
@@ -1765,11 +1757,10 @@ def admit(session, workflow, task, settings, *, retry_of=None):
         change_variant=workflow.brief.get("change_variant", "candidate"),
         text=json.dumps(context, ensure_ascii=False),
         provider=workflow.provider,
-        complexity=step["complexity"] if step else task.specification.get("complexity", 1),
+        complexity=task.specification.get("complexity", 1),
         required_competencies=task.specification.get("required_competencies", []),
-        max_cost_usd=min(Decimal(step["upper_per_job_usd"]), cap) if step else cap,
-        max_input_tokens=step["max_input_tokens"] if step else None,
-        max_output_tokens=step["max_output_tokens"] if step else 4096,
+        max_cost_usd=cap,
+        max_output_tokens=4096,
         max_attempts=1,
         workflow_id=str(workflow.id),
         stage=task.key,
@@ -1786,12 +1777,7 @@ def admit(session, workflow, task, settings, *, retry_of=None):
         else f"team:{workflow.id}:{task.id}",
         settings,
         team_task=task,
-        authorized_pilot=bool(workflow.brief.get("pilot_profile")),
     )
-    if step and not retry_of:
-        from app.pilot_campaign import authorize_job
-
-        authorize_job(session, workflow, job, step)
     task.job_id, task.status = job.id, "submitted"
     if retry_of:
         stage = session.scalar(

@@ -6,7 +6,6 @@ from sqlalchemy import select
 
 from app.agent_schemas import AgentJobCreate
 from app.bootstrap import seed
-from app.campaign import ROOT, load_campaign, quote_campaign
 from app.capabilities import load_config
 from app.execution import enqueue_agent
 from app.models import Agent, ModelRoute
@@ -32,15 +31,6 @@ def test_routine_manager_and_complex_marketing_use_analysis():
     assert profile_order(policy, "manager", 2, "planning", {})[0][0] == "analysis"
     assert profile_order(policy, "marketing", 2, "work", {})[0][0] == "analysis"
     assert profile_order(policy, "independent_reviewer", 3, "work", {})[0] == ["decision"]
-
-
-def test_six_call_plan_fits_buffered_ten_pln():
-    campaign, candidates = load_campaign(ROOT / "config/campaigns/api-pilot-v1.json")
-    quote = quote_campaign(campaign, load_config("models.json"))
-    assert len(candidates) == 5
-    assert quote["maximum_model_requests"] == 6
-    assert Decimal(quote["buffered_upper_pln"]) <= 10
-    assert campaign["targets"]["products"] == 0
 
 
 def test_all_nine_roles_admit_without_dispatch_and_reserve_actual_input(factory, settings):

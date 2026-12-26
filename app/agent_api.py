@@ -74,9 +74,6 @@ def router(factory, settings, authorize, owner):
     from app.commerce_api import router as commerce_router
 
     api.include_router(commerce_router(factory, settings, owner))
-    from app.pilot_campaign import router as pilot_router
-
-    api.include_router(pilot_router(factory, settings, owner))
     from app.workflow_controls import router as workflow_controls_router
 
     api.include_router(workflow_controls_router(factory, settings, owner))
@@ -138,7 +135,6 @@ def router(factory, settings, authorize, owner):
                 "public_stackexchange": "available_via_campaign_collector_discussion_only",
                 "brave_search": "requires_key_and_budget",
                 "images": "adapter_prepared_requires_verified_quote_and_approval",
-                "ollama": "optional_not_configured",
                 "publication": "not_implemented",
             },
         }
@@ -617,15 +613,6 @@ def router(factory, settings, authorize, owner):
                 from app.workflow_controls import resume_guard
 
                 resume_guard(s, row)
-            if request.action == "resume" and row.brief.get("pilot_profile"):
-                from app.pilot_campaign import check_plan
-
-                check_plan(s, row)
-                resume = row.brief.get("pilot_resume") or {}
-                if not row.brief.get("pilot_started_at") or (
-                    resume and not resume.get("resumed_at") and not row.brief.get("recovery")
-                ):
-                    raise DomainError("use_pilot_start_after_budget_approval", 403)
             if request.action == "pause" and row.status != "running":
                 raise DomainError("workflow_not_running")
             row.status = {"pause": "paused", "resume": "running", "stop": "stopped"}[request.action]

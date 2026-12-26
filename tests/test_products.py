@@ -18,7 +18,7 @@ from app.execution import enqueue_agent
 from app.main import create_app
 from app.mock_agents import execute
 from app.models import Agent, Approval, Artifact, ArtifactFile, CostEntry, Job, ModelRoute
-from app.product_factory import build_files, capabilities, prepare_product
+from app.product_engine import build_files, capabilities, prepare_product
 from app.product_specs import ProductSpec
 from app.product_validation import validate_bundle, validate_file, validate_workflow
 from app.queue import claim_job, finish_job

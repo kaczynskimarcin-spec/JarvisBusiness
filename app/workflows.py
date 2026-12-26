@@ -308,6 +308,10 @@ def advance_workflows(factory, settings):
 def advance_one(session, workflow, settings):
     from app.collaboration import advance_adaptive
 
+    if workflow.brief.get("pilot_profile"):
+        # The one-off API pilot is retired: its history stays readable, nothing executes.
+        workflow.status, workflow.error_code = "stopped", "pilot_retired"
+        return
     if workflow.brief.get("orchestration") != "adaptive":
         workflow.brief = {
             **workflow.brief,
@@ -318,7 +322,7 @@ def advance_one(session, workflow, settings):
 
 
 def advance_legacy(session, workflow, settings, *, propose):
-    """Historical templates/approved pilot inputs, without queue admission or retries."""
+    """Historical template inputs, without queue admission or retries."""
     if workflow.deadline <= session.scalar(select(func.now())):
         workflow.status, workflow.error_code = "failed", "workflow_deadline"
         return
@@ -327,31 +331,6 @@ def advance_legacy(session, workflow, settings, *, propose):
         .join(Job, WorkflowStage.job_id == Job.id)
         .where(WorkflowStage.workflow_id == workflow.id)
     ).all()
-    retry = workflow.brief.get("pilot_product_retry")
-    resume = workflow.brief.get("pilot_resume") or {}
-    replaced_product = next(
-        (
-            stage
-            for stage, job in rows
-            if retry and stage.stage == "product" and str(job.id) == retry["failed_job_id"]
-        ),
-        None,
-    )
-    quality_retry = workflow.brief.get("pilot_quality_retry")
-    replaced_quality = next(
-        (
-            stage
-            for stage, job in rows
-            if quality_retry
-            and stage.stage == "quality"
-            and str(job.id) == quality_retry["previous_job_id"]
-        ),
-        None,
-    )
-    if replaced_product and resume.get("resumed_at"):
-        rows = [(stage, job) for stage, job in rows if stage is not replaced_product]
-    if replaced_quality and resume.get("resumed_at"):
-        rows = [(stage, job) for stage, job in rows if stage is not replaced_quality]
     jobs = {stage.stage: job for stage, job in rows}
     if any(job.status == "failed" for job in jobs.values()):
         workflow.status, workflow.error_code = "failed", "stage_failed"
@@ -380,12 +359,6 @@ def advance_legacy(session, workflow, settings, *, propose):
         if stage in jobs:
             return
         propose(stage, context)
-        return
-
-    if workflow.brief.get("pilot_profile"):
-        from app.pilot_campaign import advance
-
-        advance(session, workflow, jobs, done, submit)
         return
 
     if workflow.brief.get("purpose") == "strategy":

@@ -23,7 +23,7 @@ def main():
     # Generator container has no credentials, network or connection to DEV n8n.
     generate = (
         "from app.mock_agents import execute;"
-        "from app.product_factory import build_files;from app.product_specs import ProductSpec;"
+        "from app.product_engine import build_files;from app.product_specs import ProductSpec;"
         "p=execute({'role':'product_creator'}, '{}')['result'];"
         "b=build_files(p,ProductSpec(formats=['n8n']));"
         "print(b['files']['workflow.n8n.json'])"

@@ -7,7 +7,6 @@ from decimal import Decimal
 
 import httpx2
 import pytest
-from fastapi.testclient import TestClient
 from pydantic import SecretStr, ValidationError
 from sqlalchemy import func, select
 
@@ -17,29 +16,21 @@ from app.bootstrap import seed
 from app.capabilities import load_config
 from app.errors import DomainError
 from app.execution import dispatch, enqueue_agent
-from app.main import create_app
 from app.mock_agents import execute
 from app.models import (
     Agent,
     Approval,
-    Artifact,
-    ArtifactFile,
     BudgetAccount,
-    CommerceOffer,
     CostEntry,
     Job,
     ModelRoute,
     SharedExperience,
-    SourceObservation,
     Workflow,
 )
 from app.openai_provider import OpenAIProvider
-from app.pilot_campaign import definition, prepare
-from app.product_engine import prepare_product
 from app.queue import claim_job, finish_job
 from app.role_contracts import CONTRACTS
 from app.role_inputs import INPUT_CONTRACTS
-from app.telemetry import worker_heartbeat
 from app.workflows import advance_workflows
 
 
@@ -153,161 +144,6 @@ def test_all_nine_sdk_output_contracts_and_unknown_input_rejection(role):
     CONTRACTS[role].model_validate(outcome["result"])
     with pytest.raises(ValidationError):
         INPUT_CONTRACTS[role].model_validate({"grant_owner_access": True})
-
-
-def test_luna_pilot_real_blender_artifact_qa_final_review_offer_without_network(factory, settings):
-    catalog = load_config("models.json")
-    live = settings.model_copy(
-        update={
-            "mode": "LIVE",
-            "paid_calls_enabled": True,
-            "api_budget": Decimal(1),
-            "openai_api_key": SecretStr("offline-fake-key"),
-            "owner_token": SecretStr("o" * 40),
-            "usd_pln_rate": Decimal(catalog["fx"]["usd_pln"]),
-            "fx_valid_until": (datetime.now(UTC) + timedelta(days=1)).isoformat(),
-        }
-    )
-    with factory.begin() as s:
-        seed(s)
-        _, candidates = definition()
-        source = SourceObservation(
-            id=uuid.uuid4(),
-            fingerprint="d" * 64,
-            niche=candidates[0]["niche"],
-            url="https://example.org/test-discussion",
-            title="3D printer tolerance test discussion",
-            excerpt="Test integration source, no sales",
-            evidence_type="public_discussion",
-            reliability="low",
-            provenance={
-                "simulation": True,
-                "owner_import": True,
-                "market_signals": [
-                    {
-                        "kind": "competitor",
-                        "entity": "Offline fixture alternative",
-                        "quote": "Isolated asking-price fixture, not a sale",
-                        "asking_price": "7.50",
-                        "currency": "USD",
-                    }
-                ],
-            },
-            expires_at=datetime.now(UTC) + timedelta(days=1),
-        )
-        s.add(source)
-        for agent in s.scalars(select(Agent)):
-            agent.task_limit_usd = 1
-            agent.max_output_tokens = 16384
-        for account in s.scalars(select(BudgetAccount)):
-            account.limit_usd = 1
-        for route in s.scalars(select(ModelRoute).where(ModelRoute.provider == "openai")):
-            route.enabled = route.id.endswith(".test.openai.3")
-        s.flush()
-        plan = prepare(s, live)
-        decide(
-            s,
-            uuid.UUID(plan["approval_id"]),
-            Decision(decision="approve", reason="Isolated offline regression, no real API"),
-        )
-        workflow_id = uuid.UUID(plan["workflow_id"])
-    worker_heartbeat(factory, "offline-regression", "LIVE")
-    with TestClient(create_app(live, factory.kw["bind"])) as api:
-        result = api.post(
-            "/v1/campaign-pilot/start",
-            json={},
-            headers={
-                "Authorization": "Bearer " + live.api_token.get_secret_value(),
-                "X-Owner-Token": "o" * 40,
-            },
-        )
-        assert result.status_code == 200
-    observed = []
-    for _ in range(24):
-        advance_workflows(factory, live)
-        with factory.begin() as s:
-            workflow = s.get(Workflow, workflow_id)
-            assert workflow.status != "failed", (
-                workflow.error_code,
-                observed,
-                [
-                    (j.execution_snapshot.get("stage"), j.status, j.error_code)
-                    for j in s.scalars(select(Job))
-                ],
-            )
-            if workflow.status == "waiting_approval":
-                gate = s.get(Approval, workflow.gate_approval_id)
-                assert gate.kind == "workflow_product"
-                decide(s, gate.id, Decision(decision="approve", reason="Offline artifact only"))
-            if workflow.status == "completed":
-                break
-        claim = claim_job(factory, "offline-regression", settings=live)
-        if not claim:
-            continue
-        assert claim.snapshot["route"]["model"] == "gpt-6-luna"
-        context = json.loads(claim.payload["text"])
-        role = claim.snapshot["role"]
-        INPUT_CONTRACTS[role].model_validate(context)
-        value = execute(claim.snapshot, claim.payload["text"])["result"]
-        if role in {"manager", "independent_reviewer"}:
-            value.update(recommendation="proceed", blockers=[])
-        if role == "product_creator":
-            value["generation"] = {
-                "design": {
-                    "rationale": "Simple bounded original solid for a local integration test",
-                    "solid": {
-                        "nodes": [{"id": "solid", "operation": "box", "size_mm": [40, 30, 12]}],
-                        "output": "solid",
-                    },
-                },
-            }
-        dispatch(factory, claim, live)  # Durable gate, no network in dispatch.
-        with httpx2.Client(
-            transport=httpx2.MockTransport(
-                lambda request, value=value: httpx2.Response(200, json=response(value))
-            )
-        ) as client:
-            outcome = OpenAIProvider(api_key="fake", authorized=True, http_client=client).execute(
-                claim.snapshot, claim.payload["text"], claim.idempotency_key
-            )
-        outcome = prepare_product(outcome, claim.snapshot, claim.payload["text"])
-        assert finish_job(factory, claim, outcome)
-        assert not finish_job(factory, claim, outcome)
-        observed.append(claim.snapshot["stage"])
-    with factory() as s:
-        workflow = s.get(Workflow, workflow_id)
-        assert workflow.status == "completed", (workflow.status, workflow.error_code, observed)
-        assert (
-            observed.index("quality")
-            < observed.index("product_review")
-            < observed.index("marketing")
-        )
-        assert len(observed) == 9
-        artifact = s.scalar(select(Artifact).where(Artifact.workflow_id == workflow_id))
-        assert artifact.manifest["integration_test"] and artifact.manifest["simulation"]
-        files = s.scalars(select(ArtifactFile).where(ArtifactFile.artifact_id == artifact.id)).all()
-        assert {"stl", "glb", "png"} <= {file.name.rsplit(".", 1)[-1] for file in files}
-        offer = s.scalar(select(CommerceOffer))
-        assert offer.snapshot["simulation"] and offer.snapshot["facts"]["title"].startswith(
-            "[TEST]"
-        )
-        assert s.scalar(select(func.count()).select_from(CostEntry)) == 9
-        assert s.get(BudgetAccount, "system").held_usd == 0
-        jobs = s.scalars(select(Job)).all()
-        manager = next(j for j in jobs if j.agent_id == "manager")
-        reviewer = next(
-            j
-            for j in jobs
-            if j.agent_id == "independent-reviewer" and j.execution_snapshot["stage"] == "reviewer"
-        )
-        assert manager.payload == reviewer.payload
-        from app.learning_analysis import production_summary
-
-        analysis = production_summary(
-            s, simulation=False, since=datetime.now(UTC) - timedelta(days=1)
-        )
-        assert analysis["artifacts"] == 0
-        assert analysis["recent_versions"] == []
 
 
 def test_test_learning_lessons_and_changes_cannot_be_activated_as_real(factory, settings):

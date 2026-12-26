@@ -16,7 +16,7 @@ from app.db import build_engine, session_factory
 from app.execution import enqueue_agent
 from app.mock_agents import execute
 from app.models import Base
-from app.product_factory import prepare_product
+from app.product_engine import prepare_product
 from app.queue import claim_job, enqueue, finish_job
 from app.schemas import JobCreate
 

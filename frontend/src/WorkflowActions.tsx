@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { controlWorkflow } from "./workflowControl";
 import { stageLabels } from "./presentation";
 
 type Row = Record<string, any>;
@@ -10,12 +9,7 @@ const explanations: Record<string, string> = {
   campaign_deleted_restore_first: "Najpierw przywróć kampanię z kosza. Przywrócenie niczego nie uruchamia.",
   campaign_reflection_evidence_not_in_context: "Learning wskazał zadanie spoza analizowanego raportu. Przygotuj ponowienie po poprawce kontraktu; stare koszty pozostają zapisane.",
   workflow_deadline: "Upłynął termin kampanii. Utwórz nową kampanię z aktualnymi założeniami.",
-  pilot_quote_expired: "Wycena wygasła. Nie można uruchomić kampanii na starej zgodzie.",
-  pilot_not_resumable: "Ten przebieg nie spełnia warunków bezpiecznej kontynuacji. Sprawdź wyniki i ograniczenia.",
-  pilot_resume_cost_requires_reconciliation: "Najpierw uzgodnij koszty poprzednich prób w Finansach.",
-  pilot_resume_budget_requires_reconciliation: "Budżet wymaga uzgodnienia w Finansach; środki nie zostały zresetowane.",
-  pilot_resume_decision_veto: "Kontynuację blokuje negatywna ocena. Przejrzyj QA i recenzję; ponowienie nie może ich ominąć.",
-  pilot_resume_checkpoint_changed: "Dane zmieniły się po przygotowaniu zgody. Nie uruchomiono ponowienia.",
+  pilot_retired: "To zakończony pilot, dostępny tylko do odczytu. Utwórz nową kampanię.",
   retry_stage_changed: "Etap został już zastąpiony lub zmienił stan. Odświeżono widok; nie utworzono kolejnej próby.",
   workflow_has_active_jobs: "Kampania ma jeszcze aktywne zadania. Zaczekaj na ich zakończenie przed ponowieniem.",
   workflow_step_limit: "Wyczerpano limit zadań tej kampanii. Możesz utworzyć nową kampanię bez usuwania historii.",
@@ -56,16 +50,6 @@ export default function WorkflowActions({ id, request, owner, busy, perform, onD
           } else if (action.action === "restore") {
             await api.current(`workflows/${id}/restore`, {});
             setMessage("Kampania przywrócona. Nie została uruchomiona.");
-          } else if (action.action === "prepare_resume") {
-            const pilot = await api.current("campaign-pilot");
-            if (pilot.workflow_id !== id) throw Error("pilot_not_resumable");
-            await api.current("campaign-pilot/resume-prepare", {});
-            setMessage("Kontynuacja przygotowana. Sprawdź nową zgodę w Decyzjach; start wymaga osobnego kliknięcia.");
-          } else if (action.action === "refresh_plan") {
-            const pilot = await api.current("campaign-pilot");
-            if (pilot.workflow_id !== id) throw Error("pilot_not_resumable");
-            await api.current("campaign-pilot/refresh", {});
-            setMessage("Przygotowano nowy plan do akceptacji. Sprawdź Decyzje; stara zgoda go nie uruchamia.");
           } else if (action.action === "retry") {
             await api.current(`workflows/${id}/retry`, { failed_job_id: action.job_id });
             setMessage("Ponowienie przygotowane bez powtarzania poprawnych wyników. Dla API zatwierdź nową próbę w Decyzjach; następnie wybierz Wznów.");
@@ -76,7 +60,7 @@ export default function WorkflowActions({ id, request, owner, busy, perform, onD
             await api.current(`workflows/${id}/control`, { action: "stop" });
             setMessage("Kampania zatrzymana. Wyniki i koszty zachowano.");
           } else {
-            await controlWorkflow(api.current, id, action.action);
+            await api.current(`workflows/${id}/control`, { action: action.action });
             setMessage(action.action === "pause" ? "Wstrzymano kolejne etapy. Rozpoczęte wywołanie może jeszcze się zakończyć." : "Kampania uruchomiona w istniejących limitach.");
           }
         } catch (e) {

@@ -70,7 +70,6 @@ jobs:
           python scripts/init_env.py
           docker compose config --quiet
           docker compose -f compose.yaml -f compose.prepare.yaml config --quiet
-          docker compose -f compose.yaml -f compose.campaign.yaml --profile live-campaign config --quiet
       - name: Offline n8n product compatibility
         run: |
           python -m scripts.test_n8n_product --host-generator

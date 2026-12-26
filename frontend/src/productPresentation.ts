@@ -13,12 +13,6 @@ export function productQualityStage(product: Row, workflow?: Row) {
   const currentProduct = stages.find((s: Row) => s.stage === "product")?.job;
   const linked = currentProduct?.id === product.job_id;
   const qa = linked ? stages.find((s: Row) => s.stage === "quality")?.job : null;
-  const retry = workflow?.brief?.pilot_quality_retry;
-  const resume = workflow?.brief?.pilot_resume;
-  if (linked && retry && qa?.id === retry.previous_job_id) {
-    if (workflow.status === "paused" && resume?.retry_stage === "quality" && !resume.resumed_at) return "QA · ponowna ocena oczekuje na zgodę";
-    if (workflow.status === "running") return "QA · oczekuje na ponowną ocenę";
-  }
   const states: Record<string, string> = { running: "QA · w trakcie", queued: "QA · w kolejce", retrying: "QA · ponowienie w kolejce", waiting_approval: "QA · oczekuje na zgodę", failed: "QA · błąd wykonania", cancelled: "QA · anulowano" };
   if (qa && states[qa.status]) return states[qa.status];
   const verdict = qa?.result?.verdict || product.quality?.[0]?.result?.verdict;

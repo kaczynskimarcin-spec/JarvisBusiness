@@ -70,9 +70,7 @@ def scope(row):
         "policy_hash": fingerprint(policy(row).model_dump(mode="json")),
         "deadline": row.deadline.isoformat(),
     }
-    if row.state.get("private_pilot_plan_hash"):
-        value["plan_hash"] = row.state["private_pilot_plan_hash"]
-    elif row.state.get("experiment_plan_hash"):
+    if row.state.get("experiment_plan_hash"):
         if fingerprint(row.state.get("experiment_plan", {})) != row.state["experiment_plan_hash"]:
             raise DomainError("campaign_experiment_plan_changed", 403)
         value["plan_hash"] = row.state["experiment_plan_hash"]
@@ -114,8 +112,6 @@ def request_activation(session, row, *, actor="owner"):
                 "uncertain_cost_retries",
             ],
         }
-    if row.state.get("private_pilot_quote"):
-        payload["private_pilot_quote"] = row.state["private_pilot_quote"]
     if row.state.get("experiment_plan"):
         plan = row.state["experiment_plan"]
         payload.update(
@@ -240,10 +236,8 @@ def admit(session, campaign_id, request):
     row = portfolio(session, campaign_id, lock=True)
     current = check_scope(session, row)
     config = policy(row)
-    if row.state.get("private_pilot_workflow_id"):
-        from app.pilot_campaign import validate_request
-
-        validate_request(session, row, request)
+    if row.state.get("private_pilot_plan_hash") or row.state.get("private_pilot_workflow_id"):
+        raise DomainError("pilot_retired", 403)
     if request.provider != config.provider:
         raise DomainError("campaign_provider_mismatch", 403)
     if request.max_cost_usd > config.max_job_cost_usd:

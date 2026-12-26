@@ -5,7 +5,6 @@ import "./layout.css";
 import CommandCenter, { Icon, statusNames } from "./CommandCenter";
 import Products from "./Products";
 import CampaignCreate from "./CampaignCreate";
-import PilotCampaign from "./PilotCampaign";
 import { CampaignList, ResearchRanking, ApprovalsView } from "./BusinessViews";
 import "./command.css";
 import "./login.css";
@@ -543,7 +542,6 @@ function App() {
         {page === "workflows" && (
           <div className="business-workflows">
             <CampaignCreate request={request} owner={!!owner} busy={busy} perform={action} template={campaignTemplate} onCreated={(id) => { setLinkedCampaignId(id); setCampaignTemplate(null); }} />
-            <details className="panel"><summary>Plan kampanii API · zgody i wycena</summary><PilotCampaign request={request} perform={action} owner={!!owner} busy={busy} onSelect={setLinkedCampaignId} /></details>
             <CampaignList workflows={data.workflows} initialCampaignId={linkedCampaignId} onOpenProduct={(id) => { setLinkedProductId(id); setPage("products"); }} onDecisions={() => setPage("approvals")} onNewFrom={setCampaignTemplate} request={request} perform={action} owner={!!owner} busy={busy} />
           </div>
         )}
