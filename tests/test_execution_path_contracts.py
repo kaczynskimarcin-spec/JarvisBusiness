@@ -75,6 +75,7 @@ def test_controller_failure_does_not_skip_other_controllers(monkeypatch, caplog)
     assert observed == [
         "approvals",
         "workflows",
+        "workflow_costs",
         "commerce",
         "commerce_feedback",
         "campaign_learning",

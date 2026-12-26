@@ -36,6 +36,10 @@ def advance_controller(name, factory, settings):
         from app.workflows import advance_workflows
 
         advance_workflows(factory, settings)
+    elif name == "workflow_costs":
+        from app.workflows import refresh_costs
+
+        refresh_costs(factory)
     elif name == "commerce":
         from app.commerce_coordination import advance_commerce
 
@@ -62,6 +66,7 @@ def advance_controllers(factory, settings):
     for name in (
         "approvals",
         "workflows",
+        "workflow_costs",
         "commerce",
         "commerce_feedback",
         "campaign_learning",

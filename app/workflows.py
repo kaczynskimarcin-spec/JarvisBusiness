@@ -3,7 +3,7 @@ import json
 import uuid
 from datetime import timedelta
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import String, and_, cast, func, or_, select
 
 from app.errors import DomainError
 from app.models import Approval, Artifact, Job, Schedule, SourceObservation, Workflow, WorkflowStage
@@ -303,6 +303,36 @@ def advance_workflows(factory, settings):
                         ),
                     },
                 )
+
+
+def refresh_costs(factory):
+    """Show every settled call, also one that failed or finished after the campaign stopped.
+
+    Limits never depend on this column: they use the budget accounts and the cost ledger.
+    """
+    from app.models import CostEntry, Run
+
+    owner = Job.execution_snapshot["workflow_id"].astext
+    with factory.begin() as session:
+        ledger = (
+            select(owner.label("workflow"), func.sum(CostEntry.amount).label("amount"))
+            .join(Run, Run.job_id == Job.id)
+            .join(CostEntry, CostEntry.run_id == Run.id)
+            .where(owner.is_not(None), CostEntry.amount.is_not(None))
+            .group_by(owner)
+            .subquery()
+        )
+        rows = session.execute(
+            select(Workflow, ledger.c.amount)
+            .join(ledger, ledger.c.workflow == cast(Workflow.id, String))
+            .where(
+                Workflow.spent_usd != ledger.c.amount,
+                Workflow.deadline > func.now() - timedelta(days=2),
+            )
+            .with_for_update(of=Workflow, skip_locked=True, key_share=True)
+        ).all()
+        for workflow, amount in rows:
+            workflow.spent_usd = amount
 
 
 def advance_one(session, workflow, settings):
