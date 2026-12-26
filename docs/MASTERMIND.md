@@ -91,7 +91,8 @@ pilotów i testu LIVE, nieużywany adapter Ollama, generowanie obrazów bez wywo
 oraz fasadę `product_factory`. Cztery opisane wcześniej niezaliczone testy
 rozwiązano: test pilota usunięto razem z pilotem, limit raportu QA dopasowano do
 pełnych dowodów 15 plików, a przepływ legacy po zgodzie właściciela kończy się
-poprawnie. Pełny zestaw w kontenerach z izolowaną bazą: **226 passed**.
+poprawnie. Pełny zestaw w kontenerach z izolowaną bazą przechodzi, podobnie jak testy
+przeglądarkowe na osobnym stosie Mock (desktop i mobile).
 
 Wdrożenie cleanupu na **localhost:8100** zakończone. API i worker healthy;
 dashboard i readiness zwracają 200, chroniony endpoint bez tokena 401.
