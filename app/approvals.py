@@ -73,6 +73,14 @@ def decide(session, approval_id, decision):
     elif approval.kind == "campaign_execution":
         from app.campaign_policy import apply_activation
 
+        if approval.status == "approved" and approval.payload.get("resume"):
+            from app.models import Workflow
+            from app.pilot_resume import validate_resume
+
+            workflow = session.get(Workflow, uuid.UUID(approval.payload["resume"]["workflow_id"]))
+            if workflow is None:
+                raise DomainError("workflow_not_found", 404)
+            validate_resume(session, workflow, approval_required=False)
         apply_activation(session, approval)
     elif approval.kind == "job_execution":
         job = session.scalar(select(Job).where(Job.id == approval.job_id).with_for_update())

@@ -128,9 +128,17 @@ def plan_production(spec):
             for name, info in available.items()
             if info["available"] and design_supports(spec, name)
         )
-        preferred = (
-            spec.design.preferred_adapters if spec.design else []
-        ) or spec.requirements.preferred_adapters
+        selected_concept = (
+            next(
+                (item for item in spec.design.concepts if item.id == spec.design.selected_concept),
+                None,
+            )
+            if spec.design
+            else None
+        )
+        preferred = (spec.design.preferred_adapters if spec.design else []) or (
+            selected_concept.adapters if selected_concept else spec.requirements.preferred_adapters
+        )
         order = policy["priorities"][category]
         ranked = []
         for count in range(1, min(len(candidates), spec.requirements.max_adapters) + 1):
@@ -199,6 +207,23 @@ def resolve_design(envelope, proposal):
         raise DomainError("dynamic_design_required", 422)
     if candidate.design_brief != owner.design_brief or candidate.requirements != owner.requirements:
         raise DomainError("product_design_scope_changed", 403)
+    selected = next(
+        (
+            item
+            for item in candidate.design.concepts
+            if item.id == candidate.design.selected_concept
+        ),
+        None,
+    )
+    if selected:
+        available = capabilities()
+        for name in selected.adapters:
+            if (
+                name not in available
+                or not available[name]["available"]
+                or not design_supports(candidate, name)
+            ):
+                raise DomainError("product_concept_technology_unavailable", 422)
     return owner.model_copy(update={"design": candidate.design})
 
 

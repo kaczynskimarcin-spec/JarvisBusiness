@@ -7,12 +7,50 @@ from app.models import AgentMemory, LearningProposal, SourceObservation
 from app.registry import create_prompt
 
 
+def validate_evidence_references(session, refs, context):
+    provided = {
+        source["id"]
+        for source in context.get("sources", [])
+        if isinstance(source, dict) and isinstance(source.get("id"), str)
+    }
+    malformed, missing = 0, 0
+    for ref in refs:
+        try:
+            key = uuid.UUID(ref)
+        except (ValueError, TypeError, AttributeError):
+            malformed += 1
+            continue
+        if session.get(SourceObservation, key) is None:
+            missing += 1
+    outside = len(set(refs) - provided)
+    code = (
+        "unverifiable_evidence_reference"
+        if malformed or missing
+        else "evidence_not_in_input"
+        if outside
+        else None
+    )
+    if code:
+        error = DomainError(code)
+        error.evidence_diagnostics = {
+            "malformed_count": malformed,
+            "missing_count": missing,
+            "out_of_input_count": outside,
+            "provided_count": len(provided),
+            "reference_count": len(refs),
+        }
+        raise error
+
+
 def persist_result(session, job, outcome):
     from app.learning_changes import validate_bundle
 
     validate_bundle(session, job)
     result = outcome["result"]
     snapshot = job.execution_snapshot
+    if snapshot.get("integration_test"):
+        result["integration_test"] = True
+        result["business_validation"] = False
     from app.models import Agent
 
     agent = session.get(Agent, job.agent_id)
@@ -20,7 +58,9 @@ def persist_result(session, job, outcome):
         raise DomainError("policy_changed_during_execution", 403)
     role = snapshot["role"]
     if snapshot.get("evaluation"):
-        result["simulation"] = snapshot["route"]["provider"] == "mock"
+        result["simulation"] = snapshot["route"]["provider"] == "mock" or snapshot.get(
+            "integration_test", False
+        )
         session.add(
             AgentMemory(
                 agent_id=job.agent_id,
@@ -37,24 +77,17 @@ def persist_result(session, job, outcome):
     refs = result.get("evidence_ids", []) + [
         ref for finding in result.get("findings", []) for ref in finding.get("evidence_ids", [])
     ]
-    for ref in refs:
-        try:
-            source = session.get(SourceObservation, uuid.UUID(ref))
-        except ValueError:
-            source = None
-        if source is None:
-            raise DomainError("unverifiable_evidence_reference")
     try:
         context = json.loads(job.payload["text"])
     except ValueError:
         context = {}
-    provided = {s["id"] for s in context.get("sources", [])}
-    if set(refs) - provided:
-        raise DomainError("evidence_not_in_input")
+    validate_evidence_references(session, refs, context)
     if snapshot.get("team_phase") == "communication":
         from app.team_memory import result_fact
 
-        result["simulation"] = snapshot["route"]["provider"] == "mock"
+        result["simulation"] = snapshot["route"]["provider"] == "mock" or snapshot.get(
+            "integration_test", False
+        )
         result_fact(session, job, result)
         session.add(
             AgentMemory(
@@ -109,14 +142,25 @@ def persist_result(session, job, outcome):
         from app.visual_quality import record_visual
 
         record_visual(result, outcome, snapshot)
+        from app.quality_gate import quality_passed, record_product_review
+
+        if context.get("artifact_id"):
+            from app.products import quality_context
+
+            product, _ = quality_context(session, uuid.UUID(context["artifact_id"]))
+            record_product_review(result, product)
+
+        if not quality_passed(result):
+            result["verdict"] = "fail"
     workflow_id = uuid.UUID(snapshot["workflow_id"]) if snapshot.get("workflow_id") else None
     if role == "product_creator":
         from app.product_storage import store_product
 
         store_product(session, job, outcome, context)
     if role == "learning":
-        from app.learning_memory import persist_lessons, validate_lessons
+        from app.learning_memory import persist_campaign_reviews, persist_lessons, validate_lessons
 
+        persist_campaign_reviews(session, job, result, context)
         validate_lessons(result, context)
         proposals = []
         for proposal in result["proposals"]:
@@ -144,7 +188,9 @@ def persist_result(session, job, outcome):
             proposals.append(candidate)
         persist_lessons(session, job, result, context, proposals)
     # Simulation is persisted explicitly, including in memory and API results.
-    result["simulation"] = snapshot["route"]["provider"] == "mock"
+    result["simulation"] = snapshot["route"]["provider"] == "mock" or snapshot.get(
+        "integration_test", False
+    )
     from app.team_memory import result_fact
 
     result_fact(session, job, result)

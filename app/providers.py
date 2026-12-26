@@ -1,7 +1,6 @@
 import time
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Protocol
 
 from app.schemas import MockInput
 
@@ -15,12 +14,6 @@ class ProviderResult:
     result: dict
     usage: dict
     cost: Decimal = Decimal("0")
-
-
-class AIProvider(Protocol):
-    def execute(
-        self, payload: MockInput, *, attempt: int, idempotency_key: str
-    ) -> ProviderResult: ...
 
 
 class MockProvider:

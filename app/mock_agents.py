@@ -91,6 +91,32 @@ def execute(snapshot, text):
                 "MOCK is not visual or human usability review; owner acceptance required"
             ],
         }
+        contract = context.get("product", {}).get("review_contract", {})
+        evidence = contract.get("evidence", {})
+        for criterion in contract.get("criteria", []):
+            method = criterion["verification"]
+            refs = (
+                ["design:rationale"] + [key for key in evidence if key.startswith("file:")][:1]
+                if method == "design_review" and "design:rationale" in evidence
+                else [
+                    key
+                    for key in evidence
+                    if key.startswith("measurement:" if method == "measurement" else "file:")
+                ][:1]
+                if method in {"measurement", "file_check"}
+                else []
+            )
+            result.setdefault("requirement_reviews", []).append(
+                {
+                    "criterion_id": criterion["id"],
+                    "verdict": "pass" if passed and refs else "unverifiable",
+                    "evidence_refs": refs,
+                    "explanation": (
+                        "Simulated integration assessment; not customer or visual validation"
+                    ),
+                    "correction": "",
+                }
+            )
     elif role == "marketing":
         result = {
             "title": "Experiment workbook — draft listing",
@@ -119,6 +145,25 @@ def execute(snapshot, text):
                 "Do not activate changes from simulated performance; collect real feedback first"
             ],
         }
+        result["campaign_reviews"] = [
+            {
+                "report_id": report["report_id"],
+                "source_job_ids": [item["id"] for item in report.get("source_jobs", [])][:6],
+                "root_causes": [
+                    "Observed error code: " + item["code"]
+                    for item in report.get("observed_errors", [])[:4]
+                ],
+                "ineffective_strategies": [],
+                "missed_opportunities": report.get("unexploited_opportunities", [])[:4],
+                "recommendations": [
+                    "Use independent review and a measured baseline/candidate trial"
+                ],
+                "uncertainties": [
+                    "MOCK reflection does not establish a causal or business conclusion"
+                ],
+            }
+            for report in context.get("learning_analysis", {}).get("campaign_reviews", [])
+        ]
     else:
         result = {"result": text, "assumptions": [], "uncertainties": ["MOCK simulation"]}
     if role == "manager" and snapshot.get("team_task_id"):

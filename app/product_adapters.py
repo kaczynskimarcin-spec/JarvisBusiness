@@ -12,6 +12,21 @@ from app.product_recipes import _pdf, _xlsx
 
 NATIVE = Path(__file__).with_name("native_products.py").resolve()
 
+MEDIA = {
+    "html": "text/html",
+    "stl": "model/stl",
+    "glb": "model/gltf-binary",
+    "blend": "application/x-blender",
+    "step": "model/step",
+    "scad": "text/plain",
+    "py": "text/plain",
+    "png": "image/png",
+    "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    "pdf": "application/pdf",
+    "svg": "image/svg+xml",
+    "json": "application/json",
+}
+
 
 @dataclass(frozen=True)
 class ProductionAdapter:

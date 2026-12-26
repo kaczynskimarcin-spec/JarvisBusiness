@@ -219,6 +219,10 @@ def scad(design):
             body = f"sphere(d={node.size_mm[0]},$fn=32);"
         elif node.operation == "cylinder":
             body = f"cylinder(d={node.size_mm[0]},h={node.size_mm[2]},$fn=32);"
+        elif node.operation == "cone":
+            body = (
+                f"cylinder(d1={node.size_mm[0]},d2={node.size_mm[1]},h={node.size_mm[2]},$fn=32);"
+            )
         else:
             body = (
                 node.operation + "(){" + "".join("node_" + key + "();" for key in node.inputs) + "}"

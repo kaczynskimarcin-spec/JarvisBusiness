@@ -2,14 +2,12 @@ import hashlib
 import json
 import uuid
 from datetime import timedelta
-from decimal import ROUND_DOWN, Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 
-from app.agent_schemas import AgentJobCreate
 from app.errors import DomainError
-from app.execution import enqueue_agent
 from app.models import Approval, Artifact, Job, Schedule, SourceObservation, Workflow, WorkflowStage
+from app.quality_gate import quality_passed
 from app.registry import audit
 from app.research import normalize, source_view
 from app.tools import calculate_finance, performance_metrics
@@ -33,6 +31,12 @@ def create_workflow(session, request, key):
     excluded = (
         {"change_version_id", "change_variant"} if request.change_version_id is None else set()
     )
+    if not request.start_paused:
+        excluded.add("start_paused")
+    if not request.objective:
+        excluded.add("objective")
+    if not request.autonomous:
+        excluded.add("autonomous")
     digest = hashlib.sha256(request.model_dump_json(exclude=excluded).encode()).hexdigest()
     session.execute(
         select(
@@ -46,7 +50,16 @@ def create_workflow(session, request, key):
         if existing.request_hash != digest:
             raise DomainError("idempotency_conflict")
         return existing
-    brief = request.model_dump(mode="json")
+    brief = request.model_dump(
+        mode="json",
+        exclude=({"start_paused"} if not request.start_paused else set())
+        | ({"autonomous"} if not request.autonomous else set()),
+    )
+    # Legacy is an input compatibility alias, not a second scheduler for new work.
+    brief["orchestration"] = "adaptive"
+    if request.orchestration == "legacy":
+        # Research/commerce callers consume the existing named handoff contracts.
+        brief["stage_policy"] = "legacy_compatibility"
     from app.capabilities import fingerprint, load_config
 
     brief["strategy_version"] = fingerprint(load_config("business_strategy.json"))
@@ -66,14 +79,127 @@ def create_workflow(session, request, key):
         idempotency_key=key,
         request_hash=digest,
         provider=request.provider,
+        status="paused" if request.start_paused or request.autonomous else "running",
         brief=brief,
         max_steps=request.max_steps,
         max_cost_usd=request.max_cost_usd,
         deadline=session.scalar(select(func.now())) + timedelta(hours=request.deadline_hours),
     )
     session.add(workflow)
+    if request.autonomous:
+        session.flush()
+        prepare_autonomy(session, workflow)
     audit(session, "workflow.created", workflow.id, actor="caller")
     return workflow
+
+
+def prepare_autonomy(session, workflow):
+    """One owner scope over the existing portfolio, queue and campaign budget."""
+    from app.campaign_policy import CampaignExecution, policy, portfolio, request_activation
+    from app.capabilities import fingerprint
+    from app.research_contracts import PortfolioCreate
+    from app.research_engine import create_portfolio
+    from app.workflow_controls import jobs_for, settled_costs
+
+    jobs = jobs_for(session, workflow)
+    if workflow.brief.get("pilot_profile"):
+        raise DomainError("legacy_campaign_requires_new_workflow", 409)
+    if any(job.status not in {"succeeded", "failed"} for job in jobs):
+        raise DomainError("workflow_has_active_jobs", 409)
+    settled_costs(session, jobs, workflow.provider)
+    if workflow.deadline <= session.scalar(select(func.now())):
+        raise DomainError("workflow_deadline", 403)
+    root_id = workflow.brief.get("research_portfolio_id")
+    if root_id:
+        root = portfolio(session, root_id, lock=True)
+        if root.state.get("private_pilot_workflow_id"):
+            raise DomainError("legacy_campaign_requires_new_workflow", 409)
+        for link in root.state.get("analysis_workflows", []):
+            other = session.get(Workflow, uuid.UUID(link["workflow_id"]))
+            if (
+                other
+                and other.id != workflow.id
+                and other.status in {"running", "waiting_approval"}
+            ):
+                raise DomainError("workflow_has_active_jobs", 409)
+        config = policy(root).model_copy(update={"autonomous": True, "max_recovery_attempts": 1})
+    else:
+        config = CampaignExecution(
+            provider=workflow.provider,
+            max_cost_usd=workflow.max_cost_usd,
+            max_job_cost_usd=workflow.max_cost_usd,
+            max_jobs=workflow.max_steps,
+            autonomous=True,
+            max_recovery_attempts=1,
+        )
+        objective = workflow.brief.get("objective") or (
+            workflow.brief["title"] + ": " + ", ".join(workflow.brief.get("niches", []))
+        )
+        root = create_portfolio(
+            session,
+            PortfolioCreate(
+                title=workflow.brief["title"],
+                objective=objective,
+                execution=config,
+                deadline_hours=workflow.brief.get("deadline_hours", 24),
+            ),
+            "workflow:" + str(workflow.id),
+        )
+        root.status = "analyzing"
+        root.deadline = min(root.deadline, workflow.deadline)
+        root.state = {
+            **root.state,
+            "analysis_workflows": [{"workflow_id": str(workflow.id), "candidate_id": None}],
+        }
+    campaign_jobs = session.scalars(
+        select(Job).where(Job.execution_snapshot["campaign"]["id"].astext == str(root.id))
+    ).all()
+    if any(job.status not in {"succeeded", "failed"} for job in campaign_jobs):
+        raise DomainError("workflow_has_active_jobs", 409)
+    settled_costs(session, campaign_jobs, workflow.provider)
+    state = {**root.state, "execution": config.model_dump(mode="json")}
+    if state.get("experiment_plan"):
+        plan = {
+            **state["experiment_plan"],
+            "execution": config.model_dump(mode="json"),
+            "constraints": [
+                "Autonomiczne zadania, prywatna produkcja i poprawki w dotychczasowych limitach.",
+                "Najwyżej jedna naprawcza próba zadania po znanym błędzie odpowiedzi "
+                "i rozliczeniu kosztu.",
+                "Bez publikacji, zakupów, reklam i aktywacji zmian systemu.",
+                "Niepewny koszt, brak uprawnień lub wyczerpanie limitu zatrzymuje wykonanie.",
+            ],
+        }
+        state.update(experiment_plan=plan, experiment_plan_hash=fingerprint(plan))
+        workflow.brief = {
+            **workflow.brief,
+            "experiment_plan": plan,
+            "experiment_plan_hash": fingerprint(plan),
+        }
+    root.state = state
+    workflow.brief = {
+        **workflow.brief,
+        "research_portfolio_id": str(root.id),
+        "autonomous": True,
+        "max_products": workflow.brief.get("max_products", root.state["targets"]["products"]),
+    }
+    previous_error = workflow.error_code
+    workflow.status, workflow.error_code = "paused", None
+    from app.models import TeamTask
+
+    for task in session.scalars(
+        select(TeamTask).where(TeamTask.workflow_id == workflow.id, TeamTask.status == "failed")
+    ):
+        task.processed = False
+    if workflow.provider == "openai":
+        request_activation(session, root)
+    audit(
+        session,
+        "workflow.autonomy_prepared",
+        workflow.id,
+        actor="owner",
+        details={"previous_error": previous_error},
+    )
 
 
 def apply_approval(session, approval):
@@ -113,7 +239,14 @@ def advance_workflows(factory, settings):
     with factory.begin() as session:
         workflows = session.scalars(
             select(Workflow)
-            .where(Workflow.status == "running")
+            .where(
+                or_(
+                    Workflow.status == "running",
+                    and_(
+                        Workflow.status == "paused", Workflow.error_code == "new_evidence_required"
+                    ),
+                )
+            )
             .order_by(Workflow.created_at)
             .with_for_update(skip_locked=True, key_share=True)
             .limit(10)
@@ -128,6 +261,10 @@ def advance_workflows(factory, settings):
                         continue
                     if campaign_id:
                         check_scope(session, portfolio(session, campaign_id))
+                    from app.research_engine import advance_agent_research
+
+                    if advance_agent_research(session, workflow) or workflow.status != "running":
+                        continue
                     advance_one(session, workflow, settings)
                     session.flush()
             except Exception as exc:
@@ -135,6 +272,11 @@ def advance_workflows(factory, settings):
 
                 code = failure_code(exc)
                 workflow.status, workflow.error_code = "failed", code
+                if getattr(exc, "routing_diagnostics", None):
+                    workflow.brief = {
+                        **workflow.brief,
+                        "execution_blocker": exc.routing_diagnostics,
+                    }
                 if workflow.brief.get("orchestration") == "adaptive":
                     from app.team_memory import remember
 
@@ -151,16 +293,32 @@ def advance_workflows(factory, settings):
                     "workflow.failed",
                     workflow.id,
                     actor="worker",
-                    details={"code": code, "error_type": type(exc).__name__},
+                    details={
+                        "code": code,
+                        "error_type": type(exc).__name__,
+                        **(
+                            {"input_validation": exc.input_validation}
+                            if getattr(exc, "input_validation", None)
+                            else {}
+                        ),
+                    },
                 )
 
 
 def advance_one(session, workflow, settings):
-    if workflow.brief.get("orchestration") == "adaptive":
-        from app.collaboration import advance_adaptive
+    from app.collaboration import advance_adaptive
 
-        advance_adaptive(session, workflow, settings)
-        return
+    if workflow.brief.get("orchestration") != "adaptive":
+        workflow.brief = {
+            **workflow.brief,
+            "orchestration": "adaptive",
+            "stage_policy": "legacy_compatibility",
+        }
+    advance_adaptive(session, workflow, settings)
+
+
+def advance_legacy(session, workflow, settings, *, propose):
+    """Historical templates/approved pilot inputs, without queue admission or retries."""
     if workflow.deadline <= session.scalar(select(func.now())):
         workflow.status, workflow.error_code = "failed", "workflow_deadline"
         return
@@ -169,6 +327,31 @@ def advance_one(session, workflow, settings):
         .join(Job, WorkflowStage.job_id == Job.id)
         .where(WorkflowStage.workflow_id == workflow.id)
     ).all()
+    retry = workflow.brief.get("pilot_product_retry")
+    resume = workflow.brief.get("pilot_resume") or {}
+    replaced_product = next(
+        (
+            stage
+            for stage, job in rows
+            if retry and stage.stage == "product" and str(job.id) == retry["failed_job_id"]
+        ),
+        None,
+    )
+    quality_retry = workflow.brief.get("pilot_quality_retry")
+    replaced_quality = next(
+        (
+            stage
+            for stage, job in rows
+            if quality_retry
+            and stage.stage == "quality"
+            and str(job.id) == quality_retry["previous_job_id"]
+        ),
+        None,
+    )
+    if replaced_product and resume.get("resumed_at"):
+        rows = [(stage, job) for stage, job in rows if stage is not replaced_product]
+    if replaced_quality and resume.get("resumed_at"):
+        rows = [(stage, job) for stage, job in rows if stage is not replaced_quality]
     jobs = {stage.stage: job for stage, job in rows}
     if any(job.status == "failed" for job in jobs.values()):
         workflow.status, workflow.error_code = "failed", "stage_failed"
@@ -196,59 +379,8 @@ def advance_one(session, workflow, settings):
     def submit(stage, context):
         if stage in jobs:
             return
-        if len(jobs) >= workflow.max_steps:
-            raise DomainError("workflow_step_limit")
-        pilot = workflow.brief.get("pilot_profile")
-        step = (
-            next(
-                (
-                    s
-                    for s in workflow.brief.get("pilot_plan", {}).get("quote", {}).get("steps", [])
-                    if s["phase"] == stage
-                ),
-                None,
-            )
-            if pilot
-            else None
-        )
-        agent_id, complexity = (step["agent_id"], step["complexity"]) if step else STAGES[stage]
-        cap = (workflow.max_cost_usd / workflow.max_steps).quantize(
-            Decimal("0.00000001"), rounding=ROUND_DOWN
-        )
-        request = AgentJobCreate(
-            agent_id=agent_id,
-            change_version_id=workflow.brief.get("change_version_id")
-            if agent_id == "manager"
-            else None,
-            change_variant=workflow.brief.get("change_variant", "candidate"),
-            text=json.dumps(context, ensure_ascii=False),
-            complexity=complexity,
-            provider=workflow.provider,
-            max_cost_usd=Decimal(step["upper_per_job_usd"]) if step else cap,
-            max_input_tokens=step["max_input_tokens"] if step else None,
-            max_output_tokens=step["max_output_tokens"] if step else 4096,
-            max_attempts=1 if pilot else 3,
-            workflow_id=str(workflow.id),
-            stage=stage,
-            timeout_seconds=240 if stage == "product" else 120,
-        )
-        job, created = enqueue_agent(
-            session,
-            request,
-            f"workflow:{workflow.id}:{stage}",
-            settings,
-            authorized_pilot=bool(pilot),
-        )
-        if pilot:
-            from app.pilot_campaign import authorize_job
-
-            authorize_job(session, workflow, job, step)
-        session.add(WorkflowStage(workflow_id=workflow.id, stage=stage, job_id=job.id))
-        if created:
-            from app.telemetry import stage_handoffs
-
-            stage_handoffs(session, workflow, stage, job, jobs)
-        jobs[stage] = job
+        propose(stage, context)
+        return
 
     if workflow.brief.get("pilot_profile"):
         from app.pilot_campaign import advance
@@ -354,9 +486,7 @@ def advance_one(session, workflow, settings):
                 "artifact_id": str(artifact.id) if artifact else None,
             },
         )
-    elif done["quality"]["verdict"] != "pass" or any(
-        i["severity"] == "critical" for i in done["quality"]["issues"]
-    ):
+    elif not quality_passed(done["quality"]):
         workflow.status, workflow.error_code = "failed", "quality_gate_failed"
     elif "marketing" not in done:
         submit("marketing", {**base, "product": done["product"], "quality": done["quality"]})

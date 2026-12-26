@@ -19,6 +19,18 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
+SHARED_MEMORY_KINDS = (
+    "plan",
+    "experience",
+    "decision",
+    "conflict",
+    "outcome",
+    "lesson",
+    "failure",
+    "improvement",
+    "commerce_feedback",
+)
+
 
 class Base(DeclarativeBase):
     pass
@@ -331,7 +343,8 @@ class SharedExperience(Base):
     __table_args__ = (
         UniqueConstraint("event_key"),
         CheckConstraint(
-            "kind IN ('plan','experience','decision','conflict','outcome','lesson','failure')"
+            "kind IN (" + ",".join(repr(kind) for kind in SHARED_MEMORY_KINDS) + ")",
+            name="shared_experiences_kind_check",
         ),
         Index("ix_shared_experiences_scope", "workflow_id", "kind", "created_at"),
     )

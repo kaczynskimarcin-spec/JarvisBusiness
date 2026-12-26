@@ -11,10 +11,13 @@ from app.research_contracts import MarketSignal
 
 
 class WorkflowCreate(StrictModel):
+    autonomous: bool = False
+    start_paused: bool = False
     change_version_id: UUID | None = None
     change_variant: Literal["baseline", "candidate"] = "candidate"
     title: str = Field(min_length=3, max_length=128)
-    niches: list[str] = Field(min_length=1, max_length=10)
+    niches: list[str] = Field(default_factory=list, max_length=10)
+    objective: str = Field(default="", max_length=1000)
     economics: EconomicsInput = Field(default_factory=EconomicsInput)
     provider: Literal["mock", "openai"] = "mock"
     max_cost_usd: Money = Decimal("0")
@@ -29,6 +32,14 @@ class WorkflowCreate(StrictModel):
     max_conflict_rounds: int = Field(default=3, ge=1, le=3)
     max_revision_rounds: int = Field(default=2, ge=0, le=3)
     max_delegation_depth: int = Field(default=3, ge=1, le=4)
+
+    @model_validator(mode="after")
+    def research_scope(self):
+        if self.autonomous and self.orchestration != "adaptive":
+            raise ValueError("Autonomous campaigns use the adaptive workflow")
+        if not self.niches and len(self.objective.strip()) < 10:
+            raise ValueError("Provide a research objective or optional niches")
+        return self
 
 
 class Control(StrictModel):

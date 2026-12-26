@@ -86,7 +86,9 @@ def router(factory, owner):
         with factory.begin() as session:
             row = get_portfolio(session, portfolio_id, lock=True)
             advance_portfolio(session, row, max_requests=request.max_requests)
-            if row.status == "analysis_ready":
+            if row.status == "analysis_ready" or (
+                row.status == "insufficient_evidence" and row.state["request"].get("objective")
+            ):
                 start_analysis(session, row)
             session.flush()
             return portfolio_view(session, row)

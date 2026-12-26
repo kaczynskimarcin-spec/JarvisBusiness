@@ -7,6 +7,7 @@ from pydantic import Field, model_validator
 
 from app.agent_schemas import Slug, StrictModel
 from app.product_specs import ProductSpec
+from app.research_contracts import EvidenceResearchPlan
 
 TaskKind = Literal[
     "planning",
@@ -67,6 +68,7 @@ class CollaborationOutput(StrictModel):
     tasks: list[TaskProposal] = Field(default_factory=list, max_length=12)
     messages: list[MessageProposal] = Field(default_factory=list, max_length=6)
     complete: bool = False
+    research_plan: EvidenceResearchPlan | None = None
 
     @model_validator(mode="after")
     def bounded(self):
@@ -87,9 +89,9 @@ class TaskBatch(StrictModel):
     tasks: list[TaskProposal] = Field(min_length=1, max_length=12)
 
 
-POLICY_VERSION = "team-coordination-v3"
+POLICY_VERSION = "team-coordination-v5"
 POLICY = """
-Host coordination policy v3. The coordination field is host-owned task metadata.
+Host coordination policy v5. The coordination field is host-owned task metadata.
 Return collaboration.tasks to propose a bounded DAG, using available agent IDs and
 existing/proposed task keys; collaboration.messages permits peer questions, answers,
 feedback, reanalysis requests and direct owner recommendations. Peer questions schedule
@@ -115,8 +117,27 @@ Initial assessments are independent: use only the shared frozen evidence, not th
 other assessment, shared history or peer messages. Initial reanalysis/message proposals
 are delivered only after BOTH assessments finish. Reviewer may reject, request reanalysis
 and address owner directly. Reconciliation is limited to the host's maximum three
-rounds; Manager cannot override a Reviewer veto. At the limit escalate to owner.
+rounds; after these rounds Manager makes the final decision using the independent Reviewer's
+recorded objections. The final decision starts no further debate or reanalysis tasks and does
+not bypass safety, Quality checks or owner approvals.
+In an autonomous_scope, the campaign grant already covers bounded private tasks, production,
+Quality checks and revisions. Do not request intermediate owner approvals for that work.
+Publication, purchases, ads and strategic activation still require separate owner authorization.
+Use recovery_feedback to correct a rejected response contract without inventing evidence.
+Unknown costs, unavailable permissions or exhausted limits stop execution with an honest report.
+Agreement to reject or gather evidence is a valid business outcome, not a conflict to win.
+Never request another assessment of unchanged evidence. Reanalysis tasks must identify
+the missing fact, acquisition method and acceptance criterion. Rephrasing prior conclusions
+or repeatedly citing the same source does not constitute new evidence. Stop when no
+authorized source/tool can resolve the gap. Mandatory approvals never count as a tool
+permission, and delegation never increases the owner's cost, time or step limits.
 Creator revisions must address supplied Quality feedback and preserve provenance.
+For authorized research portfolios, use collaboration.research_plan to formulate grounded
+hypotheses, compare alternatives, specify falsification criteria and choose bounded source
+queries by evidence gap. Cite only supplied source IDs. Propose continue/pivot/stop from
+observations, not a niche quota. Use research_control.authorized_adapters and quality gaps.
+No model-selected URLs or new network permissions. Prices, costs and sales remain unknown
+without dated attributed evidence; a price mention is not a transaction or verified fee.
 Learning may propose lessons.change for instructions, strategy, process, routing or tools.
 Bind each experiment to a host-provided improvement_targets baseline, source job IDs,
 measurable targets and sample sizes, comparison steps and an explicit rollback plan.

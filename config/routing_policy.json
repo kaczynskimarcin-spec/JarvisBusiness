@@ -1,5 +1,11 @@
 {
   "version": "owner-approved-routing-v1",
+  "active_profile": "test",
+  "test_profile": {
+    "model_profile": "economy",
+    "purpose": "temporary_integration_tests_not_verified_business_quality",
+    "allow_escalation": false
+  },
   "baseline": {
     "version": "v1",
     "approved_at": "2026-12-25",

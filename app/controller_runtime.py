@@ -48,6 +48,10 @@ def advance_controller(name, factory, settings):
         from app.commerce_feedback import advance_feedback
 
         advance_feedback(factory, settings)
+    elif name == "campaign_learning":
+        from app.learning_analysis import capture_terminal_campaigns
+
+        capture_terminal_campaigns(factory)
     elif name == "recovery":
         from app.queue import recover_expired
 
@@ -60,6 +64,7 @@ def advance_controllers(factory, settings):
         "workflows",
         "commerce",
         "commerce_feedback",
+        "campaign_learning",
         "evaluations",
         "recovery",
     ):

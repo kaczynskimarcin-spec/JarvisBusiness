@@ -6,7 +6,7 @@ import json
 import uuid
 from datetime import timedelta
 
-from fastapi import APIRouter, Header, Response
+from fastapi import APIRouter, Depends, Header, Response
 from pydantic import Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import defer
@@ -14,7 +14,7 @@ from sqlalchemy.orm import defer
 from app.agent_schemas import AgentJobCreate, StrictModel
 from app.errors import DomainError
 from app.execution import enqueue_agent
-from app.models import Approval, Artifact, ArtifactFile, Job
+from app.models import Approval, Artifact, ArtifactFile, Job, Workflow
 from app.product_specs import ProductSpec
 from app.product_storage import lineage, versions
 from app.product_validation import validate_bundle
@@ -34,6 +34,31 @@ def get_artifact(session, artifact_id, *, lock=False):
     if row is None:
         raise DomainError("artifact_not_found", 404)
     return row
+
+
+def product_delete_blocker(session, artifact):
+    if artifact.workflow_id:
+        workflow = session.get(Workflow, artifact.workflow_id)
+        if workflow and workflow.status not in {
+            "completed",
+            "failed",
+            "stopped",
+            "expired",
+            "rejected",
+        }:
+            return (
+                "Najpierw zatrzymaj powiązaną kampanię. Produkt jest potrzebny jej kolejnym etapom."
+            )
+    if session.scalar(
+        select(Job.id)
+        .where(
+            Job.status.not_in(["failed", "succeeded"]),
+            (Job.id == artifact.job_id) | (Job.payload["text"].astext.contains(str(artifact.id))),
+        )
+        .limit(1)
+    ):
+        return "Produkt ma aktywne zadanie. Zatrzymaj je lub zaczekaj na zakończenie."
+    return None
 
 
 def stored_files(session, artifact_id, *, metadata_only=False):
@@ -72,6 +97,23 @@ def quality_from_storage(session, artifact_id):
             plan=artifact.manifest["production"].get("plan"),
         )
         integrity = integrity and report["production_receipt"]
+    # Historical host interpreters are downloadable evidence, never executed here.
+    # New production still requires an exact match to the currently installed interpreter.
+    if integrity and report.get("production_receipt"):
+        for name, item in report.get("files", {}).items():
+            previous = artifact.qa.get("files", {}).get(name, {}).get("checks", {})
+            if (
+                name in {"generate-blender.py", "generate-cadquery.py"}
+                and previous.get("trusted_interpreter") is True
+                and item["checks"].get("trusted_interpreter") is False
+            ):
+                del item["checks"]["trusted_interpreter"]
+                item["checks"]["archived_host_source_integrity"] = True
+                item["details"]["source_execution"] = "Not executed; archived source only"
+                item["passed"] = all(item["checks"].values())
+        report["passed"] = report["complete"] and all(
+            item["passed"] for item in report["files"].values()
+        )
     report["integrity"] = integrity
     report["passed"] = report["passed"] and integrity
     report["product_version"] = lineage(artifact)
@@ -105,6 +147,30 @@ def quality_context(session, artifact_id):
             {
                 "name": name,
                 "passed": item["passed"],
+                "sha256": item.get("sha256"),
+                "size_bytes": item.get("size_bytes"),
+                "checks": item["checks"],
+                "measurements": {
+                    key: value
+                    for key, value in item.get("details", {}).items()
+                    if key
+                    in {
+                        "dimensions_mm",
+                        "volume_mm3",
+                        "triangles",
+                        "units",
+                        "source_units",
+                        "source_up_axis",
+                        "reference_cases_checked",
+                        "numeric_verification",
+                        "formula_engine",
+                        "pages",
+                        "nodes",
+                        "acyclic",
+                        "inactive",
+                        "external_calls",
+                    }
+                },
                 "failed_checks": [key for key, passed in item["checks"].items() if not passed],
                 "check_count": len(item["checks"]),
             }
@@ -113,6 +179,7 @@ def quality_context(session, artifact_id):
         "check_types": sorted({key for item in files.values() for key in item["checks"]}),
         "limitations": report.get("limitations", ["File checks do not establish visual quality"]),
         "full_report": "Persisted by host; reread independently at finalization",
+        "evidence_origin": "Independent host validation of persisted bytes, not Creator claims",
     }
     generation = artifact.manifest.get("generation") or {}
     product = {
@@ -126,14 +193,23 @@ def quality_context(session, artifact_id):
         "content_scope": "technical dossier; no complete visual or usability review",
         "design_brief": generation.get("design_brief"),
         "design": generation.get("design"),
+        "usage_instructions": artifact.manifest.get("usage_instructions", ""),
+        "experiment": artifact.manifest.get("experiment"),
     }
+    from app.quality_gate import review_contract
+
+    product["review_contract"] = review_contract(product, files)
     return product, summary
 
 
 def acceptance_digest(session, artifact):
+    if artifact.manifest.get("dashboard_deleted_at"):
+        raise DomainError("Produkt jest w koszu. Najpierw go przywróć.", 409)
+    from app.quality_gate import quality_passed
+
     report = quality_from_storage(session, artifact.id)
     jobs = quality_jobs(session, artifact.id)
-    if not report["passed"] or not jobs or jobs[0].result.get("verdict") != "pass":
+    if not report["passed"] or not jobs or not quality_passed(jobs[0].result):
         raise DomainError("product_quality_required", 409)
     generation = artifact.manifest.get("generation") or {}
     criteria = ((generation.get("design_brief") or {}).get("checks") or {}).get(
@@ -179,6 +255,8 @@ def product_view(session, artifact):
         status = "expired"
     return {
         "id": str(artifact.id),
+        "deleted_at": artifact.manifest.get("dashboard_deleted_at"),
+        "delete_blocker": product_delete_blocker(session, artifact),
         "lineage": lineage(artifact),
         "job_id": str(artifact.job_id),
         "workflow_id": str(artifact.workflow_id) if artifact.workflow_id else None,
@@ -224,24 +302,64 @@ def router(factory, settings, owner):
         }
 
     @api.get("/products")
-    def products():
+    def products(deleted: bool = False):
         with factory() as s:
             return [
                 product_view(s, a)
                 for a in s.scalars(
                     select(Artifact)
+                    .where(
+                        Artifact.manifest["dashboard_deleted_at"].astext.is_not(None)
+                        if deleted
+                        else Artifact.manifest["dashboard_deleted_at"].astext.is_(None)
+                    )
                     .order_by(Artifact.created_at.desc(), Artifact.id.desc())
                     .limit(100)
                 )
             ]
 
+    @api.delete("/products/{artifact_id}", dependencies=[Depends(owner)])
+    def remove_product(artifact_id: uuid.UUID):
+        with factory.begin() as s:
+            existing = get_artifact(s, artifact_id)
+            if existing.workflow_id:
+                s.scalar(
+                    select(Workflow).where(Workflow.id == existing.workflow_id).with_for_update()
+                )
+            artifact = get_artifact(s, artifact_id, lock=True)
+            if not artifact.manifest.get("dashboard_deleted_at"):
+                blocker = product_delete_blocker(s, artifact)
+                if blocker:
+                    raise DomainError(blocker, 409)
+                artifact.manifest = {
+                    **artifact.manifest,
+                    "dashboard_deleted_at": s.scalar(select(func.now())).isoformat(),
+                }
+                audit(s, "product.deleted", artifact.id, actor="owner")
+            return {"id": str(artifact.id), "deleted": True}
+
+    @api.post("/products/{artifact_id}/restore", dependencies=[Depends(owner)])
+    def restore_product(artifact_id: uuid.UUID):
+        with factory.begin() as s:
+            artifact = get_artifact(s, artifact_id, lock=True)
+            if artifact.manifest.get("dashboard_deleted_at"):
+                artifact.manifest = {
+                    k: v for k, v in artifact.manifest.items() if k != "dashboard_deleted_at"
+                }
+                audit(s, "product.restored", artifact.id, actor="owner")
+            return {"id": str(artifact.id), "deleted": False}
+
     @api.post("/products/build", status_code=202)
     def build(request: ProductBuild, idempotency_key: str = Header(min_length=1, max_length=128)):
         with factory.begin() as s:
+            parent = None
+            if request.parent_artifact_id:
+                parent = get_artifact(s, request.parent_artifact_id, lock=True)
+                if parent.manifest.get("dashboard_deleted_at"):
+                    raise DomainError("Produkt jest w koszu. Najpierw go przywróć.", 409)
             if request.generation is not None:
                 generation = request.generation
-            elif request.parent_artifact_id:
-                parent = get_artifact(s, request.parent_artifact_id)
+            elif parent:
                 generation = ProductSpec.model_validate(parent.manifest.get("generation") or {})
             else:
                 generation = ProductSpec.model_validate(
@@ -294,7 +412,9 @@ def router(factory, settings, owner):
         artifact_id: uuid.UUID, idempotency_key: str = Header(min_length=1, max_length=128)
     ):
         with factory.begin() as s:
-            artifact = get_artifact(s, artifact_id)
+            artifact = get_artifact(s, artifact_id, lock=True)
+            if artifact.manifest.get("dashboard_deleted_at"):
+                raise DomainError("Produkt jest w koszu. Najpierw go przywróć.", 409)
             job, _ = enqueue_agent(
                 s,
                 AgentJobCreate(

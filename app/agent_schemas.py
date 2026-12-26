@@ -1,3 +1,5 @@
+import copy
+import json
 from datetime import datetime
 from decimal import Decimal
 from typing import Annotated, Literal
@@ -32,6 +34,76 @@ def structured_schema(schema):
     if result.get("type") == "object":
         result["additionalProperties"] = False
         result["required"] = list(result.get("properties", {}))
+    return result
+
+
+def evidence_bound_schema(schema, text):
+    """Constrain citations to this request's sources, including in nested findings."""
+    try:
+        context = json.loads(text)
+    except (ValueError, TypeError):
+        context = {}
+    sources = context.get("sources", []) if isinstance(context, dict) else []
+    ids = set()
+    for source in sources if isinstance(sources, list) else []:
+        value = source.get("id") if isinstance(source, dict) else None
+        if not isinstance(value, str) or len(value) != 36:
+            continue
+        try:
+            UUID(value)
+        except ValueError:
+            continue
+        ids.add(value)
+    if len(ids) > 128:
+        from app.errors import DomainError
+
+        raise DomainError("source_reference_limit", 422)
+    result = copy.deepcopy(schema)
+
+    def bind(node):
+        if isinstance(node, dict):
+            hypotheses = node.get("properties", {}).get("hypotheses")
+            if not ids and isinstance(hypotheses, dict) and hypotheses.get("type") == "array":
+                hypotheses["maxItems"] = 0
+            refs = node.get("properties", {}).get("evidence_ids")
+            if isinstance(refs, dict) and refs.get("type") == "array":
+                refs["items"] = {"type": "string"}
+                if ids:
+                    refs["items"]["enum"] = sorted(ids)
+                else:
+                    refs.pop("minItems", None)
+                    refs["maxItems"] = 0
+            for value in node.values():
+                bind(value)
+        elif isinstance(node, list):
+            for value in node:
+                bind(value)
+
+    bind(result)
+    # Bind campaign reflections per report, not to the union of all historical jobs.
+    # A report with no executed jobs must cite none; other reports cannot lend it evidence.
+    reports = (
+        context.get("learning_analysis", {}).get("campaign_reviews", [])
+        if isinstance(context, dict)
+        else []
+    )
+    reflection = result.get("$defs", {}).get("CampaignReflection")
+    reviews = result.get("properties", {}).get("campaign_reviews")
+    if isinstance(reflection, dict) and isinstance(reviews, dict):
+        reviews["minItems"] = reviews["maxItems"] = len(reports)
+        variants = []
+        for report in reports:
+            variant = copy.deepcopy(reflection)
+            props = variant["properties"]
+            props["report_id"]["enum"] = [report["report_id"]]
+            job_ids = sorted({item["id"] for item in report.get("source_jobs", [])})
+            if job_ids:
+                props["source_job_ids"]["items"] = {"type": "string", "enum": job_ids}
+            else:
+                props["source_job_ids"]["maxItems"] = 0
+            variants.append(variant)
+        if variants:
+            result["$defs"]["CampaignReflection"] = {"anyOf": variants}
     return result
 
 

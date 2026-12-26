@@ -4,7 +4,7 @@ from pydantic import Field
 
 from app.agent_schemas import AgentOutput, StrictModel
 from app.collaboration_contracts import CollaborationOutput
-from app.learning_contracts import Lesson
+from app.learning_contracts import CampaignReflection, Lesson
 from app.product_specs import ProductSpec
 
 
@@ -68,12 +68,21 @@ class VisualCheck(StrictModel):
     note: str = Field(min_length=5, max_length=400)
 
 
+class RequirementReview(StrictModel):
+    criterion_id: str = Field(max_length=32)
+    verdict: Literal["pass", "fail", "unverifiable"]
+    evidence_refs: list[str] = Field(default_factory=list, max_length=6)
+    explanation: str = Field(min_length=10, max_length=400)
+    correction: str = Field(default="", max_length=400)
+
+
 class QualityOutput(CollaborativeOutput):
     verdict: Literal["pass", "fail"]
     issues: list[Issue]
     checks: list[str]
     limitations: list[str]
     visual_checks: list[VisualCheck] = Field(default_factory=list, max_length=8)
+    requirement_reviews: list[RequirementReview] = Field(default_factory=list, max_length=12)
 
 
 class MarketingOutput(CollaborativeOutput):
@@ -105,6 +114,7 @@ class LearningOutput(CollaborativeOutput):
     evidence_summary: str
     limitations: list[str]
     lessons: list[Lesson] = Field(default_factory=list, max_length=4)
+    campaign_reviews: list[CampaignReflection] = Field(default_factory=list, max_length=3)
 
 
 CONTRACTS = {

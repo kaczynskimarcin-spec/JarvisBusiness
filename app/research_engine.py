@@ -19,7 +19,7 @@ from app.market_intelligence import (
 from app.models import Approval, Artifact, Job, ResearchPortfolio, SourceObservation, Workflow
 from app.registry import audit
 from app.research import normalize
-from app.research_contracts import PortfolioCreate
+from app.research_contracts import EvidenceResearchPlan, PortfolioCreate, ResearchSeed
 from app.research_sources import canonical_url, collect_sources, describe_sources
 from app.research_viability import qualify
 from app.team_memory import remember
@@ -35,6 +35,11 @@ def create_portfolio(session, request, key):
         excluded.add("economics")
     if request.targets is None:
         excluded.add("targets")
+    for field in ("objective", "categories"):
+        if getattr(request, field) == PortfolioCreate.model_fields[field].get_default(
+            call_default_factory=True
+        ):
+            excluded.add(field)
     digest = hashlib.sha256(request.model_dump_json(exclude=excluded).encode()).hexdigest()
     lock_key = int.from_bytes(
         hashlib.sha256(("research:" + key).encode()).digest()[:8], signed=True
@@ -55,7 +60,11 @@ def create_portfolio(session, request, key):
     if not set(request.adapters) <= available:
         raise DomainError("research_adapter_unavailable", 422)
     frontier = []
-    for seed in request.seeds:
+    seeds = request.seeds or [
+        ResearchSeed(query=request.objective.strip()[:128], category=category)
+        for category in request.categories
+    ]
+    for seed in seeds:
         for adapter in dict.fromkeys(request.adapters):
             if seed.category not in config["adapters"][adapter]["categories"]:
                 continue
@@ -144,6 +153,19 @@ def ranking(session, portfolio):
         )
         for candidate in candidates
     ]
+    for candidate in ranked:
+        candidate["research_quality"] = research_quality(candidate)
+        candidate["pricing_research"] = {
+            "quotes": [
+                offer
+                for offer in candidate["competition"]["offers"]
+                if offer.get("asking_price") is not None and offer.get("currency")
+            ],
+            "proposed_price": candidate["economics"]["base"].get("inputs", {}).get("price"),
+            "status": "asking_prices_not_transactions",
+            "currency_conversion": "not_performed",
+            "unknown_costs_remain_missing": True,
+        }
     return sorted(ranked, key=lambda value: (-value["priority_score"], value["id"]))
 
 
@@ -156,6 +178,364 @@ def queue_key(item):
     )
 
 
+def research_quality(candidate):
+    """Observable coverage, never a confidence/sales-probability claim."""
+    evidence = candidate["evidence_quality"]
+    offers = candidate["competition"]["offers"]
+    metrics = {
+        "current_sources": sum(item["current"] for item in evidence),
+        "total_sources": len(evidence),
+        "need_source_families": len(candidate["verification"]["source_families"]),
+        "attributed_need_authors": candidate["verification"]["distinct_attributed_authors"],
+        "alternatives_observed": len(candidate["competition"]["observed_entities"]),
+        "priced_alternatives": len(
+            {
+                (offer.get("entity"), offer.get("currency"))
+                for offer in offers
+                if offer.get("asking_price") is not None and offer.get("currency")
+            }
+        ),
+        "positive_payment_statements": len(candidate["payment_intent_signals"]),
+        "negative_payment_statements": len(candidate["negative_payment_signals"]),
+    }
+
+    checks = {
+        "need": candidate["verification"]["corroborated"],
+        "competition": metrics["alternatives_observed"] >= 2,
+        "pricing": metrics["priced_alternatives"] >= 2,
+        "payment": bool(candidate["payment_intent_signals"])
+        and not candidate["conflicting_payment_signals"],
+        "trend": candidate["trend"]["direction"] != "unknown",
+        "customer": candidate.get("customer_segment", "not_established") != "not_established",
+        "economics": candidate["economics"]["status"] == "documented_scenario",
+        "counterevidence": bool(candidate.get("counterevidence_searches")),
+    }
+    return {
+        "version": "evidence-coverage-v1",
+        "metrics": metrics,
+        "checks": checks,
+        "coverage_fraction": round(sum(checks.values()) / len(checks), 3),
+        "gaps": [key for key, passed in checks.items() if not passed],
+        "meaning": "Coverage only; statements and attempted searches do not prove demand",
+    }
+
+
+def research_control(session, workflow):
+    root_id = workflow.brief.get("research_portfolio_id")
+    root = session.get(ResearchPortfolio, uuid.UUID(root_id)) if root_id else None
+    if not root or root.state.get("private_pilot_plan_hash"):
+        return {
+            "collection_authorized": False,
+            "limitation": "Use supplied evidence; collection requires an owner-created portfolio",
+        }
+    request = PortfolioCreate.model_validate(root.state["request"])
+    sources = {item["id"]: item for item in describe_sources()["adapters"]}
+    return {
+        "collection_authorized": True,
+        "objective": request.objective or root.title,
+        "authorized_adapters": {
+            key: {
+                field: sources[key][field]
+                for field in ("provider", "categories", "available", "cost")
+            }
+            for key in request.adapters
+        },
+        "remaining_queries": max(0, request.max_requests - root.state["queries_processed"]),
+        "deadline": root.deadline.isoformat(),
+        "source_yield": root.state.get("source_yield", {}),
+        "quality_criteria": {
+            "need": "Two current source families and two attributed authors",
+            "competition": "Compare at least two observed alternatives including doing nothing",
+            "pricing": "Two dated attributed asking prices in explicit currencies; never sales",
+            "counterevidence": "State a falsification criterion and search for negative evidence",
+            "economics": "Document all price/cost/effort inputs; missing figures remain unknown",
+        },
+    }
+
+
+def apply_research_plan(session, workflow, job, raw):
+    """Accept proposals only inside an existing owner-authorized free-source envelope."""
+    from app.campaign_policy import check_scope
+    from app.campaign_policy import portfolio as get_root
+
+    plan = EvidenceResearchPlan.model_validate(raw)
+    if job.execution_snapshot.get("role") not in {
+        "manager",
+        "independent_reviewer",
+        "market_research",
+    }:
+        raise DomainError("research_planning_role_forbidden", 403)
+    root_id = workflow.brief.get("research_portfolio_id")
+    if not root_id:
+        raise DomainError("research_collection_scope_required", 403)
+    root = get_root(session, root_id, lock=True)
+    check_scope(session, root)
+    if root.state.get("private_pilot_plan_hash"):
+        raise DomainError("research_pilot_scope_locked", 403)
+    state = copy.deepcopy(root.state)
+    if str(job.id) in state.get("research_plan_jobs", []):
+        return
+    request = PortfolioCreate.model_validate(state["request"])
+    provided = {item["id"] for item in json.loads(job.payload["text"]).get("sources", [])}
+    config = load_config("research_engine.json")
+    hypotheses = {}
+    candidates = {item["id"]: item for item in state["candidates"]}
+    for hypothesis in plan.hypotheses:
+        if not set(hypothesis.evidence_ids) <= provided:
+            raise DomainError("research_hypothesis_evidence_not_in_input", 422)
+        try:
+            if any(
+                session.get(SourceObservation, uuid.UUID(ref)) is None
+                for ref in hypothesis.evidence_ids
+            ):
+                raise ValueError("Missing source")
+        except ValueError:
+            raise DomainError("research_hypothesis_source_missing", 422) from None
+        if hypothesis.category not in request.categories:
+            raise DomainError("research_category_outside_scope", 403)
+        niche = normalize(hypothesis.statement)
+        key = hypothesis.candidate_id or hashlib.sha256(niche.encode()).hexdigest()[:24]
+        if hypothesis.candidate_id and key not in candidates:
+            raise DomainError("research_candidate_not_found", 404)
+        if key not in candidates and len(candidates) >= state["targets"]["discovery"]:
+            raise DomainError("research_discovery_limit", 403)
+        previous = candidates.get(key, {})
+        candidates[key] = {
+            **previous,
+            "id": key,
+            "niche": niche,
+            "category": hypothesis.category,
+            "customer_segment": hypothesis.customer_segment,
+            "customer_segment_status": "agent_hypothesis",
+            "previous_statements": list(
+                dict.fromkeys(
+                    previous.get("previous_statements", [])
+                    + ([previous["niche"]] if previous.get("niche") != niche and previous else [])
+                )
+            )[-5:],
+            "falsification_criterion": hypothesis.falsification_criterion,
+            "alternatives_to_compare": hypothesis.alternatives,
+            "evidence_ids": list(
+                dict.fromkeys(previous.get("evidence_ids", []) + hypothesis.evidence_ids)
+            )[:32],
+            "state": "hypothesis",
+        }
+        hypotheses[hypothesis.key] = candidates[key]
+    frontier = list(state["frontier"])
+    seen = {(item["adapter"], normalize(item["query"])) for item in frontier}
+    seen.update(tuple(item) for item in state.get("completed_queries", []))
+    for question in plan.questions:
+        candidate = hypotheses.get(question.hypothesis_key)
+        category = candidate["category"] if candidate else question.category
+        if category not in request.categories:
+            raise DomainError("research_category_outside_scope", 403)
+        spec = config["adapters"].get(question.adapter, {})
+        if question.adapter not in request.adapters or category not in spec.get("categories", []):
+            raise DomainError("research_source_outside_scope", 403)
+        query = normalize(question.query)
+        if (question.adapter, query) in seen:
+            continue
+        if state["queries_processed"] + len(frontier) >= request.max_requests:
+            raise DomainError("research_query_limit", 403)
+        if len(frontier) >= config["max_frontier"]:
+            raise DomainError("research_frontier_limit", 403)
+        frontier.append(
+            {
+                "query": query,
+                "adapter": question.adapter,
+                "category": category,
+                **({"candidate_id": candidate["id"]} if candidate else {}),
+                "gap": question.gap,
+                "acceptance_criterion": question.acceptance_criterion,
+                "plan_job_id": str(job.id),
+            }
+        )
+        seen.add((question.adapter, query))
+    if len(state.get("research_plan_jobs", [])) >= 30:
+        raise DomainError("research_plan_limit", 403)
+    waiters = list(
+        dict.fromkeys(
+            state.get("research_waiters", []) + ([str(workflow.id)] if plan.questions else [])
+        )
+    )
+    collecting = bool(
+        frontier and (plan.questions or state.get("active_research", {}).get("collecting"))
+    )
+    state.update(
+        candidates=list(candidates.values()),
+        frontier=frontier,
+        research_plan_jobs=state.get("research_plan_jobs", []) + [str(job.id)],
+        active_research={
+            "direction": plan.direction,
+            "job_id": str(job.id),
+            "collecting": collecting,
+        },
+        research_waiters=waiters,
+    )
+    root.state = state
+    if collecting:
+        root.status = "discovering"
+    workflow.brief = {
+        **workflow.brief,
+        "niches": list(
+            dict.fromkeys(
+                workflow.brief["niches"] + [item["niche"] for item in hypotheses.values()]
+            )
+        )[:10],
+        "research_evidence_ids": list(
+            dict.fromkeys(
+                workflow.brief.get("research_evidence_ids", [])
+                + [ref for item in hypotheses.values() for ref in item["evidence_ids"]]
+            )
+        )[:80],
+    }
+    remember(
+        session,
+        f"research-plan:{job.id}",
+        "plan",
+        {
+            "summary": plan.reason,
+            "direction": plan.direction,
+            "research_portfolio_id": str(root.id),
+            "canonical_job_id": str(job.id),
+            "queries_queued": len(frontier),
+            "record_state": "hypothesis",
+        },
+        workflow_id=workflow.id,
+        job=job,
+        simulation=job.execution_snapshot["route"]["provider"] == "mock",
+    )
+
+
+def advance_agent_research(session, workflow):
+    """One free bounded collection per tick; never starts a model or renews a grant."""
+    if workflow.deadline <= session.scalar(select(func.now())):
+        workflow.status, workflow.error_code = "failed", "workflow_deadline"
+        return True
+    root_id = workflow.brief.get("research_portfolio_id")
+    if not root_id:
+        return False
+    root = session.scalar(
+        select(ResearchPortfolio)
+        .where(ResearchPortfolio.id == uuid.UUID(root_id))
+        .with_for_update()
+    )
+    active = root.state.get("active_research", {}) if root else {}
+    if root is None or str(workflow.id) not in root.state.get("research_waiters", []):
+        return False
+    if active.get("collecting") and root.status != "discovering":
+        return True  # Explicit portfolio pause/stop must not be bypassed.
+    from app.campaign_policy import check_scope
+
+    check_scope(session, root)
+    if active.get("collecting"):
+        advance_portfolio(session, root, max_requests=1)
+    workflow.brief = {
+        **workflow.brief,
+        "research_evidence_ids": list(
+            dict.fromkeys(
+                workflow.brief.get("research_evidence_ids", [])
+                + [ref for c in root.state["candidates"] for ref in c["evidence_ids"]]
+            )
+        )[:80],
+    }
+    if root.status != "discovering":
+        root.state = {
+            **root.state,
+            "active_research": {**active, "collecting": False},
+            "research_waiters": [
+                key for key in root.state.get("research_waiters", []) if key != str(workflow.id)
+            ],
+        }
+        if root.status == "analysis_ready":
+            root.status = "analyzing"
+        if workflow.status == "paused" and workflow.error_code == "new_evidence_required":
+            from app.workflow_controls import resume_guard
+
+            try:
+                resume_guard(session, workflow)
+            except DomainError:
+                pass
+            else:
+                workflow.status, workflow.error_code = "running", None
+        return False
+    return True
+
+
+def collection_pending(session, workflow):
+    root_id = workflow.brief.get("research_portfolio_id")
+    root = session.get(ResearchPortfolio, uuid.UUID(root_id)) if root_id else None
+    return bool(
+        root
+        and str(workflow.id) in root.state.get("research_waiters", [])
+        and root.state.get("active_research", {}).get("collecting")
+    )
+
+
+def expand_evidence_gaps(session, state, candidate, request, now):
+    """Choose missing signals and source diversity using measured collection yield."""
+    config = load_config("research_engine.json")
+    rows = session.scalars(
+        select(SourceObservation).where(
+            SourceObservation.id.in_([uuid.UUID(ref) for ref in candidate["evidence_ids"]])
+        )
+    ).all()
+    assessment = qualify(analyze_opportunity(candidate, rows, now), None, now)
+    quality = research_quality(assessment)
+    candidate["research_quality"] = quality
+    anchor = " ".join(hypothesis_terms(candidate["niche"]))
+    if len(anchor) < 3:
+        return
+    observed_families = set(assessment["verification"]["source_families"])
+    focus = next(
+        (
+            gap
+            for gap in ("need", "competition", "payment", "pricing", "counterevidence", "trend")
+            if gap in quality["gaps"] and gap != candidate.get("last_gap")
+        ),
+        "need",
+    )
+    suffixes = {
+        "need": "",
+        "competition": "alternative",
+        "payment": "willing to pay",
+        "pricing": "price",
+        "counterevidence": "not useful",
+        "trend": "",
+    }
+    seen = {(item["adapter"], normalize(item["query"])) for item in state["frontier"]}
+    seen.update(tuple(item) for item in state.get("completed_queries", []))
+    adapters = sorted(
+        request.adapters,
+        key=lambda key: (
+            config["adapters"][key]["provider"] in observed_families,
+            state.get("source_yield", {}).get(key, {}).get("empty", 0),
+            key,
+        ),
+    )
+    for adapter in adapters:
+        if candidate["category"] not in config["adapters"][adapter]["categories"]:
+            continue
+        query = normalize(anchor + " " + suffixes[focus])[:128]
+        if (adapter, query) in seen:
+            continue
+        if state["queries_processed"] + len(state["frontier"]) >= request.max_requests:
+            break
+        if len(state["frontier"]) >= config["max_frontier"]:
+            break
+        state["frontier"].append(
+            {
+                "adapter": adapter,
+                "query": query,
+                "category": candidate["category"],
+                "candidate_id": candidate["id"],
+                "gap": focus,
+            }
+        )
+        candidate["last_gap"] = focus
+        break  # Observe the result before spending another query on this hypothesis.
+
+
 def advance_portfolio(session, portfolio, *, max_requests=1):
     """Caller locks portfolio. Each step performs at most three bounded free reads."""
     if portfolio.status != "discovering":
@@ -165,7 +545,6 @@ def advance_portfolio(session, portfolio, *, max_requests=1):
         portfolio.status = "expired"
         return portfolio
     state = copy.deepcopy(portfolio.state)
-    config = load_config("research_engine.json")
     request = PortfolioCreate.model_validate(state["request"])
     candidates = {candidate["id"]: candidate for candidate in state["candidates"]}
     expired = False
@@ -192,12 +571,18 @@ def advance_portfolio(session, portfolio, *, max_requests=1):
             continue
         state["queries_processed"] += 1
         state["visited"].append(queue_key(item))
-        seen_queries = set(state["visited"]) | {queue_key(pending) for pending in state["frontier"]}
         for source in result["sources"]:
             parent = candidates.get(item.get("candidate_id"))
-            if parent and not relevant_to(parent, source):
+            if (
+                parent
+                and not relevant_to(parent, source)
+                and not (
+                    item.get("gap") in {"competition", "pricing", "counterevidence"}
+                    and relevant_to({"niche": item["query"]}, source)
+                )
+            ):
                 continue
-            candidate = parent or candidate_from_source(source, item["category"])
+            candidate = parent or candidate_from_source(source, item["category"], exploration=True)
             if candidate is None:
                 continue
             origin = canonical_url(source.url)
@@ -215,34 +600,39 @@ def advance_portfolio(session, portfolio, *, max_requests=1):
             )[:32]
             candidate["origins"] = list(dict.fromkeys(candidate.get("origins", []) + [origin]))[:32]
             candidates[candidate["id"]] = candidate
-            # Query expansion is anchored to a retrieved title, not a fabricated niche count.
-            analysis = analyze_opportunity(candidate, [source], now)
-            if parent or not analysis["need_signals"]:
-                continue
-            for adapter in request.adapters:
-                if candidate["category"] not in config["adapters"][adapter]["categories"]:
-                    continue
-                anchor = " ".join(hypothesis_terms(candidate["niche"]))
-                if len(anchor) < 3:
-                    continue
-                queries = (
-                    (anchor, anchor + " price", anchor + " alternative")
-                    if adapter == "hn.comments"
-                    else (anchor,)
-                )
-                for query in queries:
-                    expanded = {
-                        "query": query[:128],
-                        "category": candidate["category"],
-                        "adapter": adapter,
-                        "candidate_id": candidate["id"],
+        stats = state.setdefault("source_yield", {}).setdefault(
+            item["adapter"], {"queries": 0, "observations": 0, "empty": 0}
+        )
+        stats["queries"] += 1
+        stats["observations"] += len(result["sources"])
+        stats["empty"] += int(not result["sources"])
+        state.setdefault("completed_queries", []).append(
+            [item["adapter"], normalize(item["query"])]
+        )
+        parent = candidates.get(item.get("candidate_id"))
+        if parent and item.get("gap") == "counterevidence" and result["status"] in {"ok", "cached"}:
+            parent["counterevidence_searches"] = (
+                parent.get("counterevidence_searches", [])
+                + [
+                    {
+                        "query": item["query"],
+                        "adapter": item["adapter"],
+                        "status": result["status"],
+                        "sources_returned": len(result["sources"]),
                     }
-                    if (
-                        queue_key(expanded) not in seen_queries
-                        and len(seen_queries) < config["max_frontier"]
-                    ):
-                        state["frontier"].append(expanded)
-                        seen_queries.add(queue_key(expanded))
+                ]
+            )[-8:]
+        touched = (
+            [parent]
+            if parent
+            else [
+                value
+                for value in candidates.values()
+                if any(str(source.id) in value["evidence_ids"] for source in result["sources"])
+            ]
+        )
+        for candidate in touched[:8]:
+            expand_evidence_gaps(session, state, candidate, request, now)
     state["candidates"] = list(candidates.values())
     state["revision"] += 1
     portfolio.state = state
@@ -293,7 +683,7 @@ def start_analysis(session, portfolio):
     execution = policy(portfolio)
     if portfolio.state["analysis_workflows"] and portfolio.status == "analyzing":
         return portfolio
-    if portfolio.status != "analysis_ready":
+    if portfolio.status not in {"analysis_ready", "insufficient_evidence"}:
         raise DomainError("research_analysis_not_ready")
     now = session.scalar(select(func.now()))
     if portfolio.deadline <= now:
@@ -301,9 +691,34 @@ def start_analysis(session, portfolio):
         return portfolio
     state = copy.deepcopy(portfolio.state)
     ranked = ranking(session, portfolio)
-    selected = [value for value in ranked if value["deep_analysis_eligible"]][
-        : state["targets"]["deep_analysis"]
-    ]
+    if not ranked and state["request"].get("objective") and not state["analysis_workflows"]:
+        workflow = create_workflow(
+            session,
+            WorkflowCreate(
+                title=(portfolio.title[:95] + " / exploratory research")[:128],
+                niches=[state["request"]["objective"][:128]],
+                purpose="research",
+                provider=execution.provider,
+                max_cost_usd=min(execution.max_cost_usd, execution.max_job_cost_usd * 16),
+            ),
+            f"research:{portfolio.id}:objective",
+        )
+        workflow.brief = {
+            **workflow.brief,
+            "research_portfolio_id": str(portfolio.id),
+            "research_exploration": True,
+            "scope_kind": "research_objective_not_niche",
+        }
+        state["analysis_workflows"].append(
+            {
+                "candidate_id": "objective",
+                "workflow_id": str(workflow.id),
+                "analysis_kind": "objective_discovery",
+            }
+        )
+    selected = [
+        value for value in ranked if value["research_quality"]["metrics"]["current_sources"]
+    ][: state["targets"]["deep_analysis"]]
     existing_candidates = {link["candidate_id"] for link in state["analysis_workflows"]}
     selected = [value for value in selected if value["id"] not in existing_candidates]
     for candidate in selected:
@@ -334,14 +749,40 @@ def start_analysis(session, portfolio):
             **workflow.brief,
             "research_portfolio_id": str(portfolio.id),
             "research_candidate_id": candidate["id"],
+            "research_exploration": not candidate["deep_analysis_eligible"],
             "research_evidence_ids": candidate["evidence_ids"],
             "research_economics": candidate["economics"],
             "research_hypothesis": {
-                key: candidate[key] for key in ("category", "ranking_version", "priority_score")
+                key: candidate[key]
+                for key in (
+                    "category",
+                    "ranking_version",
+                    "priority_score",
+                    "research_quality",
+                    "falsification_criterion",
+                    "alternatives_to_compare",
+                    "customer_segment",
+                )
+                if key in candidate
             },
+            "research_comparison": [
+                {
+                    "id": other["id"],
+                    "niche": other["niche"],
+                    "research_quality": other["research_quality"],
+                    "product_blockers": other["product_blockers"],
+                }
+                for other in ranked[:3]
+            ],
         }
         state["analysis_workflows"].append(
-            {"candidate_id": candidate["id"], "workflow_id": str(workflow.id)}
+            {
+                "candidate_id": candidate["id"],
+                "workflow_id": str(workflow.id),
+                "analysis_kind": "deep_analysis"
+                if candidate["deep_analysis_eligible"]
+                else "evidence_gap_exploration",
+            }
         )
     portfolio.state = state
     portfolio.status = "analyzing" if state["analysis_workflows"] else "insufficient_evidence"
@@ -405,7 +846,10 @@ def compact_opportunity(candidate):
             "product_blockers",
             "complaint_signals",
             "reported_prices",
+            "research_quality",
+            "pricing_research",
         )
+        if key in candidate
     }
     result["competition"] = {
         key: candidate["competition"][key]
@@ -539,7 +983,13 @@ def portfolio_view(session, portfolio):
         "campaign": campaign_view(session, portfolio),
         "progress": {
             "discovered": len(ranked),
-            "deep_analysis_started": len(children),
+            "deep_analysis_started": sum(
+                child.get("analysis_kind", "deep_analysis") == "deep_analysis" for child in children
+            ),
+            "explorations_started": sum(
+                child.get("analysis_kind") in {"evidence_gap_exploration", "objective_discovery"}
+                for child in children
+            ),
             "polished_products": len(accepted),
             "accepted_mock_prototypes": len(mock_accepted),
         },
@@ -547,6 +997,14 @@ def portfolio_view(session, portfolio):
         "queries_processed": portfolio.state["queries_processed"],
         "request_limit": portfolio.state["request"]["max_requests"],
         "last_collection": portfolio.state["last_collection"],
+        "research_control": {
+            "active": portfolio.state.get("active_research"),
+            "source_yield": portfolio.state.get("source_yield", {}),
+            "remaining_queries": max(
+                0, portfolio.state["request"]["max_requests"] - portfolio.state["queries_processed"]
+            ),
+            "plans": len(portfolio.state.get("research_plan_jobs", [])),
+        },
         "ranking": ranked,
         "analyses": children,
         "product_shortlist": shortlist,
@@ -722,6 +1180,7 @@ def research_context(session, brief, sources):
             "evidence_ids": [str(row.id) for row in related],
         }
         evaluated = qualify(analyze_opportunity(candidate, related, now), None, now)
+        evaluated["research_quality"] = research_quality(evaluated)
         # Preserve the frozen, owner-documented scenario used by Finance and both first assessments.
         if brief.get("research_economics"):
             evaluated["economics"] = brief["research_economics"]

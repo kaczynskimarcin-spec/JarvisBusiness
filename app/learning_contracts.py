@@ -109,6 +109,7 @@ class Lesson(StrictModel):
     scope: Literal["instructions", "process", "strategy", "routing", "tools"] = "process"
     proposal_index: int | None = Field(default=None, ge=0, le=2)
     change: ImprovementPlan | None = None
+    target_agents: list[str] = Field(default_factory=list, max_length=9)
 
     @model_validator(mode="after")
     def valid_sources(self):
@@ -116,10 +117,38 @@ class Lesson(StrictModel):
             uuid.UUID(value)
         if len(set(self.source_job_ids)) != len(self.source_job_ids):
             raise ValueError("Duplicate lesson source")
+        if len(set(self.target_agents)) != len(self.target_agents):
+            raise ValueError("Duplicate lesson recipient")
         if self.change and self.change.scope != self.scope:
             raise ValueError("Improvement scope differs from lesson")
         if self.scope in {"instructions", "routing", "tools"} and self.change is None:
             raise ValueError("A measurable improvement plan is required")
+        return self
+
+
+class CampaignReflection(StrictModel):
+    report_id: str = Field(max_length=36)
+    source_job_ids: list[str] = Field(default_factory=list, max_length=6)
+    root_causes: list[str] = Field(default_factory=list, max_length=4)
+    ineffective_strategies: list[str] = Field(default_factory=list, max_length=4)
+    missed_opportunities: list[str] = Field(default_factory=list, max_length=4)
+    recommendations: list[str] = Field(min_length=1, max_length=4)
+    uncertainties: list[str] = Field(min_length=1, max_length=4)
+
+    @model_validator(mode="after")
+    def bounded(self):
+        uuid.UUID(self.report_id)
+        for value in self.source_job_ids:
+            uuid.UUID(value)
+        for values in (
+            self.root_causes,
+            self.ineffective_strategies,
+            self.missed_opportunities,
+            self.recommendations,
+            self.uncertainties,
+        ):
+            if any(not value or len(value) > 400 for value in values):
+                raise ValueError("Campaign reflection must be bounded")
         return self
 
 

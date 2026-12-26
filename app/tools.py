@@ -17,16 +17,6 @@ def validate_tools(agent, invocations):
             raise DomainError("tool_requires_typed_workflow_input", 422)
 
 
-def simple_tools(calls):
-    return [
-        {
-            "name": call["name"],
-            "result": call["text"] if call["name"] == "text.echo" else len(call["text"]),
-        }
-        for call in calls
-    ]
-
-
 def calculate_finance(values):
     required = [
         "price",

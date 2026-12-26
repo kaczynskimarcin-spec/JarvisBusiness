@@ -209,15 +209,21 @@ def finish_job(factory, claim: Claim, outcome: dict) -> bool:
                 except DomainError as exc:
                     outcome.update(status="failed", error_code=exc.code, retryable=False)
                     run.result = None
+                    evidence = getattr(exc, "evidence_diagnostics", None)
+                    if evidence:
+                        run.usage = {**run.usage, "evidence_validation": evidence}
                     session.add(
                         AuditEvent(
                             job_id=job.id,
                             run_id=run.id,
                             event="job.effects_rolled_back",
-                            details={"code": exc.code},
+                            details={
+                                "code": exc.code,
+                                **({"evidence_validation": evidence} if evidence else {}),
+                            },
                         )
                     )
-                except Exception:
+                except Exception as exc:
                     outcome.update(
                         status="failed", error_code="result_persistence_failed", retryable=False
                     )
@@ -227,7 +233,10 @@ def finish_job(factory, claim: Claim, outcome: dict) -> bool:
                             job_id=job.id,
                             run_id=run.id,
                             event="job.effects_rolled_back",
-                            details={"code": "result_persistence_failed"},
+                            details={
+                                "code": "result_persistence_failed",
+                                "error_type": type(exc).__name__,
+                            },
                         )
                     )
         if outcome["status"] != "succeeded":

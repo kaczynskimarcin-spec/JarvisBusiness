@@ -12,6 +12,53 @@ from app.registry import audit
 from app.team_memory import remember
 
 
+def reserve_campaign_reviews(session, job, context):
+    for offered in context.get("learning_analysis", {}).get("campaign_reviews", []):
+        row = session.get(SharedExperience, uuid.UUID(offered["report_id"]))
+        data = row.content["campaign_review"]
+        row.content = {
+            **row.content,
+            "campaign_review": {
+                **data,
+                "analysis_status": "reserved",
+                "learning_job_id": str(job.id),
+            },
+        }
+
+
+def persist_campaign_reviews(session, job, result, context):
+    offered = {
+        item["report_id"]: item
+        for item in context.get("learning_analysis", {}).get("campaign_reviews", [])
+    }
+    supplied = result.get("campaign_reviews", [])
+    if len(supplied) != len(offered) or {item["report_id"] for item in supplied} != set(offered):
+        raise DomainError("campaign_reflection_coverage_required", 422)
+    for index, reflection in enumerate(supplied):
+        report = session.scalar(
+            select(SharedExperience)
+            .where(SharedExperience.id == uuid.UUID(reflection["report_id"]))
+            .with_for_update()
+        )
+        data = report.content["campaign_review"] if report else {}
+        if (
+            data.get("learning_job_id") != str(job.id)
+            or data.get("revision") != offered[reflection["report_id"]]["revision"]
+        ):
+            raise DomainError("campaign_reflection_reservation_changed", 409)
+        allowed = {item["id"] for item in offered[reflection["report_id"]]["source_jobs"]}
+        if set(reflection["source_job_ids"]) - allowed:
+            raise DomainError("campaign_reflection_evidence_not_in_context", 422)
+        report.content = {
+            **report.content,
+            "campaign_review": {
+                **data,
+                "analysis_status": "awaiting_independent_review",
+                "reflection_index": index,
+            },
+        }
+
+
 def validate_lessons(result, context):
     allowed = {item["id"] for item in context.get("learning_analysis", {}).get("source_jobs", [])}
     allowed.update(
@@ -32,6 +79,17 @@ def validate_lessons(result, context):
     )
     for raw in result.get("lessons", []):
         lesson = Lesson.model_validate(raw)
+        allowed.update(
+            item["id"]
+            for report in context.get("learning_analysis", {}).get("campaign_reviews", [])
+            for item in report.get("source_jobs", [])
+        )
+        if set(lesson.target_agents) - set(
+            context.get("learning_analysis", {})
+            .get("improvement_targets", {})
+            .get("instructions", {})
+        ):
+            raise DomainError("lesson_recipient_not_in_host_context", 422)
         if {str(value) for value in lesson.source_job_ids} - allowed:
             raise DomainError("lesson_evidence_not_in_host_context", 422)
         if lesson.proposal_index is not None and lesson.proposal_index >= len(result["proposals"]):
@@ -56,7 +114,9 @@ def validate_lessons(result, context):
 def persist_lessons(session, job, result, context, proposals):
     validate_lessons(result, context)
     # Validate the complete set before recording any lesson.
-    simulation = job.execution_snapshot["route"]["provider"] == "mock"
+    simulation = job.execution_snapshot["route"][
+        "provider"
+    ] == "mock" or job.execution_snapshot.get("integration_test", False)
     for index, raw in enumerate(result.get("lessons", [])):
         if raw.get("change"):
             from app.learning_changes import persist_change
@@ -72,12 +132,34 @@ def persist_lessons(session, job, result, context, proposals):
                 "lesson_index": index,
                 "canonical_memory_job_id": str(job.id),
                 "scope": raw.get("scope", "process"),
+                "target_agents": raw.get("target_agents")
+                or (
+                    [raw["change"]["target"]]
+                    if raw.get("change")
+                    and raw["change"]["target"]
+                    in context.get("learning_analysis", {})
+                    .get("improvement_targets", {})
+                    .get("instructions", {})
+                    else [proposals[proposal_index].agent_id]
+                    if proposal_index is not None
+                    else []
+                ),
                 "change_scope": raw["change"]["scope"] if raw.get("change") else None,
                 "change_target": raw["change"]["target"] if raw.get("change") else None,
                 "baseline_version": raw["change"]["baseline_version"]
                 if raw.get("change")
                 else None,
                 "source_job_ids": [str(value) for value in raw["source_job_ids"]],
+                "source_campaign_cohorts": list(
+                    dict.fromkeys(
+                        "simulation" if report["simulation"] else "real"
+                        for report in context.get("learning_analysis", {}).get(
+                            "campaign_reviews", []
+                        )
+                        if set(raw["source_job_ids"])
+                        & {item["id"] for item in report.get("source_jobs", [])}
+                    )
+                ),
                 "proposal_id": str(proposals[proposal_index].id)
                 if proposal_index is not None
                 else None,
@@ -122,6 +204,23 @@ def record_review(session, source_job_id, reviewer):
     from app.learning_changes import review_changes
 
     review_changes(session, source_job_id, reviewer, verdict)
+    for reflection in (source.result or {}).get("campaign_reviews", []):
+        report = session.scalar(
+            select(SharedExperience)
+            .where(SharedExperience.id == uuid.UUID(reflection["report_id"]))
+            .with_for_update()
+        )
+        data = (report.content.get("campaign_review") or {}) if report else {}
+        if data.get("learning_job_id") == str(source.id):
+            report.content = {
+                **report.content,
+                "campaign_review": {
+                    **data,
+                    "analysis_status": "reviewed",
+                    "review_verdict": verdict,
+                    "reviewer_job_id": str(reviewer.id),
+                },
+            }
     for proposal in session.scalars(
         select(LearningProposal)
         .where(LearningProposal.source_job_id == source_job_id)

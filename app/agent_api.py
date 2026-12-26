@@ -77,6 +77,9 @@ def router(factory, settings, authorize, owner):
     from app.pilot_campaign import router as pilot_router
 
     api.include_router(pilot_router(factory, settings, owner))
+    from app.workflow_controls import router as workflow_controls_router
+
+    api.include_router(workflow_controls_router(factory, settings, owner))
     owner_only = [Depends(owner)]
 
     @api.get("/capabilities")
@@ -528,7 +531,7 @@ def router(factory, settings, authorize, owner):
         idempotency_key: str = Header(min_length=8, max_length=128),
         x_owner_token: str | None = Header(default=None),
     ):
-        if request.performance or request.research_mode == "public_hn":
+        if request.autonomous or request.performance or request.research_mode == "public_hn":
             owner(x_owner_token)
         with factory.begin() as s:
             if request.provider != "mock" and settings.mode == "MOCK":
@@ -541,12 +544,19 @@ def router(factory, settings, authorize, owner):
             return view(workflow)
 
     @api.get("/workflows")
-    def workflows():
+    def workflows(deleted: bool = False):
         with factory() as s:
             return [
                 view(row)
                 for row in s.scalars(
-                    select(Workflow).order_by(Workflow.created_at.desc()).limit(50)
+                    select(Workflow)
+                    .where(
+                        Workflow.brief["dashboard_deleted_at"].astext.is_not(None)
+                        if deleted
+                        else Workflow.brief["dashboard_deleted_at"].astext.is_(None)
+                    )
+                    .order_by(Workflow.created_at.desc())
+                    .limit(100)
                 )
             ]
 
@@ -597,20 +607,35 @@ def router(factory, settings, authorize, owner):
             row = s.scalar(select(Workflow).where(Workflow.id == workflow_id).with_for_update())
             if row is None:
                 raise DomainError("workflow_not_found", 404)
+            if row.brief.get("dashboard_deleted_at"):
+                raise DomainError("campaign_deleted_restore_first", 409)
             if row.status in {"completed", "stopped", "failed"}:
                 raise DomainError("terminal_workflow")
             if request.action == "resume" and row.status != "paused":
                 raise DomainError("workflow_not_paused")
+            if request.action == "resume":
+                from app.workflow_controls import resume_guard
+
+                resume_guard(s, row)
             if request.action == "resume" and row.brief.get("pilot_profile"):
                 from app.pilot_campaign import check_plan
 
                 check_plan(s, row)
-                if not row.brief.get("pilot_started_at"):
+                resume = row.brief.get("pilot_resume") or {}
+                if not row.brief.get("pilot_started_at") or (
+                    resume and not resume.get("resumed_at") and not row.brief.get("recovery")
+                ):
                     raise DomainError("use_pilot_start_after_budget_approval", 403)
             if request.action == "pause" and row.status != "running":
                 raise DomainError("workflow_not_running")
             row.status = {"pause": "paused", "resume": "running", "stop": "stopped"}[request.action]
+            if request.action == "resume":
+                row.error_code = None
             if request.action == "stop":
+                row.brief = {
+                    **row.brief,
+                    "owner_stopped_at": s.scalar(select(func.now())).isoformat(),
+                }
                 gate = s.get(Approval, row.gate_approval_id) if row.gate_approval_id else None
                 if gate and gate.status == "pending":
                     gate.status, gate.reason, gate.decided_at = (

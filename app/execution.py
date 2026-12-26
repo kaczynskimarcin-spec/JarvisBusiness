@@ -13,6 +13,7 @@ from app.capabilities import CORE_TOOLS, execution_profile, fingerprint, load_co
 from app.errors import DomainError
 from app.model_router import choose_route
 from app.models import Agent, Approval, BudgetReservation, CostEntry, Job, PromptVersion
+from app.prompt_bundle import RUNTIME_INSTRUCTIONS
 from app.registry import audit, get_agent
 
 
@@ -28,7 +29,6 @@ def enqueue_agent(
     campaign_id=None,
     authorized_pilot=False,
 ):
-    from app.role_contracts import output_contract
     from app.tools import validate_tools
 
     # Preserve hashes of pre-extension requests when the new optional requirements are unused.
@@ -128,7 +128,28 @@ def enqueue_agent(
         try:
             context = json.loads(request.text)
             input_contract.model_validate(context)
-        except (ValueError, ValidationError):
+        except ValidationError as exc:
+            fields = {
+                name for contract in INPUT_CONTRACTS.values() for name in contract.model_fields
+            }
+            error = DomainError("invalid_role_input", 422)
+            error.input_validation = {
+                "role": agent.role,
+                "errors": [
+                    {
+                        "type": item["type"],
+                        "location": [
+                            part if isinstance(part, int) or part in fields else "<field>"
+                            for part in item["loc"][:8]
+                        ],
+                    }
+                    for item in exc.errors(
+                        include_input=False, include_context=False, include_url=False
+                    )[:8]
+                ],
+            }
+            raise error from None
+        except ValueError:
             raise DomainError("invalid_role_input", 422) from None
         # Memory is host-owned data. Caller-supplied memory never grants prior evidence.
         context.pop("agent_memory", None)
@@ -174,6 +195,16 @@ def enqueue_agent(
                     product_parent = parent_snapshot(
                         session, context["parent_artifact_id"], request.provider == "mock"
                     )
+                    from app.products import quality_context
+
+                    previous, report = quality_context(
+                        session, uuid.UUID(context["parent_artifact_id"])
+                    )
+                    context["feedback"] = {
+                        **context.get("feedback", {}),
+                        "observed_product": previous,
+                        "observed_validation": report,
+                    }
                 except ValueError:
                     raise DomainError("invalid_parent_artifact_id", 422) from None
         if agent.role == "quality" and context.get("artifact_id"):
@@ -228,6 +259,18 @@ def enqueue_agent(
                 }
                 for row in memories
             ]
+            if "shared_experience" not in context:
+                from app.team_memory import experiences
+
+                context["shared_experience"] = experiences(
+                    session,
+                    agent_id=agent.id,
+                    workflow_id=uuid.UUID(request.workflow_id) if request.workflow_id else None,
+                    simulation_only=request.provider == "mock",
+                    include_simulated=request.provider == "mock",
+                    include_hypotheses=agent.role == "learning",
+                    limit=2,
+                )
         if (
             agent.role == "learning"
             and "tools:invoke" in agent.permissions
@@ -239,10 +282,20 @@ def enqueue_agent(
             context["learning_analysis"] = compact_analysis(
                 team_analysis(
                     session,
-                    simulation=request.provider == "mock",
+                    simulation=request.provider == "mock"
+                    or bool(context.get("brief", {}).get("integration_test")),
+                    campaign_review_ids=context.get("brief", {}).get("learning_report_ids", [])
+                    if context.get("coordination", {}).get("phase") == "initial_learning"
+                    else (),
                 )
             )
             from app.commerce_feedback import learning_sources
+
+            selected_reports = context.get("brief", {}).get("learning_report_ids", [])
+            if context.get("coordination", {}).get("phase") == "initial_learning" and {
+                item["report_id"] for item in context["learning_analysis"]["campaign_reviews"]
+            } != set(selected_reports):
+                raise DomainError("selected_learning_reports_unavailable", 409)
 
             linked_sources = learning_sources(session, request.stage)
             context["learning_analysis"]["source_jobs"] = list(
@@ -257,38 +310,7 @@ def enqueue_agent(
             context["execution_measurements"] = []
             context["history_limited"] = True
         request = request.model_copy(update={"text": json.dumps(context, ensure_ascii=False)})
-    effective_instructions = prompt.content
-    if agent.role == "product_creator":
-        effective_instructions += (
-            "\nFor generation.design_brief, propose generation.design as bounded declarative "
-            "data. Legacy recipe-only restrictions apply only when design_brief is absent. Use "
-            "CSG, numeric sheet columns, SVG primitives or inactive literal workflow stages. "
-            "Keep design_brief and requirements identical to input. Use available adapters only. "
-            "Address every Quality issue in revisions. No Python, shell, "
-            "URLs or executable expressions. "
-            "Never claim physical usability, vision review or unavailable tools were verified."
-        )
-    elif agent.role == "quality":
-        effective_instructions += (
-            "\nInspect only attached artifact images against visual_context.criteria. "
-            "Return visual_checks with every criterion_id, verdict and actual evidence_file_ids. "
-            "If no image was attached or the view cannot establish a criterion, do not claim "
-            "visual verification. Projections are not physical tests, "
-            "Excel recalculation or PDF rendering."
-        )
-    elif agent.role == "learning":
-        effective_instructions += (
-            "\nUse learning_analysis.model_observations to propose measurable routing "
-            "improvements through lessons.change, never apply them. Distinguish provider "
-            "response validity, host/tool success, reviewed quality and real business outcomes. "
-            "Missing quality, usage or timeout measurements are unknown, not zero/perfect. "
-            "Compare matching agent, prompt/schema, difficulty, phase and currency cohorts; "
-            "cite source_job_ids and independent evaluation references. Routing v1 permits "
-            "quality_weight/cost_weight/reliability_weight and preferred_model_profile only "
-            "within the approved role profiles. Propose at least three paired cases with "
-            "quality checks and cost/latency guards; independent review, owner-approved pilot, "
-            "final review, activation and rollback remain required. Mock cannot validate uplift."
-        )
+    effective_instructions = prompt.content + RUNTIME_INSTRUCTIONS.get(agent.role, "")
     policy_hash = None
     if team_task is not None:
         from app.collaboration_contracts import POLICY, POLICY_VERSION
@@ -297,15 +319,23 @@ def enqueue_agent(
         policy_hash = hashlib.sha256(POLICY.encode()).hexdigest()
     from types import SimpleNamespace
 
-    output_schema = output_contract(agent.role).model_json_schema()
+    from app.product_response import POLICY as DESIGN_POLICY
+    from app.product_response import DesignProductOutput, response_contract
+
+    response_model = response_contract(agent.role, request.text)
+    if response_model is DesignProductOutput:
+        effective_instructions += DESIGN_POLICY
+    output_schema = response_model.model_json_schema()
 
     def select_route(candidate):
+        from app.agent_schemas import evidence_bound_schema
+
         return choose_route(
             session,
             agent,
             candidate,
             SimpleNamespace(content=effective_instructions, id=prompt.id),
-            output_schema,
+            evidence_bound_schema(output_schema, candidate.text),
             visual=visual_input,
             task_phase=team_task.phase if team_task else None,
         )
@@ -314,10 +344,8 @@ def enqueue_agent(
     try:
         route = select_route(request)
     except DomainError as exc:
-        if (
-            exc.code != "no_affordable_route"
-            or (team_task is None and agent.role not in {"learning", "product_creator"})
-            or (team_task is not None and team_task.phase == "initial_assessment")
+        if exc.code != "no_affordable_route" or (
+            team_task is not None and team_task.phase == "initial_assessment"
         ):
             raise
         from app.collaboration import optional_context_variants
@@ -384,6 +412,9 @@ def enqueue_agent(
 
         workflow_configuration = session.get(Workflow, uuid.UUID(request.workflow_id))
         if workflow_configuration:
+            snapshot["integration_test"] = bool(
+                workflow_configuration.brief.get("integration_test")
+            )
             snapshot["workflow_change_versions"] = workflow_configuration.brief.get(
                 "change_versions", {}
             )
@@ -403,6 +434,17 @@ def enqueue_agent(
             coordination_policy_hash=policy_hash,
             omitted_context=omitted_context,
         )
+    if (
+        campaign_scope
+        and not snapshot["evaluation"]
+        and not snapshot.get("change_pilot")
+        and not snapshot.get("workflow_change_pilot")
+    ):
+        from app.campaign_policy import policy, portfolio
+
+        if policy(portfolio(session, campaign_scope["id"])).autonomous:
+            snapshot["campaign_autonomy"] = True
+            snapshot["integrity_hash"] = fingerprint({"snapshot": snapshot, "text": request.text})
     job = Job(
         id=uuid.uuid4(),
         kind="agent.execute",
@@ -417,10 +459,14 @@ def enqueue_agent(
     )
     session.add(job)
     session.flush()
+    if agent.role == "learning" and not snapshot["evaluation"]:
+        from app.learning_memory import reserve_campaign_reviews
+
+        reserve_campaign_reviews(session, job, json.loads(request.text))
     ensure_account(session, "system")
     ensure_account(session, f"agent:{agent.id}")
     ensure_account(session, f"job:{job.id}", min(request.max_cost_usd, agent.task_limit_usd))
-    if request.provider == "openai":
+    if request.provider == "openai" and not snapshot.get("campaign_autonomy"):
         approval = Approval(
             id=uuid.uuid4(),
             kind="job_execution",
@@ -497,10 +543,15 @@ def validate_execution(session, job, settings, *, paid_dispatch=False):
 
         select_tools(agent, profile["selected_tools"], task_kind=profile.get("task_kind"))
     route = snapshot["route"]
-    from app.role_contracts import output_contract
+    from app.routing_baseline import enforce_routing_model
+
+    enforce_routing_model(route)
+    from app.product_response import response_contract
 
     current_schema = fingerprint(
-        structured_schema(output_contract(snapshot["role"]).model_json_schema())
+        structured_schema(
+            response_contract(snapshot["role"], job.payload["text"]).model_json_schema()
+        )
     )
     if snapshot.get("output_schema_hash") != current_schema and (
         route["provider"] != "mock" or snapshot.get("output_schema_hash") is not None
@@ -530,14 +581,15 @@ def validate_execution(session, job, settings, *, paid_dispatch=False):
         raise DomainError("provider_forbidden", 403)
     if route["provider"] == "openai":
         now = session.scalar(select(func.now()))
-        approval = session.get(Approval, job.approval_id) if job.approval_id else None
-        if not approval or approval.status != "approved" or approval.expires_at <= now:
-            raise DomainError("paid_approval_required", 403)
-        expected = hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
-        if expected != approval.payload["snapshot_hash"]:
-            raise DomainError("approval_snapshot_changed", 403)
-        if job.request_hash != approval.payload["request_hash"]:
-            raise DomainError("approval_input_changed", 403)
+        if not snapshot.get("campaign_autonomy"):
+            approval = session.get(Approval, job.approval_id) if job.approval_id else None
+            if not approval or approval.status != "approved" or approval.expires_at <= now:
+                raise DomainError("paid_approval_required", 403)
+            expected = hashlib.sha256(json.dumps(snapshot, sort_keys=True).encode()).hexdigest()
+            if expected != approval.payload["snapshot_hash"]:
+                raise DomainError("approval_snapshot_changed", 403)
+            if job.request_hash != approval.payload["request_hash"]:
+                raise DomainError("approval_input_changed", 403)
         if datetime.fromisoformat(route["price_valid_until"]) <= now:
             raise DomainError("price_expired")
         if paid_dispatch and not (
@@ -627,6 +679,17 @@ def settle_run(session, job, run, outcome):
             "adapter_seconds": outcome["adapter_seconds"],
             "provider_status": outcome.get("provider_status"),
         }
+    if outcome.get("provider_diagnostics"):
+        run.usage = {**run.usage, "provider_diagnostics": outcome["provider_diagnostics"]}
+        if outcome.get("error_code") == "invalid_structured_output":
+            audit(
+                session,
+                "provider.validation_failed",
+                run.id,
+                actor="worker",
+                job_id=job.id,
+                details=outcome["provider_diagnostics"],
+            )
     run.provider_response_id = outcome.get("response_id")
     if outcome.get("resolved_model"):
         run.model = outcome["resolved_model"]

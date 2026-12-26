@@ -6,7 +6,7 @@ import uuid
 from sqlalchemy import func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
-from app.models import CostEntry, Job, Run, SharedExperience, TeamTask
+from app.models import SHARED_MEMORY_KINDS, CostEntry, Job, Run, SharedExperience, TeamTask
 
 
 def remember(
@@ -21,6 +21,10 @@ def remember(
     agent_id=None,
     simulation=False,
 ):
+    if kind not in SHARED_MEMORY_KINDS:
+        from app.errors import DomainError
+
+        raise DomainError("unsupported_memory_kind", 422)
     content = {
         "record_state": "simulation"
         if simulation
@@ -88,7 +92,10 @@ def result_fact(session, job, result):
         # Detailed lessons live in the canonical job result, with separate searchable pointers.
         visible = {key: result.get(key) for key in ("evidence_summary", "limitations")}
     if role == "quality" and result.get("artifact_id") and result.get("file_checks"):
-        visible = {key: result.get(key) for key in ("artifact_id", "file_checks")}
+        visible = {
+            key: result.get(key)
+            for key in ("artifact_id", "product_review", "verdict", "file_checks")
+        }
     measurement = execution_measurement(session, job)
     task = (
         session.get(TeamTask, uuid.UUID(snapshot["team_task_id"]))
@@ -106,7 +113,7 @@ def result_fact(session, job, result):
             "instruction_hash": snapshot["instruction_hash"],
             "role": role,
             "record_state": "simulation"
-            if snapshot["route"]["provider"] == "mock"
+            if (snapshot["route"]["provider"] == "mock" or snapshot.get("integration_test", False))
             else "confirmed"
             if role == "quality" and result.get("artifact_id") and result.get("file_checks")
             else "hypothesis",
@@ -120,6 +127,12 @@ def result_fact(session, job, result):
                 "product_id": result.get("product_id"),
                 "version": result.get("product_version"),
                 "technical_qa_passed": result.get("production", {}).get("technical_qa_passed"),
+                "requirements_passed": result.get("product_review", {}).get("passed"),
+                "unverified_requirements": [
+                    row["id"]
+                    for row in result.get("product_review", {}).get("criteria", [])
+                    if row["verdict"] == "unverifiable"
+                ],
                 "canonical_result": True,
             }
             if role in {"product_creator", "quality"}
@@ -130,7 +143,9 @@ def result_fact(session, job, result):
         task=task,
         job=job,
         agent_id=job.agent_id,
-        simulation=snapshot["route"]["provider"] == "mock",
+        simulation=(
+            snapshot["route"]["provider"] == "mock" or snapshot.get("integration_test", False)
+        ),
     )
 
 
@@ -144,6 +159,7 @@ def experiences(
     session,
     *,
     workflow_id=None,
+    agent_id=None,
     query="",
     include_simulated=False,
     simulation_only=False,
@@ -154,6 +170,7 @@ def experiences(
     if simulation_only:
         criteria = [SharedExperience.simulation.is_(True)]
     criteria.append(SharedExperience.content["rolled_back"].as_boolean().is_distinct_from(True))
+    criteria.append(SharedExperience.content["withdrawn"].as_boolean().is_distinct_from(True))
     if not include_hypotheses:
         criteria.append(
             or_(
@@ -161,7 +178,17 @@ def experiences(
                 (
                     SharedExperience.content["owner_approved"].as_boolean().is_(True)
                     & (SharedExperience.content["review_verdict"].astext == "approve")
+                    & (SharedExperience.content["record_state"].astext == "confirmed")
                 ),
+            )
+        )
+    if agent_id:
+        criteria.append(
+            or_(
+                SharedExperience.kind != "lesson",
+                SharedExperience.content["target_agents"].is_(None),
+                SharedExperience.content["target_agents"] == [],
+                SharedExperience.content["target_agents"].contains([agent_id]),
             )
         )
     # Current campaign plus reusable experiences from other campaigns, with explicit provenance.

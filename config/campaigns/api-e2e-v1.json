@@ -134,7 +134,7 @@
     "job_timeout_seconds": 240,
     "wall_clock_hours": 6,
     "qa": "technical_file_validation_no_paid_vision",
-    "price_hypothesis_usd": "9.00"
+    "price_hypothesis_usd": null
   },
   "source_policy": "title_context_v1_max4_per_hypothesis"
 }

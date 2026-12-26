@@ -1,7 +1,7 @@
 [project]
 name = "jarvis-business"
 version = "0.1.0"
-description = "Local, mock-only infrastructure for JARVIS Business"
+description = "Local multi-agent business workflows with owner-controlled execution"
 requires-python = ">=3.12,<3.14"
 
 [tool.pytest.ini_options]

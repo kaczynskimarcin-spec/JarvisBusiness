@@ -163,7 +163,32 @@ def snapshot(session, settings, workflow_id=None):
         .order_by(Job.created_at.desc())
         .limit(1000)
     ).all()
-    routes = session.scalars(select(ModelRoute).order_by(ModelRoute.complexity.desc())).all()
+    workflow_states = {
+        str(wid): state for wid, state in session.execute(select(Workflow.id, Workflow.status))
+    }
+    # Match the queue's workflow eligibility. History stays in latest_job/counts.
+    active_jobs = [
+        j
+        for j in active_jobs
+        if not (j.execution_snapshot or {}).get("workflow_id")
+        or workflow_states.get(str(j.execution_snapshot["workflow_id"]))
+        in {"running", "paused", "waiting_approval"}
+    ]
+    from app.routing_baseline import enforce_routing_model
+
+    routes = []
+    for route in session.scalars(
+        select(ModelRoute)
+        .where(ModelRoute.enabled.is_(True))
+        .order_by(ModelRoute.complexity.desc(), ModelRoute.priority, ModelRoute.id)
+    ):
+        if route.provider != "mock" and route.price_valid_until <= now:
+            continue
+        try:
+            enforce_routing_model({"provider": route.provider, "model": route.model})
+        except DomainError:
+            continue
+        routes.append(route)
     paused = {
         str(wid) for wid in session.scalars(select(Workflow.id).where(Workflow.status == "paused"))
     }
@@ -180,8 +205,6 @@ def snapshot(session, settings, workflow_id=None):
                 if not agent.enabled
                 else "stopped"
                 if job and job.error_code in {"owner_stopped", "workflow_stopped"}
-                else "failed"
-                if job and job.status == "failed"
                 else "idle"
             )
         )
@@ -191,6 +214,13 @@ def snapshot(session, settings, workflow_id=None):
             and str((current[0].execution_snapshot or {}).get("workflow_id")) in paused
         ):
             status = "paused"
+        if (
+            current
+            and current[0].status != "running"
+            and workflow_states.get(str((current[0].execution_snapshot or {}).get("workflow_id")))
+            == "waiting_approval"
+        ):
+            status = "waiting_approval"
         actual_provider = (
             (job.execution_snapshot or {}).get("route", {}).get("provider") if current else None
         )
@@ -219,7 +249,7 @@ def snapshot(session, settings, workflow_id=None):
                 "usage": usage.get(agent.id, {}),
                 "current_job": job_view(current[0]) if current else None,
                 "active_jobs": [job_view(j) for j in current[:20]],
-                "active_job_count": sum(counts.get(agent.id, {}).get(state, 0) for state in ACTIVE),
+                "active_job_count": len(current),
                 "latest_job": job_view(latest[agent.id]) if agent.id in latest else None,
             }
         )
@@ -230,7 +260,10 @@ def snapshot(session, settings, workflow_id=None):
         w for w in workers if w.state != "stopped" and w.seen_at > now - timedelta(seconds=30)
     ]
     workflows = session.scalars(
-        select(Workflow).order_by(Workflow.created_at.desc()).limit(50)
+        select(Workflow)
+        .where(Workflow.brief["dashboard_deleted_at"].astext.is_(None))
+        .order_by(Workflow.created_at.desc())
+        .limit(50)
     ).all()
     selected = session.get(Workflow, workflow_id) if workflow_id else next(iter(workflows), None)
     if workflow_id and selected is None:

@@ -5,7 +5,7 @@ import uuid
 from decimal import Decimal
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, model_serializer, model_validator
 from sqlalchemy import func, select
 
 from app.agent_schemas import Money, StrictModel
@@ -25,9 +25,21 @@ class CampaignExecution(StrictModel):
     manual_spend_rates_usd: dict[Literal["USD", "EUR", "PLN", "GBP"], Money] = Field(
         default_factory=lambda: {"USD": Decimal("1")}
     )
+    autonomous: bool = False
+    max_recovery_attempts: int = Field(default=0, ge=0, le=1)
+
+    @model_serializer(mode="wrap")
+    def serialize_scope(self, handler):
+        value = handler(self)
+        if not self.autonomous:
+            value.pop("autonomous", None)
+            value.pop("max_recovery_attempts", None)
+        return value
 
     @model_validator(mode="after")
     def bounded(self):
+        if not self.autonomous and self.max_recovery_attempts:
+            raise ValueError("Recovery requires an explicitly autonomous campaign")
         if self.provider == "mock" and (self.max_cost_usd or self.max_job_cost_usd):
             raise ValueError("Mock campaigns have a zero spending limit")
         if self.provider == "openai" and not (0 < self.max_job_cost_usd <= self.max_cost_usd):
@@ -60,6 +72,10 @@ def scope(row):
     }
     if row.state.get("private_pilot_plan_hash"):
         value["plan_hash"] = row.state["private_pilot_plan_hash"]
+    elif row.state.get("experiment_plan_hash"):
+        if fingerprint(row.state.get("experiment_plan", {})) != row.state["experiment_plan_hash"]:
+            raise DomainError("campaign_experiment_plan_changed", 403)
+        value["plan_hash"] = row.state["experiment_plan_hash"]
     return value
 
 
@@ -74,12 +90,53 @@ def request_activation(session, row, *, actor="owner"):
         "execution": policy(row).model_dump(mode="json"),
         "scope": "bounded_campaign_only_no_publication_or_policy_changes",
     }
+    if policy(row).autonomous:
+        payload.update(
+            title=row.title,
+            goal=row.state.get("request", {}).get("objective", ""),
+            workflow_id=next(
+                (link["workflow_id"] for link in row.state.get("analysis_workflows", [])), None
+            ),
+            constraints=[
+                "Autonomiczne zadania, prywatna produkcja i poprawki w limicie kampanii.",
+                "Bez publikacji, zakupów, reklam i aktywacji zmian systemu.",
+                "Najwyżej jedna naprawcza próba zadania po znanym błędzie i rozliczeniu kosztu.",
+            ],
+        )
+        payload["autonomy"] = {
+            "scope": "agents_private_production_quality_revisions_and_drafts",
+            "max_recovery_attempts_per_task": policy(row).max_recovery_attempts,
+            "excludes": [
+                "publication",
+                "purchases",
+                "ads",
+                "policy_activation",
+                "uncertain_cost_retries",
+            ],
+        }
     if row.state.get("private_pilot_quote"):
         payload["private_pilot_quote"] = row.state["private_pilot_quote"]
+    if row.state.get("experiment_plan"):
+        plan = row.state["experiment_plan"]
+        payload.update(
+            title=row.title,
+            workflow_id=plan["workflow_id"],
+            goal=plan["objective"],
+            proposed_limit_pln=plan["quote"]["proposed_limit_pln"],
+            fx_rate=plan["quote"]["fx_rate"],
+            experiment_plan=plan,
+            constraints=plan["constraints"],
+            risks=plan["risks"],
+        )
+    if row.state.get("integration_test"):
+        payload["scope"] = "integration_test_real_artifact_no_business_validation_no_publication"
+        payload["integration_test"] = True
     existing = session.scalar(
         select(Approval).where(
             Approval.kind == "campaign_execution",
             Approval.payload["id"].astext == str(row.id),
+            Approval.payload["policy_hash"].astext == payload["policy_hash"],
+            *(Approval.payload[key].astext == value for key, value in scope(row).items()),
             Approval.status.in_(["pending", "approved"]),
             Approval.expires_at > now,
         )
@@ -110,6 +167,7 @@ def check_scope(session, row, expected=None, *, approval_required=True):
                 Approval.status == "approved",
                 Approval.payload["id"].astext == str(row.id),
                 Approval.expires_at > now,
+                *(Approval.payload[key].astext == value for key, value in current.items()),
             )
         )
         if not approval or any(approval.payload.get(k) != v for k, v in current.items()):
@@ -204,11 +262,42 @@ def admit(session, campaign_id, request):
 def validate_job(session, job):
     expected = job.execution_snapshot.get("campaign")
     if not expected:
+        if job.execution_snapshot.get("campaign_autonomy"):
+            raise DomainError("campaign_owner_approval_required", 403)
         return
     row = portfolio(session, expected["id"])
     check_scope(session, row, expected)
+    if job.execution_snapshot.get("campaign_autonomy"):
+        if not policy(row).autonomous:
+            raise DomainError("campaign_scope_changed", 403)
+        snapshot = {k: v for k, v in job.execution_snapshot.items() if k != "integrity_hash"}
+        if fingerprint(
+            {"snapshot": snapshot, "text": job.payload["text"]}
+        ) != job.execution_snapshot.get("integrity_hash"):
+            raise DomainError("campaign_job_integrity_changed", 403)
     if job.execution_snapshot["route"]["provider"] != policy(row).provider:
         raise DomainError("campaign_provider_mismatch", 403)
+    plan = row.state.get("experiment_plan")
+    if plan:
+        route = job.execution_snapshot["route"]
+        if (
+            route["model"] != plan["model"]
+            or route["input_upper_bound"] > plan["max_input_tokens"]
+            or route["max_output_tokens"] > plan["max_output_tokens"]
+        ):
+            raise DomainError("campaign_quoted_route_required", 403)
+
+
+def autonomous_policy(session, workflow):
+    campaign_id = for_workflow(session, workflow.id)
+    if not campaign_id:
+        return None
+    row = portfolio(session, campaign_id)
+    config = policy(row)
+    if not config.autonomous:
+        return None
+    check_scope(session, row)
+    return config
 
 
 def paused(session, campaign_id):

@@ -1,5 +1,6 @@
 import hashlib
 import json
+from collections import Counter
 from datetime import timedelta
 from decimal import Decimal
 
@@ -33,7 +34,9 @@ def measured_quality(session, agent, provider, prompt_id, complexity, since, **c
 
 
 def choose_route(session, agent, request, prompt, output_schema, *, visual=None, task_phase=None):
-    policy = load_config("routing_policy.json")
+    from app.routing_baseline import routing_policy
+
+    policy = routing_policy()
     from app.learning_changes import bundle
 
     changes = bundle(session, agent.id, request.change_version_id, request.change_variant)
@@ -89,6 +92,9 @@ def choose_route(session, agent, request, prompt, output_schema, *, visual=None,
         .limit(policy["history_window"])
     ).all()
     candidates = []
+    rejections = Counter()
+    if not routes:
+        rejections["no_enabled_route"] = 1
     vision_quote_missing = False
     for route in routes:
         vision = None
@@ -98,8 +104,10 @@ def choose_route(session, agent, request, prompt, output_schema, *, visual=None,
             vision = vision_quote(route.model, now)
             if vision is None:
                 vision_quote_missing = True
+                rejections["vision_quote"] += 1
                 continue
         if request.provider != "mock" and route.price_valid_until <= now:
+            rejections["price_expired"] += 1
             continue
         alias, metadata = next(
             ((key, item) for key, item in catalog["models"].items() if item["id"] == route.model),
@@ -107,18 +115,21 @@ def choose_route(session, agent, request, prompt, output_schema, *, visual=None,
         )
         profile = policy["model_profiles"].get(alias, {})
         if route.provider != "mock" and profiles and alias not in profiles:
+            rejections["profile"] += 1
             continue
         if route.provider != "mock" and (
             required - set(profile.get("competencies", []))
             or model_capabilities - set(metadata.get("capabilities", []))
             or profile.get("max_complexity", 0) < complexity
         ):
+            rejections["capabilities"] += 1
             continue
         prior = Decimal(str(profile.get("quality_prior", policy["quality_prior"])))
         observed = observed_quality.get(route.model, {})
         measured = observed if observed.get("samples", 0) >= policy["minimum_history"] else {}
         quality = measured.get("score", prior)
         if quality < Decimal(str(request.minimum_quality)):
+            rejections["quality"] += 1
             continue
         samples = [
             job
@@ -177,6 +188,7 @@ def choose_route(session, agent, request, prompt, output_schema, *, visual=None,
             route.max_input_tokens, request.max_input_tokens or route.max_input_tokens
         )
         if size + image_tokens > input_limit:
+            rejections["input_limit"] += 1
             continue
         input_upper_bound = size + image_tokens
         upper = money(
@@ -187,6 +199,7 @@ def choose_route(session, agent, request, prompt, output_schema, *, visual=None,
             / Decimal(1000000)
         )
         if upper > min(agent.task_limit_usd, request.max_cost_usd):
+            rejections["cost_limit"] += 1
             continue
         cost_fraction = (
             upper / min(agent.task_limit_usd, request.max_cost_usd) if upper else Decimal(0)
@@ -198,6 +211,8 @@ def choose_route(session, agent, request, prompt, output_schema, *, visual=None,
             - Decimal(weights["cost"]) * cost_fraction
         )
         decision = {
+            "routing_profile": policy.get("active_profile", "balanced"),
+            "integration_test_only": policy.get("active_profile") == "test",
             "policy_version": policy["version"],
             "baseline_version": policy.get("baseline", {}).get("version"),
             "measurement_version": policy.get("measurement_version"),
@@ -239,7 +254,13 @@ def choose_route(session, agent, request, prompt, output_schema, *, visual=None,
     if not candidates:
         if vision_quote_missing:
             raise DomainError("owner_verified_vision_quote_required", 403)
-        raise DomainError("no_affordable_route")
+        error = DomainError("no_affordable_route")
+        error.routing_diagnostics = {
+            "eligible_routes": len(routes),
+            "rejections": dict(rejections),
+            "provider": request.provider,
+        }
+        raise error
     selected = min(candidates, key=lambda row: row[:6])
     (
         _,

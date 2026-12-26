@@ -79,8 +79,11 @@ def niche_key(title):
     return " ".join(text.split())[:128]
 
 
-def candidate_from_source(source, category):
-    if not any(signal["kind"] in {"need", "willingness_to_pay"} for signal in signals_for(source)):
+def candidate_from_source(source, category, *, exploration=False):
+    has_need = any(
+        signal["kind"] in {"need", "willingness_to_pay"} for signal in signals_for(source)
+    )
+    if not has_need and not exploration:
         return None
     key = niche_key(source.title)
     if len(key) < 3:
@@ -90,7 +93,7 @@ def candidate_from_source(source, category):
         "niche": key,
         "category": category,
         "evidence_ids": [str(source.id)],
-        "state": "hypothesis",
+        "state": "hypothesis" if has_need else "unqualified_observation",
         "customer_segment": "not_established",
     }
 

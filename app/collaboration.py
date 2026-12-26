@@ -1,10 +1,11 @@
 """Transactional task graph over the existing queue; no model executes scheduling code."""
 
 import copy
+import hashlib
 import json
 import uuid
 from datetime import timedelta
-from decimal import ROUND_DOWN, Decimal
+from decimal import Decimal
 
 from sqlalchemy import func, select
 
@@ -16,6 +17,9 @@ from app.models import (
     Agent,
     AgentMessage,
     Approval,
+    Artifact,
+    BudgetAccount,
+    BudgetReservation,
     CostEntry,
     Job,
     Run,
@@ -81,6 +85,10 @@ def add_tasks(session, workflow, proposals, *, parent=None, phase="work"):
         if normalized != proposed[key].model_dump(mode="json"):
             raise DomainError("task_key_conflict", 409)
     proposals = [p for p in proposals if p.key not in existing]
+    if phase != "revision" and workflow.brief.get("max_products") is not None:
+        roots = sum(t.kind == "creation" and t.phase != "revision" for t in existing.values())
+        if roots + sum(p.kind == "creation" for p in proposals) > workflow.brief["max_products"]:
+            raise DomainError("campaign_product_limit", 403)
     initial = [t for t in existing.values() if t.phase == "initial_assessment"]
     assessments = [p for p in proposals if p.kind == "assessment"]
     if not initial and assessments:
@@ -116,6 +124,12 @@ def add_tasks(session, workflow, proposals, *, parent=None, phase="work"):
     if any(key not in graph for predecessors in graph.values() for key in predecessors):
         raise DomainError("task_dependency_not_found", 422)
     for p in proposals:
+        if workflow.brief.get("purpose") in {"research", "strategy"} and p.kind in {
+            "creation",
+            "quality",
+            "marketing",
+        }:
+            raise DomainError("task_outside_research_scope", 403)
         agent = get_agent(session, p.agent_id)
         if not agent.enabled or agent.role not in task_capabilities().get(p.kind, set()):
             raise DomainError("task_role_forbidden", 403)
@@ -312,6 +326,122 @@ def task_result(session, task):
     return job.result if job and job.status == "succeeded" else {}
 
 
+def evidence_fingerprint(session, workflow):
+    """Content identity, not retrieval time, model confidence or reconciliation prose."""
+    rows = session.scalars(
+        select(SourceObservation)
+        .where(
+            SourceObservation.niche.in_(workflow.brief["niches"]),
+            SourceObservation.expires_at > func.now(),
+        )
+        .order_by(SourceObservation.id)
+    ).all()
+    analyses = sorted(
+        {
+            json.dumps(
+                {
+                    "kind": task.kind,
+                    "measurements": {
+                        key: task_result(session, task).get(key)
+                        for key in ("calculations", "metrics")
+                        if task_result(session, task).get(key)
+                    },
+                },
+                sort_keys=True,
+            )
+            for task in tasks_for(session, workflow)
+            if task.kind in {"finance", "performance"} and task.status == "succeeded"
+        }
+    )
+    evidence = {
+        "sources": [{"id": str(row.id), "fingerprint": row.fingerprint} for row in rows],
+        "analyses": analyses,
+        "economics": workflow.brief.get("economics", {}),
+        "artifacts": [
+            {"files": artifact.manifest.get("files", []), "checks": artifact.qa}
+            for artifact in session.scalars(
+                select(Artifact).where(Artifact.workflow_id == workflow.id).order_by(Artifact.id)
+            )
+        ],
+    }
+    return hashlib.sha256(
+        json.dumps(evidence, sort_keys=True, ensure_ascii=False).encode()
+    ).hexdigest()
+
+
+def sync_stage_policy(session, workflow, settings):
+    """Compatibility/approved-scope policies propose data; only admit() schedules jobs."""
+    from app.workflows import STAGES, advance_legacy
+
+    predecessors = {
+        "research_extract": [],
+        "research": ["research_extract"],
+        "finance": ["research"],
+        "manager": ["research", "finance"],
+        "reviewer": ["research", "finance"],
+        "product": ["manager", "reviewer"],
+        "quality": ["product"],
+        "product_review": ["product", "quality"],
+        "marketing": ["product", "quality", "product_review"],
+        "performance": ["marketing"],
+        "learning": ["performance"],
+        "learning_review": ["learning"],
+    }
+    kinds = {
+        "research_extract": "research",
+        "research": "research",
+        "finance": "finance",
+        "manager": "assessment",
+        "reviewer": "assessment",
+        "product": "creation",
+        "quality": "quality",
+        "product_review": "reconciliation",
+        "marketing": "marketing",
+        "performance": "performance",
+        "learning": "learning",
+        "learning_review": "reconciliation",
+    }
+    existing = {task.key: task for task in tasks_for(session, workflow)}
+    stages = session.execute(
+        select(WorkflowStage, Job)
+        .join(Job, WorkflowStage.job_id == Job.id)
+        .where(WorkflowStage.workflow_id == workflow.id)
+    ).all()
+    pending = {}
+    historical = {}
+    for stage, job in stages:
+        if stage.stage not in existing:
+            pending[stage.stage] = json.loads(job.payload["text"])
+            historical[stage.stage] = job
+
+    def propose(stage, context):
+        if stage not in existing:
+            pending[stage] = context
+
+    advance_legacy(session, workflow, settings, propose=propose)
+    if not pending:
+        return
+    keys = set(existing) | set(pending)
+    proposals = []
+    for key in pending:
+        agent_id, complexity = STAGES.get(key, ("independent-reviewer", 3))
+        proposals.append(
+            TaskProposal(
+                key=key,
+                agent_id=agent_id,
+                kind=kinds[key],
+                goal="Execute the authorized campaign stage: " + key,
+                depends_on=[value for value in predecessors[key] if value in keys],
+                complexity=complexity,
+            )
+        )
+    for task in add_tasks(session, workflow, proposals):
+        task.specification = {**task.specification, "host_context": pending[task.key]}
+        if task.key in historical:
+            task.job_id, task.status = historical[task.key].id, "submitted"
+    session.flush()
+
+
 def deliver_message(session, workflow, task, job, message, event_key):
     record = send_message(session, workflow, task.agent_id, message, event_key, task=task, job=job)
     if message.kind != "question" or message.recipient == "owner":
@@ -334,7 +464,7 @@ def deliver_message(session, workflow, task, job, message, event_key):
 def brief_context(session, workflow):
     from sqlalchemy import or_
 
-    from app.research_engine import agent_source_view, research_context
+    from app.research_engine import agent_source_view, research_context, research_control
 
     sources = session.scalars(
         select(SourceObservation)
@@ -356,10 +486,18 @@ def brief_context(session, workflow):
         "sources": [agent_source_view(s) for s in sources],
         "finance": calculate_finance(workflow.brief["economics"]),
         "market_intelligence": research_context(session, workflow.brief, sources),
+        "research_control": research_control(session, workflow),
     }
 
 
 def build_context(session, workflow, task):
+    if task.specification.get("host_context") is not None:
+        context = copy.deepcopy(task.specification["host_context"])
+        context.setdefault("coordination", {}).update(
+            remaining_cost_usd=str(remaining_cost(session, workflow)),
+            recovery_feedback=task.specification.get("recovery_feedback"),
+        )
+        return context
     context = brief_context(session, workflow)
     predecessors = [previous for _, previous in dependencies(session, task)]
     collected = {}
@@ -407,8 +545,6 @@ def build_context(session, workflow, task):
             context["version_note"] = task.goal[:400]
         if task.specification.get("design_failure_of"):
             failed = session.get(TeamTask, uuid.UUID(task.specification["design_failure_of"]))
-            from app.models import Run
-
             run = session.scalar(
                 select(Run).where(Run.job_id == failed.job_id).order_by(Run.attempt.desc()).limit(1)
             )
@@ -451,7 +587,15 @@ def build_context(session, workflow, task):
             }
             for description in (describe_agent(a) for a in registry)
         ],
-        "remaining_steps": workflow.max_steps - len(tasks_for(session, workflow)),
+        "remaining_steps": workflow.max_steps
+        - max(
+            len(tasks_for(session, workflow)),
+            session.scalar(
+                select(func.count())
+                .select_from(Job)
+                .where(Job.execution_snapshot["workflow_id"].astext == str(workflow.id))
+            ),
+        ),
         "max_conflict_rounds": workflow.brief.get("max_conflict_rounds", 3),
         "max_revision_rounds": workflow.brief.get("max_revision_rounds", 2),
         "remaining_depth": workflow.brief.get("max_delegation_depth", 3) - task.depth,
@@ -459,37 +603,82 @@ def build_context(session, workflow, task):
         "dependencies": collected,
         "task_keys": [t.key for t in tasks_for(session, workflow)],
         "request_message_id": task.specification.get("message_id"),
+        "recovery_feedback": task.specification.get("recovery_feedback"),
+        "autonomous_scope": bool(workflow.brief.get("autonomous")),
     }
-    quote_total = sum(
-        (
-            Decimal(session.get(Job, t.job_id).execution_snapshot["route"]["reservation_usd"])
-            for t in tasks_for(session, workflow)
-            if t.job_id
-        ),
-        Decimal("0"),
-    )
-    context["coordination"]["remaining_cost_usd"] = str(
-        max(Decimal("0"), workflow.max_cost_usd - quote_total)
-    )
+    context["coordination"]["remaining_cost_usd"] = str(remaining_cost(session, workflow))
     context["coordination"]["conflict_round"] = max(
         (
             c.round
             for c in session.scalars(
                 select(TaskConflict).where(TaskConflict.workflow_id == workflow.id)
             )
-            if str(task.id) in (c.state.get("manager_task"), c.state.get("reviewer_task"))
+            if str(task.id)
+            in (
+                c.state.get("manager_task"),
+                c.state.get("reviewer_task"),
+                c.state.get("final_manager_task"),
+            )
         ),
         default=0,
     )
     return context
 
 
+def remaining_cost(session, workflow):
+    jobs = session.scalars(
+        select(Job).where(Job.execution_snapshot["workflow_id"].astext == str(workflow.id))
+    ).all()
+    job_ids = [job.id for job in jobs]
+    costs = session.scalars(
+        select(CostEntry).join(Run, Run.id == CostEntry.run_id).where(Run.job_id.in_(job_ids))
+    ).all()
+    held = dict(
+        session.execute(
+            select(BudgetReservation.job_id, func.sum(BudgetReservation.amount_usd))
+            .where(
+                BudgetReservation.job_id.in_(job_ids),
+                BudgetReservation.status.in_(["held", "uncertain"]),
+            )
+            .group_by(BudgetReservation.job_id)
+        ).all()
+    )
+    # Pending jobs have quotes but no reservation yet. Running jobs must not count twice.
+    committed = sum(
+        (
+            max(
+                held.get(job.id, Decimal("0")),
+                Decimal(job.execution_snapshot["route"]["reservation_usd"])
+                if job.status not in TERMINAL
+                else Decimal("0"),
+            )
+            for job in jobs
+        ),
+        Decimal("0"),
+    )
+    return (
+        max(
+            Decimal("0"),
+            workflow.max_cost_usd
+            - sum((cost.amount or Decimal("0") for cost in costs), Decimal("0"))
+            - committed,
+        )
+        if all(cost.amount is not None for cost in costs)
+        else Decimal("0")
+    )
+
+
 def enrich_input(session, workflow, task, context, agent):
     if task.phase == "initial_assessment":
         if task.frozen_input is None:
             raise DomainError("initial_evidence_not_frozen")
-        return copy.deepcopy(task.frozen_input)
-    context["coordination"] = build_context(session, workflow, task)["coordination"]
+        context = copy.deepcopy(task.frozen_input)
+        if task.specification.get("recovery_feedback"):
+            context.setdefault("coordination", {})["recovery_feedback"] = task.specification[
+                "recovery_feedback"
+            ]
+        return context
+    context["coordination"] = build_context(session, workflow, task).get("coordination", {})
     messages = session.scalars(
         select(AgentMessage)
         .where(
@@ -525,6 +714,7 @@ def enrich_input(session, workflow, task, context, agent):
         retrieved = experiences(
             session,
             workflow_id=workflow.id,
+            agent_id=agent.id,
             query=task.goal,
             include_simulated=workflow.provider == "mock",
             simulation_only=workflow.provider == "mock",
@@ -542,6 +732,64 @@ def optional_context_variants(context):
     context = copy.deepcopy(context)
     context.setdefault("coordination", {})
     omitted = []
+    attribution = context.get("commerce_context", {}).get("attribution", {})
+    trace = attribution.get("decisions", [])
+    if isinstance(trace, list) and trace:
+        # Lossless tabular encoding: provenance, decisions and every measurement remain.
+        common = {}
+        routings = [item.get("routing") or {} for item in trace]
+        for key, value in routings[0].items():
+            if all(key in routing and routing[key] == value for routing in routings):
+                common[key] = value
+        for item in trace:
+            item["routing"] = {
+                key: value
+                for key, value in (item.get("routing") or {}).items()
+                if key not in common
+            }
+        columns = list(dict.fromkeys(key for item in trace for key in item))
+        attribution["decisions"] = {
+            "encoding": "columns_rows",
+            "columns": columns,
+            "rows": [[item.get(key) for key in columns] for item in trace],
+            "shared_routing_fields": common,
+        }
+        omitted.append("commerce_trace_lossless_table")
+        context["coordination"]["omitted_context"] = list(omitted)
+        yield copy.deepcopy(context), list(omitted)
+    brief = context.get("brief", {})
+    if brief.get("experiment_plan"):
+        plan = brief.pop("experiment_plan")
+        brief["constraints"] = list(
+            dict.fromkeys(brief.get("constraints", []) + plan.get("constraints", []))
+        )
+        omitted.append("brief.experiment_plan_host_metadata")
+    for field in ("experiment_plan_hash", "available_production"):
+        if field in brief:
+            brief.pop(field)
+            omitted.append("brief." + field)
+    duplicate_fields = {
+        "economics": "finance",
+        "performance": "metrics",
+        "feedback": "feedback",
+        "generation": "generation",
+        "pilot_plan": None,
+        "pilot_resume": None,
+    }
+    for field, canonical in duplicate_fields.items():
+        if field in brief and (canonical is None or context.get(canonical)):
+            brief.pop(field)
+            omitted.append("brief." + field)
+    # These are duplicate narratives, never the canonical evidence/decision/check fields.
+    for field in ("history", "execution_history", "execution_measurements"):
+        if context.get(field):
+            context[field] = {} if field == "history" else []
+            omitted.append(field)
+    for item in context.get("coordination", {}).get("dependencies", {}).values():
+        item.pop("result_excerpt", None)
+    if omitted:
+        context["coordination"]["omitted_context"] = list(omitted)
+        yield copy.deepcopy(context), list(omitted)
     if context.get("production_options"):
         context.pop("production_options")
         omitted.append("production_options")
@@ -549,7 +797,18 @@ def optional_context_variants(context):
         yield copy.deepcopy(context), list(omitted)
     for field in ("agent_memory", "shared_experience"):
         while context.get(field):
-            context[field].pop()
+            removable = [
+                index
+                for index, item in enumerate(context[field])
+                if not (
+                    field == "shared_experience"
+                    and item.get("kind") == "lesson"
+                    and item.get("record_state") == "confirmed"
+                )
+            ]
+            if not removable:
+                break
+            context[field].pop(removable[-1])
             if field not in omitted:
                 omitted.append(field)
             context["coordination"]["omitted_context"] = list(omitted)
@@ -575,6 +834,16 @@ def optional_context_variants(context):
         omitted.append("learning_detail_excerpts")
         context["coordination"]["omitted_context"] = list(omitted)
         yield copy.deepcopy(context), list(omitted)
+        observations = analysis.get("model_observations", {})
+        while len(observations.get("groups", [])) > 1:
+            observations["groups"].pop()
+            observations["context_groups_omitted"] = (
+                observations.get("context_groups_omitted", 0) + 1
+            )
+            if "learning_optional_model_cohorts" not in omitted:
+                omitted.append("learning_optional_model_cohorts")
+            context["coordination"]["omitted_context"] = list(omitted)
+            yield copy.deepcopy(context), list(omitted)
         while len(analysis.get("source_jobs", [])) > 1:
             analysis["source_jobs"].pop()
             if "learning_job_samples" not in omitted:
@@ -585,6 +854,29 @@ def optional_context_variants(context):
 
 def escalate(session, workflow, reason, *, conflict=None, continuable=False):
     if workflow.status == "waiting_approval":
+        return
+    from app.campaign_policy import autonomous_policy
+
+    if autonomous_policy(session, workflow):
+        workflow.status, workflow.error_code = "failed", reason[:64]
+        audit(session, "workflow.blocked", workflow.id, actor="worker", details={"code": reason})
+        return
+    if conflict is None and reason in {
+        "no_affordable_route",
+        "invalid_role_input",
+        "controller_execution_failed",
+        "required_team_role_unavailable",
+        "task_graph_blocked",
+        "paid_execution_disabled",
+    }:
+        workflow.status, workflow.error_code = "failed", reason
+        audit(
+            session,
+            "workflow.recoverable_failure",
+            workflow.id,
+            actor="worker",
+            details={"code": reason},
+        )
         return
     tasks = tasks_for(session, workflow)
     approval = Approval(
@@ -682,17 +974,23 @@ def freeze_pair(session, workflow, pair):
         return
     shared = build_context(session, workflow, pair[0])
     shared["coordination"] = {
-        **shared["coordination"],
+        **shared.get("coordination", {}),
         "phase": "initial_assessment",
         "goal": "Independently assess evidence. Reanalysis proposals wait for both assessments.",
     }
     shared["coordination"].pop("task_key", None)
     # Full typed research/finance and explicit blockers remain; duplicate prose is optional.
-    for item in shared["coordination"]["dependencies"].values():
+    for item in shared["coordination"].get("dependencies", {}).values():
         item.pop("result_excerpt", None)
+    for candidate, _ in optional_context_variants(shared):
+        shared = candidate
     # Neither task-specific messages, history, task IDs nor planner decisions enter this package.
     for task in pair:
         task.frozen_input = copy.deepcopy(shared)
+        task.specification = {
+            **task.specification,
+            "evidence_hash": evidence_fingerprint(session, workflow),
+        }
 
 
 def ready(session, task):
@@ -740,6 +1038,12 @@ def handle_conflict(session, workflow, pair, topic="initial-assessments"):
         return
     if len(pair) != 2 or any(t.status != "succeeded" for t in pair):
         return
+    decisions = [task_result(session, task) for task in pair]
+    recommendations = {decision.get("recommendation") for decision in decisions}
+    if recommendations == {"reject"}:
+        workflow.status, workflow.error_code = "stopped", "team_rejected"
+        audit(session, "team.rejected", workflow.id, actor="worker")
+        return
     conflict = session.scalar(
         select(TaskConflict).where(
             TaskConflict.workflow_id == workflow.id, TaskConflict.topic == topic
@@ -757,6 +1061,8 @@ def handle_conflict(session, workflow, pair, topic="initial-assessments"):
             state={
                 "initial_tasks": [str(t.id) for t in pair],
                 "initial_decisions": {t.agent_id: task_result(session, t) for t in pair},
+                "evidence_hash": pair[0].specification.get("evidence_hash")
+                or evidence_fingerprint(session, workflow),
             },
         )
         session.add(conflict)
@@ -775,6 +1081,39 @@ def handle_conflict(session, workflow, pair, topic="initial-assessments"):
     if conflict.status != "open":
         return
     state = conflict.state
+    if state.get("final_manager_task"):
+        final = session.get(TeamTask, uuid.UUID(state["final_manager_task"]))
+        if final.status != "succeeded":
+            return
+        decision = task_result(session, final)
+        proceed = decision.get("recommendation") == "proceed" and not decision.get("blockers")
+        conflict.status = "resolved"
+        conflict.state = {
+            **state,
+            "outcome": "proceed"
+            if proceed
+            else ("reject" if decision.get("recommendation") == "reject" else "research_more"),
+            "final_decision": decision,
+        }
+        if proceed:
+            for task in pair:
+                task.accepted = True
+        else:
+            workflow.status, workflow.error_code = "stopped", None
+        remember(
+            session,
+            f"conflict:{conflict.id}:resolved",
+            "decision",
+            {
+                "summary": "Manager made the final decision after independent review rounds",
+                "manager_task_id": str(final.id),
+                "rounds": conflict.round,
+                "outcome": conflict.state["outcome"],
+            },
+            workflow_id=workflow.id,
+            simulation=workflow.provider == "mock",
+        )
+        return
     manager = (
         session.get(TeamTask, uuid.UUID(state["manager_task"]))
         if state.get("manager_task")
@@ -787,6 +1126,11 @@ def handle_conflict(session, workflow, pair, topic="initial-assessments"):
     )
     if reviewer and reviewer.status == "succeeded":
         decisions = [task_result(session, manager), task_result(session, reviewer)]
+        if {decision.get("recommendation") for decision in decisions} == {"reject"}:
+            conflict.status = "resolved"
+            conflict.state = {**conflict.state, "outcome": "reject"}
+            workflow.status, workflow.error_code = "stopped", "team_rejected"
+            return
         if all(d.get("recommendation") == "proceed" and not d.get("blockers") for d in decisions):
             conflict.status = "resolved"
             for task in pair:
@@ -815,6 +1159,27 @@ def handle_conflict(session, workflow, pair, topic="initial-assessments"):
         history = [
             session.get(TeamTask, uuid.UUID(tid)) for tid in conflict.state.get("history_tasks", [])
         ]
+        if conflict.round >= min(workflow.brief.get("max_conflict_rounds", 3), 3):
+            if len(tasks_for(session, workflow)) + 1 > workflow.max_steps:
+                escalate(session, workflow, "conflict_step_limit", conflict=conflict)
+                return
+            task = create_internal(
+                session,
+                workflow,
+                "manager",
+                "reconciliation",
+                "Make the final decision on the recorded disagreement: proceed, reject or "
+                "research_more (stop pending new evidence). Explain how you addressed the "
+                "independent Reviewer's objections. Do not propose more tasks or debate rounds. "
+                "Missing evidence remains unknown; "
+                "safety, quality and owner approvals still apply.",
+                deps=list({t.id: t for t in [*pair, *history]}.values()),
+                phase="reconciliation",
+                completed=True,
+            )
+            task.specification = {**task.specification, "final_conflict_decision": True}
+            conflict.state = {**conflict.state, "final_manager_task": str(task.id)}
+            return
         analyses = session.scalars(
             select(TeamTask).where(
                 TeamTask.parent_id.in_([t.id for t in [*pair, *history]]),
@@ -826,8 +1191,18 @@ def handle_conflict(session, workflow, pair, topic="initial-assessments"):
         if any(t.status == "failed" for t in analyses):
             escalate(session, workflow, "conflict_reanalysis_failed", conflict=conflict)
             return
-        if conflict.round >= workflow.brief.get("max_conflict_rounds", 3):
-            escalate(session, workflow, "conflict_round_limit", conflict=conflict, continuable=True)
+        evidence = evidence_fingerprint(session, workflow)
+        # A second opinion over the same package cannot manufacture new evidence.
+        # Initial research_more is agreement about missing data, not a debate to win.
+        if evidence == conflict.state.get("evidence_hash"):
+            conflict.state = {**conflict.state, "evidence_hash": evidence}
+            from app.campaign_policy import autonomous_policy
+
+            workflow.status, workflow.error_code = (
+                "stopped" if autonomous_policy(session, workflow) else "paused",
+                "new_evidence_required",
+            )
+            audit(session, "team.awaiting_evidence", workflow.id, actor="worker")
             return
         if len(tasks_for(session, workflow)) + 2 > workflow.max_steps:
             escalate(session, workflow, "conflict_step_limit", conflict=conflict)
@@ -839,14 +1214,19 @@ def handle_conflict(session, workflow, pair, topic="initial-assessments"):
             "manager",
             "reconciliation",
             "Resolve the recorded disagreement using evidence. Propose only necessary reanalysis, "
-            "explain the decision and preserve the Reviewer's veto; "
+            "explain the decision and address the Reviewer's independent objections; "
             "escalate if evidence is missing.",
             deps=list({t.id: t for t in [*pair, *history[-2:], *analyses[-4:]]}.values()),
             phase="reconciliation",
             completed=True,
         )
         conflict.round += 1
-        conflict.state = {**conflict.state, "manager_task": str(task.id), "reviewer_task": None}
+        conflict.state = {
+            **conflict.state,
+            "manager_task": str(task.id),
+            "reviewer_task": None,
+            "evidence_hash": evidence,
+        }
     elif manager.status == "succeeded" and not reviewer:
         analyses = session.scalars(
             select(TeamTask).where(
@@ -877,6 +1257,43 @@ def revise_product(session, workflow, quality):
     creator = next((t for _, t in dependencies(session, quality) if t.kind == "creation"), None)
     if creator is None:
         raise DomainError("quality_requires_product_dependency")
+    review = task_result(session, quality).get("product_review", {})
+    if review.get("evidence_required"):
+        escalate(session, workflow, "product_evidence_required")
+        return
+    artifact_id = task_result(session, creator).get("artifact_id")
+    artifact = session.get(Artifact, uuid.UUID(artifact_id)) if artifact_id else None
+    parent_id = (
+        (artifact.manifest.get("lineage") or {}).get("parent_artifact_id") if artifact else None
+    )
+    parent = session.get(Artifact, uuid.UUID(parent_id)) if parent_id else None
+    if parent:
+
+        def implementation(row):
+            generation = row.manifest.get("generation") or {}
+            design = generation.get("design")
+            job = session.get(Job, row.job_id) if row.job_id else None
+            content = job.result or {} if job else {}
+            return (
+                {
+                    "design": {
+                        key: design.get(key)
+                        for key in ("solid", "sheet", "drawing", "workflow_stages")
+                    },
+                    "adapters": sorted(generation.get("formats", [])),
+                    "content": {
+                        key: content.get(key)
+                        for key in ("title", "description", "sections", "usage_instructions")
+                    },
+                }
+                if design
+                else None
+            )
+
+        current_design = implementation(artifact)
+        if current_design is not None and current_design == implementation(parent):
+            escalate(session, workflow, "product_revision_no_progress")
+            return
     visual = task_result(session, quality).get("visual_review", {})
     if visual.get("required") and visual.get("status") == "not_performed" and visual.get("images"):
         escalate(session, workflow, "visual_review_not_available")
@@ -907,7 +1324,9 @@ def revise_product(session, workflow, quality):
         "creation",
         "Revise the original product against the attached Quality issues; preserve provenance "
         "and the immutable design brief. Adapt geometry, content and allowed tools; "
-        "explain any issue that cannot be fixed within these capabilities.",
+        "compare alternative corrections using observed_validation, select a falsifiable "
+        "experiment, and record the actual implementation change in revision_notes. "
+        "Explain any issue that cannot be fixed within these capabilities.",
         deps=[creator, quality],
         phase="revision",
         completed=True,
@@ -1063,16 +1482,27 @@ def process_result(session, workflow, task, job):
     if task.kind in {"assessment", "reconciliation"}:
         task.accepted = result.get("recommendation") == "proceed" and not result.get("blockers")
     elif task.kind == "quality":
-        task.accepted = result.get("verdict") == "pass" and not any(
-            i["severity"] == "critical" for i in result.get("issues", [])
-        )
+        from app.quality_gate import quality_passed
+
+        task.accepted = quality_passed(result)
     task.processed = True
+    if workflow.brief.get("stage_policy"):
+        # Approved stage policy only supplies scope/inputs. Execution is shared;
+        # model proposals cannot add calls outside the owner's quoted pilot.
+        return
     coordination = CollaborationOutput.model_validate(result.get("collaboration") or {})
+    if task.specification.get("final_conflict_decision"):
+        # The final decision closes the debate; it cannot start another delegation round.
+        return
     if task.phase == "initial_assessment":
         return
     if task.kind == "quality" and not task.accepted:
         revise_product(session, workflow, task)
         return
+    if coordination.research_plan:
+        from app.research_engine import apply_research_plan
+
+        apply_research_plan(session, workflow, job, coordination.research_plan)
     if task.phase == "reconciliation" and any(
         proposal.kind not in {"research", "finance", "performance"}
         for proposal in coordination.tasks
@@ -1181,6 +1611,10 @@ def product_gate(session, workflow, task):
         )
     ):
         return False
+    from app.campaign_policy import autonomous_policy
+
+    if autonomous_policy(session, workflow):
+        return True
     approved_gates = session.scalars(
         select(Approval)
         .where(
@@ -1192,6 +1626,21 @@ def product_gate(session, workflow, task):
         .order_by(Approval.created_at.desc())
     ).all()
     root = task.specification.get("revision_of", str(task.id))
+    if workflow.brief.get("stage_policy") and any(
+        gate.payload.get("manager_job")
+        == str(next(t.job_id for t in pair if get_agent(session, t.agent_id).role == "manager"))
+        and gate.payload.get("reviewer_job")
+        == str(
+            next(
+                t.job_id
+                for t in pair
+                if get_agent(session, t.agent_id).role == "independent_reviewer"
+            )
+        )
+        and task.key == "product"
+        for gate in approved_gates
+    ):
+        return True
     if any(root in gate.payload.get("creation_tasks", []) for gate in approved_gates):
         return True
     approval = Approval(
@@ -1224,16 +1673,68 @@ def product_gate(session, workflow, task):
     return False
 
 
-def admit(session, workflow, task, settings):
+def admit(session, workflow, task, settings, *, retry_of=None):
     from app.execution import enqueue_agent
 
-    context = (
-        task.frozen_input
-        if task.phase == "initial_assessment"
-        else build_context(session, workflow, task)
-    )
-    cap = (workflow.max_cost_usd / workflow.max_steps).quantize(
-        Decimal("0.00000001"), rounding=ROUND_DOWN
+    if task.kind == "assessment" and task.phase != "initial_assessment" and not retry_of:
+        current_evidence = evidence_fingerprint(session, workflow)
+        previous = [
+            other
+            for other in tasks_for(session, workflow)
+            if other.id != task.id
+            and other.agent_id == task.agent_id
+            and other.kind == "assessment"
+            and other.status == "succeeded"
+        ]
+        if previous and previous[-1].specification.get("evidence_hash") == current_evidence:
+            error = DomainError("new_evidence_required", 409)
+            error.evidence_hash = current_evidence
+            raise error
+    if task.kind == "assessment" and task.phase != "initial_assessment":
+        task.specification = {
+            **task.specification,
+            "evidence_hash": evidence_fingerprint(session, workflow),
+        }
+
+    if (
+        session.scalar(
+            select(func.count())
+            .select_from(Job)
+            .where(Job.execution_snapshot["workflow_id"].astext == str(workflow.id))
+        )
+        >= workflow.max_steps
+    ):
+        raise DomainError("workflow_step_limit", 403)
+
+    context = build_context(session, workflow, task)
+    cap = Decimal(context["coordination"]["remaining_cost_usd"])
+    from app.campaign_policy import for_workflow, policy, portfolio
+
+    campaign_id = for_workflow(session, workflow.id)
+    account_keys = ["system", f"agent:{task.agent_id}"]
+    if campaign_id:
+        cap = min(cap, policy(portfolio(session, campaign_id)).max_job_cost_usd)
+        account_keys.append(f"campaign:{campaign_id}")
+    for account in session.scalars(
+        select(BudgetAccount).where(BudgetAccount.key.in_(account_keys))
+    ):
+        limit = (
+            min(account.limit_usd, settings.api_budget)
+            if account.key == "system"
+            else account.limit_usd
+        )
+        cap = min(cap, max(Decimal("0"), limit - account.spent_usd - account.held_usd))
+        if account.blocked:
+            cap = Decimal("0")
+    if task.phase == "initial_assessment":
+        context = enrich_input(session, workflow, task, context, None)
+    step = next(
+        (
+            item
+            for item in workflow.brief.get("pilot_plan", {}).get("quote", {}).get("steps", [])
+            if item["phase"] == task.key
+        ),
+        None,
     )
     request = AgentJobCreate(
         agent_id=task.agent_id,
@@ -1243,10 +1744,11 @@ def admit(session, workflow, task, settings):
         change_variant=workflow.brief.get("change_variant", "candidate"),
         text=json.dumps(context, ensure_ascii=False),
         provider=workflow.provider,
-        complexity=task.specification.get("complexity", 1),
+        complexity=step["complexity"] if step else task.specification.get("complexity", 1),
         required_competencies=task.specification.get("required_competencies", []),
-        max_cost_usd=cap,
-        max_output_tokens=4096,
+        max_cost_usd=min(Decimal(step["upper_per_job_usd"]), cap) if step else cap,
+        max_input_tokens=step["max_input_tokens"] if step else None,
+        max_output_tokens=step["max_output_tokens"] if step else 4096,
         max_attempts=1,
         workflow_id=str(workflow.id),
         stage=task.key,
@@ -1256,10 +1758,31 @@ def admit(session, workflow, task, settings):
         ),
     )
     job, _ = enqueue_agent(
-        session, request, f"team:{workflow.id}:{task.id}", settings, team_task=task
+        session,
+        request,
+        f"team:{workflow.id}:{task.id}:retry:{retry_of}"
+        if retry_of
+        else f"team:{workflow.id}:{task.id}",
+        settings,
+        team_task=task,
+        authorized_pilot=bool(workflow.brief.get("pilot_profile")),
     )
+    if step and not retry_of:
+        from app.pilot_campaign import authorize_job
+
+        authorize_job(session, workflow, job, step)
     task.job_id, task.status = job.id, "submitted"
-    session.add(WorkflowStage(workflow_id=workflow.id, stage=task.key, job_id=job.id))
+    if retry_of:
+        stage = session.scalar(
+            select(WorkflowStage)
+            .where(WorkflowStage.workflow_id == workflow.id, WorkflowStage.stage == task.key)
+            .with_for_update()
+        )
+        if not stage or stage.job_id != retry_of:
+            raise DomainError("retry_stage_changed", 409)
+        stage.job_id = job.id
+    else:
+        session.add(WorkflowStage(workflow_id=workflow.id, stage=task.key, job_id=job.id))
     for edge, previous in dependencies(session, task):
         audit(
             session,
@@ -1297,6 +1820,14 @@ def validate_task_execution(session, job):
     ):
         raise DomainError("workflow_not_executable", 403)
     if task.kind == "creation":
+        from app.campaign_policy import autonomous_policy
+
+        if autonomous_policy(session, workflow):
+            if not product_gate(session, workflow, task):
+                raise DomainError("reviewer_veto_pending", 403)
+            if task.revision > workflow.brief.get("max_revision_rounds", 2):
+                raise DomainError("product_revision_limit", 403)
+            return
         if session.scalar(
             select(TaskConflict.id).where(
                 TaskConflict.workflow_id == task.workflow_id, TaskConflict.status != "resolved"
@@ -1311,6 +1842,10 @@ def validate_task_execution(session, job):
                 Approval.expires_at > func.now(),
             )
         ).all()
+        if workflow.brief.get("stage_policy") and task.key == "product":
+            if not product_gate(session, workflow, task):
+                raise DomainError("product_approval_required", 403)
+            return
         root = task.specification.get("revision_of", str(task.id))
         if not any(
             root in gate.payload.get("creation_tasks", [])
@@ -1326,6 +1861,15 @@ def advance_adaptive(session, workflow, settings):
         workflow.status, workflow.error_code = "failed", "workflow_deadline"
         return
     tasks = tasks_for(session, workflow)
+    if workflow.brief.get("stage_policy"):
+        sync_stage_policy(session, workflow, settings)
+        if workflow.status != "running":
+            for task in tasks_for(session, workflow):
+                job = session.get(Job, task.job_id) if task.job_id else None
+                if job and job.status == "succeeded" and not task.processed:
+                    process_result(session, workflow, task, job)
+            return
+        tasks = tasks_for(session, workflow)
     if not tasks:
         create_internal(
             session,
@@ -1347,6 +1891,23 @@ def advance_adaptive(session, workflow, settings):
             except DomainError as exc:
                 escalate(session, workflow, exc.code)
         elif job.status == "failed":
+            from app.campaign_policy import autonomous_policy
+            from app.workflow_controls import repairable_response, retry
+
+            config = autonomous_policy(session, workflow)
+            if repairable_response(config, task, job):
+                if session.scalar(
+                    select(Job.id)
+                    .where(
+                        Job.execution_snapshot["workflow_id"].astext == str(workflow.id),
+                        Job.status == "running",
+                    )
+                    .limit(1)
+                ):
+                    return
+                with session.begin_nested():
+                    retry(session, workflow, job, settings, automatic=True)
+                continue
             task.status, task.processed = "failed", True
             remember(
                 session,
@@ -1369,14 +1930,28 @@ def advance_adaptive(session, workflow, settings):
             return
     session.flush()
     pair = first_pair(session, workflow)
+    from app.research_engine import collection_pending
+
+    if collection_pending(session, workflow):
+        return
     freeze_pair(session, workflow, pair)
-    if len(pair) == 2 and all(t.status == "succeeded" for t in pair):
+    if (
+        not workflow.brief.get("stage_policy")
+        and len(pair) == 2
+        and all(t.status == "succeeded" for t in pair)
+    ):
         for task in pair:
             if task.specification.get("initial_actions_processed"):
                 continue
             coordination = CollaborationOutput.model_validate(
                 task_result(session, task).get("collaboration") or {}
             )
+            if coordination.research_plan:
+                from app.research_engine import apply_research_plan
+
+                apply_research_plan(
+                    session, workflow, session.get(Job, task.job_id), coordination.research_plan
+                )
             if any(
                 p.kind not in {"research", "finance", "performance"} for p in coordination.tasks
             ):
@@ -1393,7 +1968,10 @@ def advance_adaptive(session, workflow, settings):
                     f"job:{task.job_id}:message:{index}",
                 )
             task.specification = {**task.specification, "initial_actions_processed": True}
-    handle_conflict(session, workflow, pair)
+    if collection_pending(session, workflow):
+        return
+    if not workflow.brief.get("stage_policy"):
+        handle_conflict(session, workflow, pair)
     for conflict in session.scalars(
         select(TaskConflict).where(
             TaskConflict.workflow_id == workflow.id,
@@ -1427,7 +2005,9 @@ def advance_adaptive(session, workflow, settings):
     if workflow.status != "running":
         return
     tasks = tasks_for(session, workflow)
-    jobs = [session.get(Job, task.job_id) for task in tasks if task.job_id]
+    jobs = session.scalars(
+        select(Job).where(Job.execution_snapshot["workflow_id"].astext == str(workflow.id))
+    ).all()
     known_cost = session.scalar(
         select(func.coalesce(func.sum(CostEntry.amount), 0))
         .join(Run, Run.id == CostEntry.run_id)
@@ -1462,12 +2042,32 @@ def advance_adaptive(session, workflow, settings):
             with session.begin_nested():
                 admit(session, workflow, task, settings)
         except DomainError as exc:
+            if getattr(exc, "routing_diagnostics", None):
+                workflow.brief = {
+                    **workflow.brief,
+                    "execution_blocker": exc.routing_diagnostics,
+                }
+            if exc.code == "new_evidence_required":
+                task.specification = {
+                    **task.specification,
+                    "awaiting_evidence_hash": exc.evidence_hash,
+                }
+                from app.campaign_policy import autonomous_policy
+
+                workflow.status, workflow.error_code = (
+                    "stopped" if autonomous_policy(session, workflow) else "paused",
+                    exc.code,
+                )
+                return
             escalate(session, workflow, exc.code)
             return
     session.flush()
     if workflow.status != "running":
         return
     tasks = tasks_for(session, workflow)
+    if workflow.brief.get("stage_policy"):
+        # The policy will expose the next bounded stage on the following tick.
+        return
     if any(t.status == "submitted" for t in tasks):
         return
     if any(t.status == "pending" for t in tasks):

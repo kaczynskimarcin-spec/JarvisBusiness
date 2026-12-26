@@ -51,6 +51,16 @@ def prepare_visual(session, artifact_id):
     artifact = session.get(Artifact, uuid.UUID(str(artifact_id)))
     raw = artifact.manifest.get("generation") or {}
     criteria = ((raw.get("design_brief") or {}).get("checks") or {}).get("visual_criteria", [])
+    criteria = list(
+        dict.fromkeys(
+            criteria
+            + [
+                item["requirement"]
+                for item in (raw.get("design_brief") or {}).get("criteria", [])
+                if item["verification"] == "visual" and item["required"]
+            ]
+        )
+    )
     if not criteria:
         return {"required": False, "criteria": [], "images": []}
     files = session.scalars(

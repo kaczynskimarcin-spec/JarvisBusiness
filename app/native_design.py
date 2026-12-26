@@ -18,6 +18,14 @@ def cadquery_design(design):
             shape = cq.Workplane("XY").cylinder(size[2], size[0] / 2, centered=(True, True, False))
         elif op == "sphere":
             shape = cq.Workplane("XY").sphere(size[0] / 2)
+        elif op == "cone":
+            shape = (
+                cq.Workplane("XY").cylinder(size[2], size[0] / 2, centered=(True, True, False))
+                if size[0] == size[1]
+                else cq.Workplane("XY").newObject(
+                    [cq.Solid.makeCone(size[0] / 2, size[1] / 2, size[2])]
+                )
+            )
         else:
             shape = solids[node["inputs"][0]]
             for key in node["inputs"][1:]:
@@ -54,9 +62,13 @@ def blender_design(design):
         elif op == "sphere":
             bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, radius=size[0] / 2)
             obj = bpy.context.object
-        elif op == "cylinder":
-            bpy.ops.mesh.primitive_cylinder_add(
-                vertices=32, radius=size[0] / 2, depth=size[2], location=(0, 0, size[2] / 2)
+        elif op in {"cylinder", "cone"}:
+            bpy.ops.mesh.primitive_cone_add(
+                vertices=32,
+                radius1=size[0] / 2,
+                radius2=size[1 if op == "cone" else 0] / 2,
+                depth=size[2],
+                location=(0, 0, size[2] / 2),
             )
             obj = bpy.context.object
         else:

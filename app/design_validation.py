@@ -38,8 +38,9 @@ def validate_dynamic_file(name, content, raw):
                 nondegenerate=all(value > 0 for value in extents),
                 bounded_extent=max(extents) <= 2000,
                 complexity=len(mesh.faces) <= 50000,
-                positive_volume=math.isfinite(mesh.volume)
-                and mesh.volume > acceptance.min_volume_mm3,
+                positive_volume=bool(
+                    math.isfinite(mesh.volume) and mesh.volume > acceptance.min_volume_mm3
+                ),
             )
             if acceptance.watertight:
                 checks.update(
@@ -143,7 +144,9 @@ def validate_dynamic_file(name, content, raw):
             )
             text = unescape(re.sub(r"<[^>]+>", " ", content.decode("utf-8")))
         elif name == "design.json":
-            checks["design_matches"] = json.loads(content) == spec.design.model_dump(mode="json")
+            from app.product_design import ProductDesign
+
+            checks["design_matches"] = ProductDesign.model_validate_json(content) == spec.design
         elif name == "workflow.n8n.json":
             from app.dynamic_products import workflow_files
 

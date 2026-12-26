@@ -90,6 +90,31 @@ def seed(session):
                         price_valid_until=datetime.fromisoformat(models["price_valid_until"]),
                     )
                 )
+    # Test routes are separate and disabled until explicitly authorized by the owner.
+    policy = load_config("routing_policy.json")
+    if policy.get("active_profile") == "test":
+        model = models["models"][policy["test_profile"]["model_profile"]]
+        for spec in team:
+            route_id = f"{spec['id']}.test.openai.3"
+            if session.get(ModelRoute, route_id) is None:
+                session.add(
+                    ModelRoute(
+                        id=route_id,
+                        role=spec["role"],
+                        provider="openai",
+                        model=model["id"],
+                        complexity=3,
+                        input_per_million=model["input"],
+                        cached_input_per_million=model["cached"],
+                        output_per_million=model["output"],
+                        max_input_tokens=limits.get("paid_input_tokens", 65536),
+                        max_output_tokens=limits.get("role_output_tokens", {}).get(
+                            spec["role"], 4096
+                        ),
+                        enabled=False,
+                        price_valid_until=datetime.fromisoformat(models["price_valid_until"]),
+                    )
+                )
     # Register alternatives as disabled candidates; never change existing routes or authority.
     policy = load_config("routing_policy.json")
     roles = load_config("capabilities.json")["roles"]

@@ -2,7 +2,7 @@
 
 import httpx2
 
-from app.role_contracts import output_contract
+from app.product_response import bind_response, response_contract
 
 
 class OllamaProvider:
@@ -20,7 +20,7 @@ class OllamaProvider:
         self.client = http_client or httpx2.Client(trust_env=False, timeout=30)
 
     def execute(self, snapshot, text, key):
-        contract = output_contract(snapshot["role"])
+        contract = response_contract(snapshot["role"], text)
         response = self.client.post(
             self.base_url + "/api/generate",
             json={
@@ -37,7 +37,7 @@ class OllamaProvider:
         result = contract.model_validate_json(body["response"])
         return {
             "status": "succeeded",
-            "result": result.model_dump(),
+            "result": bind_response(result, text),
             "billing": "known",
             "usage": {
                 "input_tokens": body.get("prompt_eval_count", 0),

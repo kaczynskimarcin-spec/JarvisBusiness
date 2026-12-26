@@ -66,7 +66,7 @@ def _child(
                     provider.close()
             outcome["adapter_seconds"] = round(time.monotonic() - response_started, 6)
             outcome["provider_status"] = outcome["status"]
-            from app.product_factory import prepare_product
+            from app.product_engine import prepare_product
 
             try:
                 connection.send(

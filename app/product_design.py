@@ -63,6 +63,14 @@ class AcceptanceChecks(StrictModel):
         return self
 
 
+class ProductCriterion(StrictModel):
+    id: Name
+    dimension: Literal["purpose", "functionality", "usability", "aesthetics"]
+    requirement: str = Field(min_length=10, max_length=300)
+    verification: Literal["design_review", "file_check", "measurement", "visual", "physical"]
+    required: bool = True
+
+
 class DesignBrief(StrictModel):
     goal: str = Field(min_length=10, max_length=1600)
     customer: str = Field(min_length=3, max_length=300)
@@ -70,9 +78,12 @@ class DesignBrief(StrictModel):
     checks: AcceptanceChecks = Field(default_factory=AcceptanceChecks)
     allowed_adapters: list[str] = Field(default_factory=list, max_length=8)
     max_revision_rounds: int = Field(default=2, ge=0, le=3)
+    criteria: list[ProductCriterion] = Field(default_factory=list, max_length=8)
 
     @model_validator(mode="after")
     def bounded(self):
+        if len({item.id for item in self.criteria}) != len(self.criteria):
+            raise ValueError("Duplicate product criterion")
         if any(not item or len(item) > 300 for item in self.constraints):
             raise ValueError("Design constraints must be bounded")
         return self
@@ -80,7 +91,7 @@ class DesignBrief(StrictModel):
 
 class SolidNode(StrictModel):
     id: Name
-    operation: Literal["box", "cylinder", "sphere", "union", "difference", "intersection"]
+    operation: Literal["box", "cylinder", "cone", "sphere", "union", "difference", "intersection"]
     inputs: list[Name] = Field(default_factory=list, max_length=4)
     size_mm: list[Size] = Field(default_factory=lambda: [10, 10, 10], min_length=3, max_length=3)
     position_mm: list[Number] = Field(default_factory=lambda: [0, 0, 0], min_length=3, max_length=3)
@@ -99,7 +110,7 @@ class SolidDesign(StrictModel):
         for node in self.nodes:
             if node.id in depths or any(key not in depths for key in node.inputs):
                 raise ValueError("Solid nodes must form a unique topologically ordered DAG")
-            primitive = node.operation in {"box", "cylinder", "sphere"}
+            primitive = node.operation in {"box", "cylinder", "cone", "sphere"}
             if (primitive and node.inputs) or (not primitive and len(node.inputs) < 2):
                 raise ValueError("Invalid operand count")
             depths[node.id] = 1 + max((depths[key] for key in node.inputs), default=0)
@@ -169,8 +180,19 @@ class WorkflowRecord(StrictModel):
     fields: list[WorkflowLiteral] = Field(min_length=1, max_length=12)
 
 
+class ProductConcept(StrictModel):
+    id: Name
+    approach: str = Field(min_length=10, max_length=350)
+    adapters: list[Name] = Field(min_length=1, max_length=3)
+    tradeoff: str = Field(min_length=10, max_length=250)
+    test: str = Field(min_length=10, max_length=250)
+
+
 class ProductDesign(StrictModel):
     rationale: str = Field(min_length=10, max_length=1000)
+    concepts: list[ProductConcept] = Field(default_factory=list, max_length=3)
+    selected_concept: Name | None = None
+    revision_notes: list[str] = Field(default_factory=list, max_length=8)
     preferred_adapters: list[Name] = Field(default_factory=list, max_length=8)
     solid: SolidDesign | None = None
     sheet: SheetDesign | None = None
@@ -180,6 +202,15 @@ class ProductDesign(StrictModel):
 
     @model_validator(mode="after")
     def literal_workflow(self):
+        ids = {item.id for item in self.concepts}
+        if (
+            len(ids) != len(self.concepts)
+            or (self.concepts and (len(self.concepts) < 2 or self.selected_concept not in ids))
+            or (not self.concepts and self.selected_concept is not None)
+        ):
+            raise ValueError("Compare at least two unique concepts and select one")
+        if any(not item or len(item) > 400 for item in self.revision_notes):
+            raise ValueError("Revision notes must be bounded")
         for stage in self.workflow_stages:
             if len({item.name for item in stage.fields}) != len(stage.fields) or any(
                 any(token in item.value for token in ("{{", "}}", "=", "sk-proj-"))

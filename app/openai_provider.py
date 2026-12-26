@@ -6,12 +6,38 @@ import httpx2
 import openai
 from pydantic import ValidationError
 
-from app.agent_schemas import structured_schema
-from app.role_contracts import output_contract
+from app.agent_schemas import evidence_bound_schema, structured_schema
+from app.product_response import bind_response, response_contract
 
 
 def strict_schema(schema):
     return structured_schema(schema)
+
+
+def validation_diagnostics(error, contract):
+    """Keep schema locations and error codes, never model values or validator messages."""
+    fields = set()
+
+    def collect(node):
+        if isinstance(node, dict):
+            fields.update(node.get("properties", {}))
+            for value in node.values():
+                collect(value)
+        elif isinstance(node, list):
+            for value in node:
+                collect(value)
+
+    collect(contract.model_json_schema())
+    return [
+        {
+            "type": item["type"],
+            "location": [
+                part if isinstance(part, int) or part in fields else "<field>"
+                for part in item["loc"][:12]
+            ],
+        }
+        for item in error.errors(include_input=False, include_context=False, include_url=False)[:8]
+    ]
 
 
 class OpenAIProvider:
@@ -27,7 +53,7 @@ class OpenAIProvider:
         )
 
     def execute(self, snapshot, text, key, *, images=None):
-        contract = output_contract(snapshot["role"])
+        contract = response_contract(snapshot["role"], text)
         options = {}
         if snapshot["route"].get("reasoning_effort"):
             options["reasoning"] = {"effort": snapshot["route"]["reasoning_effort"]}
@@ -61,7 +87,9 @@ class OpenAIProvider:
                         "type": "json_schema",
                         "name": "agent_result",
                         "strict": True,
-                        "schema": strict_schema(contract.model_json_schema()),
+                        "schema": strict_schema(
+                            evidence_bound_schema(contract.model_json_schema(), text)
+                        ),
                     }
                 },
                 max_output_tokens=snapshot["route"]["max_output_tokens"],
@@ -129,6 +157,13 @@ class OpenAIProvider:
             "retryable": False,
             "response_id": response.id,
             "resolved_model": response.model,
+            "provider_diagnostics": {
+                "response_status": response.status
+                if response.status
+                in {"completed", "incomplete", "failed", "cancelled", "queued", "in_progress"}
+                else "unknown",
+                "max_output_tokens": snapshot["route"]["max_output_tokens"],
+            },
         }
         if any(
             getattr(part, "type", None) == "refusal"
@@ -138,15 +173,29 @@ class OpenAIProvider:
         ):
             return {**outcome, "error_code": "openai_refusal"}
         if response.status != "completed":
+            reason = getattr(response.incomplete_details, "reason", None)
+            if reason in {"max_output_tokens", "content_filter"}:
+                outcome["provider_diagnostics"]["incomplete_reason"] = reason
             return {**outcome, "error_code": "openai_incomplete"}
         try:
             output = contract.model_validate_json(response.output_text)
-        except (ValidationError, ValueError):
+            result = bind_response(output, text)
+        except ValidationError as exc:
+            errors = validation_diagnostics(exc, contract)
+            outcome["provider_diagnostics"].update(
+                validation_stage="json"
+                if any(error["type"] == "json_invalid" for error in errors)
+                else "contract",
+                validation_errors=errors,
+            )
+            return {**outcome, "error_code": "invalid_structured_output"}
+        except ValueError:
+            outcome["provider_diagnostics"]["validation_stage"] = "contract_value"
             return {**outcome, "error_code": "invalid_structured_output"}
         return {
             **outcome,
             "status": "succeeded",
-            "result": output.model_dump(mode="json"),
+            "result": result,
             "visual_reviewed": bool(images),
         }
 

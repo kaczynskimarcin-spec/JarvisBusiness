@@ -20,6 +20,57 @@ class ResearchSeed(StrictModel):
     category: Category = "utility_3d"
 
 
+class EvidenceQuestion(StrictModel):
+    hypothesis_key: str | None = Field(default=None, pattern=r"^[a-z][a-z0-9_-]{0,23}$")
+    category: Category | None = None
+    gap: Literal[
+        "need",
+        "competition",
+        "pricing",
+        "payment",
+        "trend",
+        "counterevidence",
+        "customer",
+        "economics",
+    ]
+    query: str = Field(min_length=3, max_length=128)
+    adapter: str = Field(min_length=2, max_length=64)
+    rationale: str = Field(min_length=10, max_length=400)
+    acceptance_criterion: str = Field(min_length=10, max_length=400)
+
+
+class GroundedHypothesis(StrictModel):
+    key: str = Field(pattern=r"^[a-z][a-z0-9_-]{0,23}$")
+    candidate_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{24}$")
+    statement: str = Field(min_length=8, max_length=128)
+    category: Category
+    customer_segment: str = Field(min_length=3, max_length=200)
+    evidence_ids: list[str] = Field(min_length=1, max_length=12)
+    alternatives: list[str] = Field(default_factory=list, max_length=5)
+    falsification_criterion: str = Field(min_length=10, max_length=400)
+
+
+class EvidenceResearchPlan(StrictModel):
+    direction: Literal["continue", "pivot", "stop"]
+    reason: str = Field(min_length=10, max_length=500)
+    hypotheses: list[GroundedHypothesis] = Field(default_factory=list, max_length=5)
+    questions: list[EvidenceQuestion] = Field(default_factory=list, max_length=3)
+
+    @model_validator(mode="after")
+    def bounded_plan(self):
+        keys = [item.key for item in self.hypotheses]
+        if len(set(keys)) != len(keys) or any(
+            q.hypothesis_key not in keys if q.hypothesis_key else q.category is None
+            for q in self.questions
+        ):
+            raise ValueError("Questions require unique hypotheses in the same plan")
+        if self.direction == "stop" and self.questions:
+            raise ValueError("A stop recommendation cannot request collection")
+        if any(len(value) > 160 for h in self.hypotheses for value in h.alternatives):
+            raise ValueError("Alternative descriptions must be bounded")
+        return self
+
+
 class ResearchTargets(StrictModel):
     discovery: int = Field(ge=1, le=100)
     deep_analysis: int = Field(ge=1, le=10)
@@ -35,7 +86,20 @@ class ResearchTargets(StrictModel):
 class PortfolioCreate(StrictModel):
     targets: ResearchTargets | None = None
     title: str = Field(min_length=3, max_length=128)
-    seeds: list[ResearchSeed] = Field(min_length=1, max_length=10)
+    seeds: list[ResearchSeed] = Field(default_factory=list, max_length=10)
+    objective: str = Field(default="", max_length=1000)
+    categories: list[Category] = Field(
+        default_factory=lambda: [
+            "utility_3d",
+            "template",
+            "document",
+            "graphic",
+            "automation",
+            "photography",
+        ],
+        min_length=1,
+        max_length=6,
+    )
     adapters: list[str] = Field(
         default_factory=lambda: [
             "hn",
@@ -57,6 +121,8 @@ class PortfolioCreate(StrictModel):
 
     @model_validator(mode="after")
     def economic_keys(self):
+        if not self.seeds and len(self.objective.strip()) < 10:
+            raise ValueError("Provide a research objective or optional exploration seeds")
         if any(not re.fullmatch(r"[0-9a-f]{24}", key) for key in self.economics):
             raise ValueError("Economic profiles must be keyed by candidate_id")
         return self

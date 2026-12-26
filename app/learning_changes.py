@@ -128,6 +128,9 @@ def compile_patch(plan, agent):
 
 def persist_change(session, job, index, raw):
     plan = ImprovementPlan.model_validate(raw)
+    simulation = job.execution_snapshot["route"][
+        "provider"
+    ] == "mock" or job.execution_snapshot.get("integration_test", False)
     if plan.scope == "instructions":
         return  # Existing PromptVersion/LearningProposal pipeline remains canonical.
     agent = session.get(Agent, plan.target)
@@ -165,13 +168,11 @@ def persist_change(session, job, index, raw):
             "active": False,
             "review_verdict": "pending",
             "evaluation": {},
-            "record_state": "simulation"
-            if job.execution_snapshot["route"]["provider"] == "mock"
-            else "hypothesis",
+            "record_state": "simulation" if simulation else "hypothesis",
         },
         job=job,
         agent_id=job.agent_id,
-        simulation=job.execution_snapshot["route"]["provider"] == "mock",
+        simulation=simulation,
     )
 
 
