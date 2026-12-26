@@ -201,7 +201,8 @@ def test_product_queue_real_child_files_downloads_previews_and_acceptance(
             )
             context = json.loads(quality_job.payload["text"])
             assert context["artifact_qa"]["file_count"] == 15
-            assert len(quality_job.payload["text"].encode()) < 5000
+            # The dossier carries per-file hashes, checks and measurements for all 15 files.
+            assert len(quality_job.payload["text"].encode()) < 9216
         for file in product["files"]:
             path = f"/v1/products/{artifact_id}/files/{file['id']}"
             response = client.get(path, headers=headers)
