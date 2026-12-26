@@ -244,3 +244,16 @@ nie aktywowano zgód ani promptów w bazie i nie wykonano commita.
   oraz optymalizacja na podstawie rzeczywistej sprzedaży. Wdrożenie kampanii i adapterów
   opisane jako planowane; bez przebudowy infrastruktury i zgody na wydatki.
 - **0.1, 2026-12-21:** pierwotna specyfikacja operacyjna; pełna treść zachowana w Git.
+
+## Odpowiedzi modelu: schemat, błędy i jedna naprawa — 2026-12-26
+
+- Każde zapytanie OpenAI używa Structured Outputs (`json_schema`, `strict: true`).
+  Schemat wiąże też źródła, adaptery, agentów i kategorię pytania z danymi zadania.
+- Przyczyna `invalid_structured_output` obu ostatnich kampanii Luna: bez źródeł schemat
+  zabraniał hipotez, ale dopuszczał pytania, które walidator planu zawsze odrzucał.
+- Odpowiedź ucięta (`openai_incomplete`), niezgodna z kontraktem lub z regułą grafu zadań
+  dostaje najwyżej jedną automatyczną naprawę na zadanie, tylko w kampanii autonomicznej
+  i po rozliczeniu kosztu. Model otrzymuje złamaną regułę, bez treści odpowiedzi.
+- Naprawa ponownie przechodzi limity zadania, agenta, kampanii i systemu. Gdy rezerwacja
+  się nie mieści, zapytanie nie jest wysyłane, a kampania kończy się błędem.
+- Niepewny koszt nigdy nie jest ponawiany. Dowód offline: `tests/test_luna_campaign.py`.
