@@ -16,7 +16,7 @@ from app.routing_baseline import profile_order
 @pytest.mark.parametrize("phase", ["initial_assessment", "reconciliation", "standalone"])
 def test_critical_manager_cannot_be_downgraded_by_learning(phase):
     order, primary = profile_order(
-        load_config("routing_policy.json"),
+        {**load_config("routing_policy.json"), "active_profile": "balanced"},
         "manager",
         2,
         phase,
@@ -28,6 +28,7 @@ def test_critical_manager_cannot_be_downgraded_by_learning(phase):
 
 def test_routine_manager_and_complex_marketing_use_analysis():
     policy = load_config("routing_policy.json")
+    policy["active_profile"] = "balanced"
     assert profile_order(policy, "manager", 2, "planning", {})[0][0] == "analysis"
     assert profile_order(policy, "marketing", 2, "work", {})[0][0] == "analysis"
     assert profile_order(policy, "independent_reviewer", 3, "work", {})[0] == ["decision"]

@@ -17,7 +17,7 @@ from app.errors import DomainError
 from app.execution import enqueue_agent
 from app.main import create_app
 from app.mock_agents import execute
-from app.models import Agent, Approval, Artifact, ArtifactFile, CostEntry, Job
+from app.models import Agent, Approval, Artifact, ArtifactFile, CostEntry, Job, ModelRoute
 from app.product_factory import build_files, capabilities, prepare_product
 from app.product_specs import ProductSpec
 from app.product_validation import validate_bundle, validate_file, validate_workflow
@@ -113,13 +113,10 @@ def test_real_native_tools_create_equivalent_closed_trays_and_render():
 
 
 def test_missing_tool_is_an_explicit_failure(monkeypatch):
-    capabilities.cache_clear()
-    monkeypatch.setattr("app.product_factory.shutil.which", lambda name: None)
-    try:
-        with pytest.raises(DomainError, match="product_tool_unavailable_openscad"):
-            build_files(sample_product(), ProductSpec(formats=["openscad"]))
-    finally:
-        capabilities.cache_clear()
+    monkeypatch.setattr("app.product_sandbox.shutil.which", lambda name: None)
+    assert not capabilities()["openscad"]["available"]
+    with pytest.raises(DomainError, match="product_tool_unavailable"):
+        build_files(sample_product(), ProductSpec(formats=["openscad"]))
 
 
 def create_product(factory, settings, formats=None, child=False):
@@ -374,10 +371,13 @@ def test_business_workflow_passes_recipe_to_creator_and_quality(factory, setting
 
     with factory.begin() as s:
         seed(s)
+        for route in s.scalars(select(ModelRoute).where(ModelRoute.provider == "mock")):
+            route.max_input_tokens = 65536
         workflow = create_workflow(
             s,
             WorkflowCreate(
                 title="Original recipe workflow",
+                orchestration="legacy",
                 niches=["desk organizers"],
                 generation=ProductSpec(formats=["xlsx", "pdf", "n8n"]),
             ),

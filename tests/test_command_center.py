@@ -14,7 +14,7 @@ from app.command_center import snapshot
 from app.execution import enqueue_agent
 from app.main import create_app
 from app.mock_agents import execute
-from app.models import AuditEvent, Job, WorkerHeartbeat, Workflow, WorkflowStage
+from app.models import AuditEvent, Job, ModelRoute, WorkerHeartbeat, Workflow, WorkflowStage
 from app.queue import claim_job, finish_job
 from app.telemetry import campaign_handoffs, worker_heartbeat
 from app.workflow_schemas import WorkflowCreate
@@ -135,9 +135,15 @@ def test_worker_telemetry_expiry_stop_and_upsert(factory, settings):
 def test_real_mock_workflow_emits_transactional_handoffs_without_anchoring(factory, settings):
     with factory.begin() as s:
         seed(s)
+        # Full artifact/QA receipts now exceed the old 16 KiB mock fixture.
+        # This test covers telemetry, retaining the normal bounded 64 KiB admission.
+        for route in s.scalars(select(ModelRoute).where(ModelRoute.provider == "mock")):
+            route.max_input_tokens = 65536
         workflow = create_workflow(
             s,
-            WorkflowCreate(title="Telemetry software test", niches=["ui test"]),
+            WorkflowCreate(
+                title="Telemetry software test", niches=["ui test"], orchestration="legacy"
+            ),
             "telemetry-workflow",
         )
         workflow_id = workflow.id
@@ -169,7 +175,10 @@ def test_real_mock_workflow_emits_transactional_handoffs_without_anchoring(facto
             assert finish_job(factory, claim, execute(claim.snapshot, claim.payload["text"]))
     with factory() as s:
         workflow = s.get(Workflow, workflow_id)
-        assert workflow.status == "completed"
+        assert workflow.status == "completed", (
+            workflow.error_code,
+            [(j.status, j.error_code, j.agent_id) for j in s.scalars(select(Job))],
+        )
         handoffs = s.scalars(select(AuditEvent).where(AuditEvent.event == "agent.handoff")).all()
         assert handoffs
         ids = {e.id for e in handoffs}

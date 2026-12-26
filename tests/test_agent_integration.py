@@ -42,6 +42,8 @@ pytestmark = pytest.mark.integration
 def team(factory):
     with factory.begin() as s:
         seed(s)
+        for route in s.scalars(select(ModelRoute).where(ModelRoute.provider == "mock")):
+            route.max_input_tokens = 65536  # Match TEST capacity for offline handoffs.
     return factory
 
 
@@ -58,10 +60,12 @@ def submit(factory, settings, provider="mock", **kwargs):
 
 def test_registry_bootstrap_idempotent(team):
     with team.begin() as s:
+        routes = set(s.scalars(select(ModelRoute.id)))
         seed(s)
         assert s.scalar(select(func.count()).select_from(Agent)) == 9
         assert s.scalar(select(func.count()).select_from(PromptVersion)) == 9
-        assert s.scalar(select(func.count()).select_from(ModelRoute)) == 54
+        assert set(s.scalars(select(ModelRoute.id))) == routes
+        assert len([key for key in routes if ".mock." in key]) == 27
 
 
 def test_persistent_memory_is_scoped_bounded_and_replay_stable(team, settings):
@@ -262,7 +266,9 @@ def test_full_team_workflow_and_independence(team, settings):
     with team.begin() as s:
         workflow = create_workflow(
             s,
-            WorkflowCreate(title="Original workbook", niches=["templates", "Templates"]),
+            WorkflowCreate(
+                title="Original workbook", niches=["templates", "Templates"], orchestration="legacy"
+            ),
             "team-e2e",
         )
         workflow_id = workflow.id

@@ -101,6 +101,8 @@ def test_strategy_sync_is_versioned_idempotent_and_preserves_runtime_policy(
 def test_strategy_prompts_fit_existing_routes_after_repeated_workflows(factory, settings):
     with factory.begin() as s:
         seed(s)
+        for route in s.scalars(select(ModelRoute).where(ModelRoute.provider == "mock")):
+            route.max_input_tokens = 65536
     for iteration in range(3):
         with factory.begin() as s:
             workflow = create_workflow(
@@ -108,6 +110,7 @@ def test_strategy_prompts_fit_existing_routes_after_repeated_workflows(factory, 
                 WorkflowCreate(
                     title="Acceptance: original workbook",
                     niches=["photography workflows", "freelancer worksheets"],
+                    orchestration="legacy",
                 ),
                 f"strategy-history-{iteration}",
             )

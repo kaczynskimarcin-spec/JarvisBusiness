@@ -60,7 +60,7 @@ def factory(pg_engine):
             text(
                 "TRUNCATE jobs, runs, effect_receipts, cost_entries, audit_events, agents, "
                 "prompt_versions, model_routes, budget_accounts, approvals, workflows, "
-                "source_observations, schedules, worker_heartbeats CASCADE"
+                "source_observations, research_portfolios, schedules, worker_heartbeats CASCADE"
             )
         )
     return session_factory(pg_engine)

@@ -200,6 +200,7 @@ def prepared():
         "quote": quote,
         "sources_sha256": digest([]),
         "catalog_sha256": digest(catalog),
+        "routing_sha256": digest(json.loads((ROOT / "config/routing_policy.json").read_text())),
     }
     args = SimpleNamespace(
         approved_limit_pln=Decimal(10),
@@ -309,7 +310,7 @@ def test_campaign_inputs_fit_existing_routes_without_mock_memory(factory, settin
         payloads = []
         for agent_id in ("manager", "independent-reviewer"):
             s.get(Agent, agent_id).task_limit_usd = Decimal(2)
-            s.get(ModelRoute, agent_id + ".openai.3").enabled = True
+            s.get(ModelRoute, agent_id + ".test.openai.3").enabled = True
             job, _ = enqueue_agent(
                 s,
                 AgentJobCreate(
@@ -332,7 +333,7 @@ def test_campaign_inputs_fit_existing_routes_without_mock_memory(factory, settin
             ("market-research", deep_context(findings[0], sources)),
         ):
             s.get(Agent, agent_id).task_limit_usd = Decimal(2)
-            s.get(ModelRoute, agent_id + ".openai.2").enabled = True
+            s.get(ModelRoute, agent_id + ".test.openai.3").enabled = True
             job, _ = enqueue_agent(
                 s,
                 AgentJobCreate(
@@ -373,7 +374,7 @@ def test_paid_research_excludes_simulated_and_untagged_memory(factory, settings)
             )
         s.flush()
         s.get(Agent, "market-research").task_limit_usd = Decimal(2)
-        s.get(ModelRoute, "market-research.openai.2").enabled = True
+        s.get(ModelRoute, "market-research.test.openai.3").enabled = True
         job, _ = enqueue_agent(
             s,
             AgentJobCreate(
@@ -400,7 +401,7 @@ def test_campaign_dashboard_pairs_only_the_latest_openai_attempt(factory, pg_eng
         seed(s)
         for role in ("manager", "independent-reviewer"):
             s.get(Agent, role).task_limit_usd = Decimal(2)
-            s.get(ModelRoute, role + ".openai.3").enabled = True
+            s.get(ModelRoute, role + ".test.openai.3").enabled = True
         for index, (attempt, agent_id, phase, provider) in enumerate(
             [
                 ("old", "manager", "manager", "openai"),

@@ -43,8 +43,8 @@ def test_real_declarative_solid_and_exports(adapter):
                         {"id": "outer", "operation": "box", "size_mm": [40, 30, 12]},
                         {
                             "id": "cavity",
-                            "operation": "box",
-                            "size_mm": [34, 24, 12],
+                            "operation": "cone",
+                            "size_mm": [24, 18, 12],
                             "position_mm": [0, 0, 2],
                         },
                         {"id": "tray", "operation": "difference", "inputs": ["outer", "cavity"]},
@@ -70,6 +70,167 @@ def test_auto_selection_covers_glb_without_claiming_other_cad_support():
         }
     )
     assert plan_production(spec)["resolved"]["formats"] == ["blender"]
+
+
+def test_equal_diameter_cone_is_a_valid_cadquery_solid():
+    spec = ProductSpec.model_validate(
+        {
+            "formats": ["cadquery"],
+            "requirements": {"category": "utility_3d", "deliverables": ["stl"]},
+            "design_brief": {
+                "goal": "Original constant diameter support",
+                "customer": "Local fixture",
+            },
+            "design": {
+                "rationale": "Equal taper diameters must compile as a safe cylinder",
+                "solid": {
+                    "nodes": [{"id": "support", "operation": "cone", "size_mm": [20, 20, 12]}],
+                    "output": "support",
+                },
+            },
+        }
+    )
+    bundle = build_files(execute({"role": "product_creator"}, "{}")["result"], spec)
+    assert bundle["qa"]["passed"]
+
+
+def test_archived_host_source_keeps_hash_validation_after_generator_upgrade(monkeypatch, tmp_path):
+    import base64
+    import hashlib
+    from types import SimpleNamespace
+
+    spec = ProductSpec.model_validate(
+        {
+            "formats": ["cadquery"],
+            "requirements": {"category": "utility_3d", "deliverables": ["stl"]},
+            "design_brief": {
+                "goal": "Original archived utility support",
+                "customer": "Local fixture",
+            },
+            "design": {
+                "rationale": "Simple bounded original support for archive compatibility",
+                "solid": {"nodes": [{"id": "support", "operation": "box"}], "output": "support"},
+            },
+        }
+    )
+    bundle = build_files(execute({"role": "product_creator"}, "{}")["result"], spec)
+    artifact = SimpleNamespace(
+        id=uuid.uuid4(),
+        qa=bundle["qa"],
+        manifest={
+            "generation": bundle["spec"],
+            "production": {"plan": bundle["plan"], "receipt": bundle["receipt"]},
+        },
+    )
+    files = [
+        SimpleNamespace(
+            name=name,
+            content=base64.b64decode(data),
+            sha256=hashlib.sha256(base64.b64decode(data)).hexdigest(),
+            size_bytes=len(base64.b64decode(data)),
+        )
+        for name, data in bundle["files"].items()
+    ]
+    upgraded = tmp_path / "new-host-interpreter.py"
+    upgraded.write_text("# Different trusted host version; never execute archived sources\n")
+    monkeypatch.setattr("app.dynamic_products.NATIVE", upgraded)
+    monkeypatch.setattr("app.products.get_artifact", lambda *args: artifact)
+    monkeypatch.setattr("app.products.stored_files", lambda *args: files)
+    report = quality_from_storage(None, artifact.id)
+    assert report["passed"] and report["production_receipt"]
+    assert report["files"]["generate-cadquery.py"]["checks"]["archived_host_source_integrity"]
+    source = next(item for item in files if item.name == "generate-cadquery.py")
+    source.content += b"# tampering"
+    assert not quality_from_storage(None, artifact.id)["passed"]
+
+
+def test_dynamic_versions_feed_observed_results_to_creator_and_independent_quality(
+    factory, settings
+):
+    from app.execution import dispatch
+    from app.product_engine import prepare_product
+    from app.quality_gate import quality_passed
+
+    spec = ProductSpec.model_validate(
+        {
+            "selection": "auto",
+            "requirements": {"category": "graphic", "deliverables": ["svg"]},
+            "design_brief": {
+                "goal": "Create a readable workshop label graphic",
+                "customer": "Workshop organizer",
+            },
+            "design": {
+                "rationale": "Compare a compact label with a large high contrast label",
+                "concepts": [
+                    {
+                        "id": key,
+                        "approach": "Original self contained workshop label",
+                        "adapters": ["svg"],
+                        "tradeoff": "Readability versus compact size",
+                        "test": "Inspect real SVG elements and raster preview",
+                    }
+                    for key in ["compact", "large"]
+                ],
+                "selected_concept": "compact",
+                "drawing": [{"kind": "rectangle", "x": 10, "y": 10, "width": 120, "height": 40}],
+            },
+        }
+    )
+    with factory.begin() as s:
+        seed(s)
+
+    def run(role, context):
+        with factory.begin() as s:
+            job, _ = enqueue_agent(
+                s,
+                AgentJobCreate(agent_id=role, max_output_tokens=4096, text=json.dumps(context)),
+                str(uuid.uuid4()),
+                settings,
+            )
+            job_id = job.id
+        claim = claim_job(factory, "design-offline", settings=settings, only_job_id=job_id)
+        dispatch(factory, claim, settings)
+        response = execute(claim.snapshot, claim.payload["text"])
+        if role == "product-creator":
+            response["result"]["generation"] = context["generation"]
+            response = prepare_product(response, claim.snapshot, claim.payload["text"])
+        assert finish_job(factory, claim, response)
+        with factory() as s:
+            job = s.get(Job, job_id)
+            assert job.status == "succeeded", job.error_code
+            return job.result, json.loads(job.payload["text"])
+
+    first, _ = run("product-creator", {"generation": spec.model_dump(mode="json")})
+    qa, _ = run("quality", {"artifact_id": first["artifact_id"]})
+    assert quality_passed(qa) and qa["simulation"]
+    assert any(
+        row["id"] == "aesthetics" and row["verdict"] == "unverifiable"
+        for row in qa["product_review"]["criteria"]
+    )
+    revised = spec.model_dump(mode="json")
+    revised["design"]["drawing"][0]["width"] = 180
+    revised["design"]["selected_concept"] = "large"
+    revised["design"]["revision_notes"] = [
+        "Increase label width for a controlled readability trial"
+    ]
+    second, context = run(
+        "product-creator",
+        {
+            "generation": revised,
+            "parent_artifact_id": first["artifact_id"],
+            "feedback": qa,
+            "version_note": "Controlled larger-label trial",
+        },
+    )
+    assert context["feedback"]["observed_validation"]["passed"]
+    assert second["product_id"] == first["product_id"] and second["product_version"] == 2
+    qa2, context = run("quality", {"artifact_id": second["artifact_id"]})
+    assert quality_passed(qa2)
+    experiment = context["product"]["experiment"]
+    assert experiment["selected_concept"] == "large"
+    assert experiment["unbuilt_concepts"] == ["compact"]
+    assert experiment["parent_artifact_id"] == first["artifact_id"]
+    assert experiment["business_validation"] is False
 
 
 @pytest.mark.integration

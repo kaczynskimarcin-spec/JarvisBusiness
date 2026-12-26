@@ -38,7 +38,7 @@ def seed_source(session):
 
 
 def test_quote_includes_full_private_cycle_with_buffers():
-    campaign, candidates = definition()
+    campaign, candidates = definition(routing_profile="balanced")
     quote = quote_campaign(campaign, load_config("models.json"))
     assert len(candidates) == 5
     assert quote["maximum_model_requests"] == 9
@@ -60,9 +60,10 @@ def test_preparation_is_idempotent_and_cannot_enqueue_or_grant_budget(factory, s
         assert session.scalar(select(func.count()).select_from(Job)) == 0
         workflow = session.scalar(select(Workflow).where(Workflow.idempotency_key == KEY))
         assert workflow.status == "paused"
+        assert workflow.brief["max_revision_rounds"] == 3
         approval = session.get(Approval, uuid.UUID(first["approval_id"]))
         assert approval.payload["plan_hash"] == first["plan_hash"]
-        assert approval.payload["private_pilot_quote"]["proposed_limit_pln"] == "20"
+        assert approval.payload["private_pilot_quote"]["proposed_limit_pln"] == "1"
         assert check_plan(session, workflow)
 
 
@@ -184,7 +185,7 @@ def test_independent_assessments_and_final_review_precede_offer(factory, setting
             workflow_id=workflow.id,
             name="test.html",
             media_type="text/html",
-            content="<p>Test</p>",
+            content="<!doctype html><html><body><p>Test</p></body></html>",
             manifest={"simulation": True},
             qa={"passed": True},
         )
@@ -197,7 +198,7 @@ def test_independent_assessments_and_final_review_precede_offer(factory, setting
             session, workflow, jobs, done, lambda stage, context: calls.append((stage, context))
         )
         assert calls[0][0] == "quality"
-        done["quality"] = {"verdict": "pass", "issues": []}
+        done["quality"] = {"verdict": "pass", "issues": [], "file_checks": {"passed": True}}
         calls.clear()
         advance(
             session, workflow, jobs, done, lambda stage, context: calls.append((stage, context))

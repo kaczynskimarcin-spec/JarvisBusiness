@@ -154,6 +154,133 @@ def test_sdk_invalid_output_preserves_usage():
         )
     assert outcome["error_code"] == "invalid_structured_output"
     assert outcome["billing"] == "known"
+    assert outcome["provider_diagnostics"]["validation_stage"] == "contract"
+    assert outcome["provider_diagnostics"]["validation_errors"]
+
+
+@pytest.mark.parametrize("failure", ["enum", "business_rule", "invalid_json"])
+def test_reviewer_diagnostics_fail_closed_without_retry_or_content(failure):
+    result = {
+        "recommendation": "research_more",
+        "reasons": ["private-result-marker"],
+        "evidence_ids": [],
+        "confidence": "low",
+        "blockers": [],
+        "collaboration": None,
+    }
+    if failure == "enum":
+        result["recommendation"] = "private-enum-marker"
+    if failure == "business_rule":
+        result["collaboration"] = {
+            "complete": True,
+            "messages": [],
+            "tasks": [
+                {
+                    "key": "analysis",
+                    "agent_id": "market-research",
+                    "kind": "research",
+                    "goal": "private-task-marker",
+                    "depends_on": [],
+                    "acceptance_criteria": [],
+                    "complexity": 1,
+                    "required_competencies": [],
+                    "tool_choices": None,
+                    "generation": None,
+                }
+            ],
+        }
+    body = response_body(result)
+    if failure == "invalid_json":
+        body["output"][0]["content"][0]["text"] = "private-json-marker"
+    calls = []
+
+    def handle(request):
+        calls.append(request)
+        return httpx2.Response(200, json=body)
+
+    with httpx2.Client(transport=httpx2.MockTransport(handle)) as client:
+        state = snapshot()
+        state["role"] = "independent_reviewer"
+        outcome = OpenAIProvider(api_key="fake", authorized=True, http_client=client).execute(
+            state, "private-input-marker", "id"
+        )
+    assert len(calls) == 1
+    assert outcome["error_code"] == "invalid_structured_output"
+    assert outcome["retryable"] is False
+    assert outcome["billing"] == "known"
+    assert outcome["usage"]["output_tokens"] == 20
+    assert outcome["response_id"] == "resp-test"
+    assert "private-" not in json.dumps(outcome)
+    assert "result" not in outcome
+
+
+def test_provider_incomplete_diagnostics_preserve_usage_and_reason():
+    body = response_body({})
+    body.update(status="incomplete", incomplete_details={"reason": "max_output_tokens"})
+    with httpx2.Client(
+        transport=httpx2.MockTransport(lambda r: httpx2.Response(200, json=body))
+    ) as client:
+        outcome = OpenAIProvider(api_key="fake", authorized=True, http_client=client).execute(
+            snapshot(), "x", "id"
+        )
+    assert outcome["error_code"] == "openai_incomplete"
+    assert outcome["provider_diagnostics"]["incomplete_reason"] == "max_output_tokens"
+    assert outcome["billing"] == "known"
+    assert outcome["retryable"] is False
+
+
+def test_validation_diagnostics_survive_settlement_without_changing_charge(monkeypatch):
+    from decimal import Decimal
+    from types import SimpleNamespace
+
+    from app import execution
+    from app.models import CostEntry
+
+    added = []
+    charges = []
+    reservation = SimpleNamespace(call_started=True)
+    session = SimpleNamespace(get=lambda *args: reservation, add=added.append)
+    monkeypatch.setattr(
+        execution, "settle", lambda session, reservation, actual: charges.append(actual) or False
+    )
+    run = SimpleNamespace(id="run", usage={})
+    job = SimpleNamespace(
+        id="job",
+        execution_snapshot={
+            "route": {
+                "input_per_million": "8",
+                "output_per_million": "40",
+                "cached_input_per_million": "0.4",
+                "cache_write_30m_per_million": "10",
+                "cache_write_12h_per_million": "20",
+            }
+        },
+    )
+    usage = {
+        "input_tokens": 3920,
+        "output_tokens": 1000,
+        "cached_input_tokens": 0,
+        "cache_write_tokens": 2769,
+        "cache_write_30m_tokens": 2769,
+        "cache_write_12h_tokens": 0,
+        "reasoning_tokens": 0,
+    }
+    diagnostic = {"validation_stage": "contract", "validation_errors": []}
+    outcome = {
+        "status": "failed",
+        "error_code": "invalid_structured_output",
+        "billing": "known",
+        "usage": usage,
+        "provider_diagnostics": diagnostic,
+        "response_id": "resp-test",
+    }
+    execution.settle_run(session, job, run, outcome)
+    assert charges == [Decimal("0.07689800")]
+    ledger = [item for item in added if isinstance(item, CostEntry)]
+    assert len(ledger) == 1 and ledger[0].state == "known"
+    assert ledger[0].usage == usage
+    assert run.usage["provider_diagnostics"] == diagnostic
+    assert run.provider_response_id == "resp-test" and run.result is None
 
 
 def test_provider_requires_dispatch():
