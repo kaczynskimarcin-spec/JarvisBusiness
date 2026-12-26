@@ -9,6 +9,39 @@ from pydantic import Field, HttpUrl, model_validator
 
 from app.agent_schemas import Money, Slug, StrictModel
 
+SETTING_KEYS = {
+    "instructions": {"instruction_candidate"},
+    "strategy": {
+        "priority_products",
+        "target_market",
+        "niche_selection",
+        "platform_selection",
+        "portfolio_selection",
+    },
+    "process": {
+        "task_order",
+        "acceptance_criteria",
+        "handoff_contract",
+        "feedback_policy",
+        "max_revision_rounds",
+        "max_conflict_rounds",
+    },
+    "routing": {
+        "quality_weight",
+        "cost_weight",
+        "reliability_weight",
+        "minimum_complexity",
+        "preferred_model_profile",
+        "required_competencies",
+    },
+    "tools": {
+        "preferred_tools",
+        "preferred_formats",
+        "recipe_template",
+        "evidence_requirements",
+    },
+}
+
 
 class ImprovementMetric(StrictModel):
     name: Literal[
@@ -47,40 +80,8 @@ class ImprovementPlan(StrictModel):
 
     @model_validator(mode="after")
     def bounded_change(self):
-        allowed = {
-            "instructions": {"instruction_candidate"},
-            "strategy": {
-                "priority_products",
-                "target_market",
-                "niche_selection",
-                "platform_selection",
-                "portfolio_selection",
-            },
-            "process": {
-                "task_order",
-                "acceptance_criteria",
-                "handoff_contract",
-                "feedback_policy",
-                "max_revision_rounds",
-                "max_conflict_rounds",
-            },
-            "routing": {
-                "quality_weight",
-                "cost_weight",
-                "reliability_weight",
-                "minimum_complexity",
-                "preferred_model_profile",
-                "required_competencies",
-            },
-            "tools": {
-                "preferred_tools",
-                "preferred_formats",
-                "recipe_template",
-                "evidence_requirements",
-            },
-        }
         keys = [item.key for item in self.settings]
-        if set(keys) - allowed[self.scope] or len(set(keys)) != len(keys):
+        if set(keys) - SETTING_KEYS[self.scope] or len(set(keys)) != len(keys):
             raise ValueError("Setting outside the improvement scope")
         if any(not step or len(step) > 400 for step in self.evaluation_plan):
             raise ValueError("Bounded evaluation steps required")

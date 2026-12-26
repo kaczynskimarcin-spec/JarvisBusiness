@@ -182,6 +182,41 @@ def plan_production(spec):
     return {**plan, "id": fingerprint(plan)}
 
 
+def check_proposed_product(spec, *, visual_review):
+    """Reject a model's product brief that no available tool or check could ever satisfy."""
+    brief = spec.design_brief
+    if not brief:
+        plan_production(spec)
+        return
+    if any(
+        item.required
+        and (
+            item.verification == "physical" or (item.verification == "visual" and not visual_review)
+        )
+        for item in brief.criteria
+    ) or (brief.checks.visual_criteria and not visual_review):
+        raise DomainError("product_criterion_unverifiable", 422)
+    available = capabilities()
+    names = [
+        name
+        for name, info in available.items()
+        if info["available"]
+        and ADAPTERS[name].design_builder
+        and (not brief.allowed_adapters or name in brief.allowed_adapters)
+        and (spec.selection == "auto" or name in spec.formats)
+    ]
+    needed = set(spec.requirements.deliverables) or {
+        DEFAULT_DELIVERABLE[spec.requirements.category]
+    }
+    if spec.requirements.render:
+        needed.add("png")
+    outputs = {
+        filename.rsplit(".", 1)[-1] for name in names for filename in ADAPTERS[name].design_outputs
+    }
+    if not needed <= outputs:
+        raise DomainError("product_requirements_unavailable", 422)
+
+
 def design_supports(spec, name):
     if not spec.design_brief:
         return True
@@ -343,6 +378,12 @@ def prepare_product(outcome, snapshot, text):
         or context.get("brief", {}).get("generation")
         or outcome["result"].get("generation")
     )
+    owned = context.get("generation") or context.get("brief", {}).get("generation")
+    if requested and not owned:
+        check_proposed_product(
+            ProductSpec.model_validate(requested),
+            visual_review=context.get("coordination", {}).get("visual_review_available", True),
+        )
     if requested or plan:
         if requested and ProductSpec.model_validate(requested).design_brief:
             requested = resolve_design(requested, outcome["result"].get("generation"))

@@ -276,7 +276,12 @@ def apply_research_plan(session, workflow, job, raw):
     if str(job.id) in state.get("research_plan_jobs", []):
         return
     request = PortfolioCreate.model_validate(state["request"])
-    provided = {item["id"] for item in json.loads(job.payload["text"]).get("sources", [])}
+    supplied = json.loads(job.payload["text"])
+    provided = {item["id"] for item in supplied.get("sources", [])}
+    offered = {
+        item["id"]: item
+        for item in supplied.get("market_intelligence", {}).get("opportunities", [])
+    }
     config = load_config("research_engine.json")
     hypotheses = {}
     candidates = {item["id"]: item for item in state["candidates"]}
@@ -295,11 +300,26 @@ def apply_research_plan(session, workflow, job, raw):
             raise DomainError("research_category_outside_scope", 403)
         niche = normalize(hypothesis.statement)
         key = hypothesis.candidate_id or hashlib.sha256(niche.encode()).hexdigest()[:24]
+        opportunity = None
         if hypothesis.candidate_id and key not in candidates:
-            raise DomainError("research_candidate_not_found", 404)
+            # The host offered this opportunity itself; it need not be a stored candidate yet.
+            opportunity = offered.get(key)
+            if opportunity is None:
+                raise DomainError("research_candidate_not_found", 404)
+            origin = normalize(opportunity["niche"])
+            key = next(
+                (
+                    item["id"]
+                    for item in candidates.values()
+                    if origin in [item["niche"], *item.get("previous_statements", [])]
+                ),
+                key,
+            )
         if key not in candidates and len(candidates) >= state["targets"]["discovery"]:
             raise DomainError("research_discovery_limit", 403)
         previous = candidates.get(key, {})
+        if opportunity and not previous:
+            previous = {"niche": origin, "evidence_ids": opportunity.get("evidence_ids", [])}
         candidates[key] = {
             **previous,
             "id": key,
@@ -338,10 +358,11 @@ def apply_research_plan(session, workflow, job, raw):
         query = normalize(question.query)
         if (question.adapter, query) in seen:
             continue
-        if state["queries_processed"] + len(frontier) >= request.max_requests:
-            raise DomainError("research_query_limit", 403)
-        if len(frontier) >= config["max_frontier"]:
-            raise DomainError("research_frontier_limit", 403)
+        if (
+            state["queries_processed"] + len(frontier) >= request.max_requests
+            or len(frontier) >= config["max_frontier"]
+        ):
+            break  # The collection limit holds; surplus questions are simply not queued.
         frontier.append(
             {
                 "query": query,
@@ -1169,17 +1190,31 @@ def scheduled_tick(session, schedule, now):
 def research_context(session, brief, sources):
     """Host-derived intelligence shared before the first independent decision pair freezes."""
     now = session.scalar(select(func.now()))
+    root_id = brief.get("research_portfolio_id")
+    root = session.get(ResearchPortfolio, uuid.UUID(root_id)) if root_id else None
+    stored = root.state.get("candidates", []) if root else []
+    ideas = {}
+    for niche in brief["niches"]:
+        # A renamed hypothesis is still one idea: show it once, under its stored identity.
+        known = next(
+            (c for c in stored if niche in [c["niche"], *c.get("previous_statements", [])]), None
+        )
+        key = known["id"] if known else hashlib.sha256(niche.encode()).hexdigest()[:24]
+        ideas.setdefault(key, {"known": known, "names": []})["names"].append(niche)
     result = []
-    for niche in brief["niches"][:3]:
+    for key, idea in list(ideas.items())[:3]:
+        known = idea["known"]
         related = [
             row
             for row in sources
-            if row.niche == niche or str(row.id) in brief.get("research_evidence_ids", [])
+            if row.niche in idea["names"] or str(row.id) in brief.get("research_evidence_ids", [])
         ]
         candidate = {
-            "id": hashlib.sha256(niche.encode()).hexdigest()[:24],
-            "niche": niche,
-            "category": brief.get("research_hypothesis", {}).get("category", "utility_3d"),
+            "id": key,
+            "niche": known["niche"] if known else idea["names"][0],
+            "category": known["category"]
+            if known
+            else brief.get("research_hypothesis", {}).get("category", "utility_3d"),
             "evidence_ids": [str(row.id) for row in related],
         }
         evaluated = qualify(analyze_opportunity(candidate, related, now), None, now)

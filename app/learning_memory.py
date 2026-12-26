@@ -60,30 +60,11 @@ def persist_campaign_reviews(session, job, result, context):
 
 
 def validate_lessons(result, context):
-    allowed = {item["id"] for item in context.get("learning_analysis", {}).get("source_jobs", [])}
-    allowed.update(
-        item["job_id"] for item in context.get("learning_analysis", {}).get("business", [])
-    )
-    allowed.update(
-        item["job_id"]
-        for item in context.get("learning_analysis", {})
-        .get("production", {})
-        .get("recent_versions", [])
-    )
-    allowed.update(
-        job_id
-        for group in context.get("learning_analysis", {})
-        .get("model_observations", {})
-        .get("groups", [])
-        for job_id in group.get("source_job_ids", [])
-    )
+    from app.response_binding import lesson_sources
+
+    allowed = lesson_sources(context.get("learning_analysis", {}))
     for raw in result.get("lessons", []):
         lesson = Lesson.model_validate(raw)
-        allowed.update(
-            item["id"]
-            for report in context.get("learning_analysis", {}).get("campaign_reviews", [])
-            for item in report.get("source_jobs", [])
-        )
         if set(lesson.target_agents) - set(
             context.get("learning_analysis", {})
             .get("improvement_targets", {})

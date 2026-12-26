@@ -37,30 +37,6 @@ def structured_schema(schema):
     return result
 
 
-def bind_proposals(defs, context, *, has_sources):
-    """Express host cross-field rules in the schema, so a strict response cannot break them."""
-    question = defs.get("EvidenceQuestion", {}).get("properties")
-    if question:
-        # A question names its own category; it may refer to a hypothesis only if one can exist.
-        category = question["category"]
-        question["category"] = next(
-            (item for item in category.get("anyOf", []) if item.get("type") != "null"), category
-        )
-        if not has_sources:
-            question["hypothesis_key"] = {"type": "null"}
-        adapters = (context.get("research_control") or {}).get("authorized_adapters")
-        if adapters:
-            question["adapter"] = {"type": "string", "enum": sorted(adapters)}
-    task = defs.get("TaskProposal", {}).get("properties")
-    agents = (context.get("coordination") or {}).get("available_agents")
-    if task and agents:
-        names = sorted(item["id"] for item in agents)
-        task["agent_id"] = {"type": "string", "enum": names}
-        message = defs.get("MessageProposal", {}).get("properties")
-        if message:
-            message["recipient"] = {"type": "string", "enum": [*names, "owner"]}
-
-
 def evidence_bound_schema(schema, text):
     """Constrain citations to this request's sources, including in nested findings."""
     try:
@@ -84,7 +60,11 @@ def evidence_bound_schema(schema, text):
         raise DomainError("source_reference_limit", 422)
     result = copy.deepcopy(schema)
     if isinstance(context, dict):
-        bind_proposals(result.get("$defs", {}), context, has_sources=bool(ids))
+        from app.response_binding import bind_lessons_without_sources, bind_response
+
+        bind_response(result, context, has_sources=bool(ids))
+        if context.get("learning_analysis"):
+            bind_lessons_without_sources(result, context["learning_analysis"])
 
     def bind(node):
         if isinstance(node, dict):

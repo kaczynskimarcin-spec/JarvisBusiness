@@ -76,6 +76,8 @@ def record_product_review(result, product):
     for row in rows:
         reviews[row["criterion_id"]] = row
     outcomes = []
+    citation_error = False
+    available = contract["evidence"]
     for criterion in contract["criteria"]:
         row = reviews.get(criterion["id"], {})
         refs = row.get("evidence_refs", [])
@@ -95,6 +97,17 @@ def record_product_review(result, product):
         else:
             supported = False  # No physical testing adapter is connected.
         verdict = row.get("verdict", "unverifiable")
+        citable = {
+            "design_review": "design:rationale" in available
+            and any(ref.startswith("file:") for ref in available),
+            "file_check": any(ref.startswith("file:") for ref in available),
+            "measurement": any(ref.startswith("measurement:") for ref in available),
+        }.get(method, False)
+        citation_error |= bool(
+            criterion["required"]
+            and citable
+            and (not row or criterion["id"] in duplicate or (verdict == "pass" and not supported))
+        )
         if (
             method == "physical"
             or criterion["id"] in duplicate
@@ -119,6 +132,7 @@ def record_product_review(result, product):
     result["product_review"] = {
         "passed": not blocked,
         "criteria": outcomes,
+        "citation_error": citation_error,
         "evidence_required": any(row["verdict"] == "unverifiable" for row in blocked),
         "scope": "Product requirements; inference is not customer or physical validation",
     }

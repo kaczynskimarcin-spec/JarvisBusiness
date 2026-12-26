@@ -151,6 +151,12 @@ def add_tasks(session, workflow, proposals, *, parent=None, phase="work"):
                 p.generation = owner_spec.model_copy(update={"design": p.generation.design})
             elif p.generation != owner_spec:
                 raise DomainError("owner_product_recipe_locked", 403)
+        elif p.generation:
+            from app.product_engine import check_proposed_product
+
+            check_proposed_product(
+                p.generation, visual_review=visual_review_available(session, workflow)
+            )
         if any(key not in graph for key in p.depends_on):
             raise DomainError("task_dependency_not_found", 422)
         if p in assessments and not initial:
@@ -495,6 +501,22 @@ def brief_context(session, workflow):
     }
 
 
+def visual_review_available(session, workflow):
+    """Paid vision needs an owner-verified token quote for an enabled model."""
+    if workflow.provider == "mock":
+        return True
+    from app.models import ModelRoute
+    from app.visual_quality import vision_quote
+
+    now = session.scalar(select(func.now()))
+    models = session.scalars(
+        select(ModelRoute.model)
+        .where(ModelRoute.enabled.is_(True), ModelRoute.provider == workflow.provider)
+        .distinct()
+    )
+    return any(vision_quote(model, now) for model in models)
+
+
 def build_context(session, workflow, task):
     if task.specification.get("host_context") is not None:
         context = copy.deepcopy(task.specification["host_context"])
@@ -610,6 +632,7 @@ def build_context(session, workflow, task):
         "request_message_id": task.specification.get("message_id"),
         "recovery_feedback": task.specification.get("recovery_feedback"),
         "autonomous_scope": bool(workflow.brief.get("autonomous")),
+        "visual_review_available": visual_review_available(session, workflow),
     }
     context["coordination"]["remaining_cost_usd"] = str(remaining_cost(session, workflow))
     context["coordination"]["conflict_round"] = max(
@@ -823,6 +846,21 @@ def optional_context_variants(context):
         for item in dependencies.values():
             item.pop("result_excerpt", None)
         omitted.append("dependency_excerpts")
+        context["coordination"]["omitted_context"] = list(omitted)
+        yield copy.deepcopy(context), list(omitted)
+    opportunities = (context.get("market_intelligence") or {}).get("opportunities", [])
+    if opportunities:
+        # Host-made presentation text; evidence, economics, gaps and blockers all remain.
+        for item in opportunities:
+            for field in (
+                "product_brief",
+                "production_fit",
+                "ranking_version",
+                "score_meaning",
+                "unmet_need_hypotheses",
+            ):
+                item.pop(field, None)
+        omitted.append("opportunity_presentation")
         context["coordination"]["omitted_context"] = list(omitted)
         yield copy.deepcopy(context), list(omitted)
     if context.get("learning_analysis"):
@@ -1263,6 +1301,15 @@ def revise_product(session, workflow, quality):
     if creator is None:
         raise DomainError("quality_requires_product_dependency")
     review = task_result(session, quality).get("product_review", {})
+    if review.get("citation_error"):
+        from app.campaign_policy import autonomous_policy
+
+        config = autonomous_policy(session, workflow)
+        if config and quality.specification.get("recovery_attempts", 0) < (
+            config.max_recovery_attempts
+        ):
+            # The evidence exists but was cited wrongly; the verdict itself is not changed.
+            raise DomainError("quality_review_citation_invalid", 422)
     if review.get("evidence_required"):
         escalate(session, workflow, "product_evidence_required")
         return
@@ -1394,6 +1441,13 @@ def revise_product(session, workflow, quality):
         f"quality:{quality.id}:revision",
         task=quality,
     )
+
+
+def dynamic_design(workflow, task):
+    from app.product_specs import ProductSpec
+
+    generation = task.specification.get("generation") or workflow.brief.get("generation")
+    return bool(generation and ProductSpec.model_validate(generation).design_brief)
 
 
 def revise_failed_design(session, workflow, task, job):
@@ -1884,9 +1938,10 @@ def process_initial_actions(session, workflow, task, job):
 def reject_proposal(session, workflow, task, job, exc):
     """Treat a proposal that breaks a host rule like an invalid response: one bounded repair."""
     from app.campaign_policy import autonomous_policy
-    from app.workflow_controls import PROPOSAL_ERRORS, repairable_response
+    from app.response_repair import PROPOSAL_HINTS
+    from app.workflow_controls import repairable_response
 
-    if exc.code not in PROPOSAL_ERRORS:
+    if exc.code not in PROPOSAL_HINTS:
         return False
     previous = job.error_code
     job.error_code = exc.code
@@ -1943,10 +1998,13 @@ def advance_adaptive(session, workflow, settings):
                     escalate(session, workflow, exc.code)
         if job.status == "failed":
             from app.campaign_policy import autonomous_policy
+            from app.response_repair import DESIGN_ERRORS
             from app.workflow_controls import repairable_response, retry
 
             config = autonomous_policy(session, workflow)
-            if repairable_response(config, task, job):
+            if repairable_response(config, task, job) and not (
+                job.error_code in DESIGN_ERRORS and dynamic_design(workflow, task)
+            ):
                 if session.scalar(
                     select(Job.id)
                     .where(
