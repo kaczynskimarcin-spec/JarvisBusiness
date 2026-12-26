@@ -9,7 +9,6 @@
 | HN/Algolia i Stack Exchange | Rzeczywiste publiczne API; kampania zebrała 574 obserwacje, filtr tytułu/kontekstu dopuszcza 234; to dyskusje, nie dane sprzedaży. Cache, backoff, quota i pochodzenie w collectorze |
 | Dane właściciela | Import z pochodzeniem; jakość i prawa deklarowane przez właściciela, nie automatycznie potwierdzane |
 | Płatny szeroki search / marketplace API | Nieaktywny; wymaga autoryzowanego dostawcy, klucza/warunków i wyceny; nie obchodzimy ograniczeń Etsy |
-| Ollama | Opcjonalny adapter lokalnego structured output przetestowany na fake HTTP; daemon i produkcyjny routing nieskonfigurowane |
 | Blender / OpenSCAD / CadQuery | Zintegrowane kontrolowane receptury product.build: rzeczywiste STL, BLEND/PNG, SCAD i STEP; natywne testy geometrii. Bez dowolnego wykonywania kodu i bez potwierdzenia dopasowania fizycznego |
 | openpyxl / PDF / SVG | Rzeczywiste pliki, zapis BYTEA, hashe i walidacja; podgląd w portfolio. openpyxl nie przelicza formuł; PDF ma podgląd tekstowy |
 | Produkty n8n | Generowanie i walidacja nieaktywnych Manual Trigger → Edit Fields; osobny test importu/wykonania w kontenerze bez sieci, bez zmiany DEV |

@@ -35,9 +35,9 @@ Preferowane są bezpłatne źródła i deterministyczne narzędzia. Popularnoś�
   pozostają zablokowane i nigdy nie wywołują automatycznego ponowienia.
 - Zachowujemy fencing prób, idempotencję, atomowe efekty i stałą kolejność blokad.
   Sekrety pozostają w ignorowanym `.env`. Brak dowolnego shella lub kodu modelu.
-- Szablony legacy i adapter pilota obsługują zapisane przebiegi i ich zgody.
-  Są warstwą zgodności, nie drugim schedulerem nowych kampanii. Ich usunięcie
-  wymaga migracji istniejących danych, nie samego usunięcia pliku.
+- Szablony legacy obsługują zapisane przebiegi jako warstwa zgodności, nie drugi
+  scheduler. Pilot API jest wycofany: jego wyniki i koszty są tylko do odczytu,
+  a próba wznowienia zwraca `pilot_retired`.
 
 [Architektura](architecture.md) · [Struktura projektu](PROJECT_STRUCTURE.md) ·
 [Specyfikacja operacyjna](JARVIS_AGENT_SPEC_v0.1.md).
@@ -81,30 +81,17 @@ Rzeczywiste handoffy grafu, heartbeat i kontrolowane narzędzia pozostają.
 
 Scalono kontrolę rozliczeń retry/odzyskiwania. Stałe instrukcje hosta przeniesiono
 do istniejącego `prompt_bundle`, bez zmiany ich treści i aktywnych wersji.
-Storage i worker korzystają bezpośrednio z Product Engine/katalogu adapterów;
-stara fasada importów pozostaje dla istniejących klientów i testów.
+Storage i worker korzystają bezpośrednio z Product Engine/katalogu adapterów.
 Nie dodano frameworków, zmian schematu, funkcji biznesowych ani nowej orkiestracji.
 
 Dokumentacja operacyjna oddziela bieżącą architekturę od historycznych stanów.
 Nie usunięto zapisów incydentów, istniejących wyników, kont budżetowych ani migracji.
-Kontrole: Ruff całego `app/scripts/tests`, TypeScript z wykrywaniem martwych
-deklaracji, build oraz lokalne linki dokumentacji przechodzą. Treść trzech
-przeniesionych instrukcji porównano znak po znaku z kopią sprzed cleanupu.
-Celowana regresja sześciu plików: **92 passed, 4 failed**. Wszystkie cztery
-niepowodzenia odtworzono także na kodzie sprzed refaktoryzacji:
-
-- `test_luna_pilot_real_blender_artifact_qa_final_review_offer_without_network`:
-  `no_affordable_route` po wcześniejszych poprawnych etapach.
-- `test_product_queue_real_child_files_downloads_previews_and_acceptance`:
-  kontekst QA przekracza dawną asercję 5000 bajtów.
-- `test_business_workflow_passes_recipe_to_creator_and_quality` oraz
-  `test_real_mock_workflow_emits_transactional_handoffs_without_anchoring`:
-  przebiegi legacy pozostają running w granicach tych testów.
-
-To wcześniejsze problemy do osobnej diagnozy, nie zaliczone testy. Nie zmieniano
-oczekiwań, limitów ani walidacji, aby ukryć błędy. Testy używały wyłącznie
-izolowanej `jarvis_test`, Mock i atrap transportu; nie wykonano płatnego API
-ani nie modyfikowano kampanii DEV. Pełnej regresji nie wykonywano.
+Późniejsze etapy przebudowy usunęły także pilota API, uruchamiane ręcznie skrypty
+pilotów i testu LIVE, nieużywany adapter Ollama, generowanie obrazów bez wywołań
+oraz fasadę `product_factory`. Cztery opisane wcześniej niezaliczone testy
+rozwiązano: test pilota usunięto razem z pilotem, limit raportu QA dopasowano do
+pełnych dowodów 15 plików, a przepływ legacy po zgodzie właściciela kończy się
+poprawnie. Pełny zestaw w kontenerach z izolowaną bazą: **226 passed**.
 
 Wdrożenie cleanupu na **localhost:8100** zakończone. API i worker healthy;
 dashboard i readiness zwracają 200, chroniony endpoint bez tokena 401.

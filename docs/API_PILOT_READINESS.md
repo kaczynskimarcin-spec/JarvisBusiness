@@ -1,5 +1,5 @@
 > Zapis historycznej procedury lub kontroli. Datowane statusy, limity i zgody
-> nie oznaczają bieżącej gotowości. Aktualny stan: [MASTERMIND](MASTERMIND.md).
+> nie oznaczają bieżącej gotowości. Opisane skrypty i profile Compose usunięto 26.12.2026. Aktualny stan: [MASTERMIND](MASTERMIND.md).
 
 # Routing v1 — raport gotowości DEV, 2026-12-25
 

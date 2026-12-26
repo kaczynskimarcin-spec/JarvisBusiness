@@ -1,8 +1,8 @@
 # Runbook DEV
 
 Aktualny silnik i zasady kosztów opisuje [etap 2](stage2-engine.md),
-a status integracji — [integracje](integrations.md). Płatny test wymaga osobnej
-zgody według [planu](live-test-plan.md). Domyślny stos nadal MOCK, budżet zero.
+a status integracji — [integracje](integrations.md). Płatna kampania wymaga osobnej
+zgody właściciela w dashboardzie. Domyślny stos nadal MOCK, budżet zero.
 
 ## Sekrety i dostęp
 

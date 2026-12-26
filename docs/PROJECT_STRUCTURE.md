@@ -22,8 +22,6 @@ app/
   workflow_schemas.py         Parametry kampanii i ograniczenia współpracy
   workflows.py                Jeden scheduler adaptive; szablony zgodności dla zapisanych kampanii
   workflow_controls.py        Akcje dashboardu, retry/odzyskiwanie, kosz i kontrola rozliczeń
-  pilot_campaign.py           Zgodność zakresów i zgód istniejących pilotów
-  pilot_resume.py             Przygotowanie autoryzowanej kontynuacji dawnych przebiegów
   research_engine.py          Trwały portfel hipotez i handoffy 100 → 10 → 3
   research_contracts.py       Ograniczone wejścia kampanii i sygnały rynkowe
   research_sources.py         Rejestr adapterów, cache i backoff PostgreSQL
@@ -50,7 +48,6 @@ app/
   product_recipes.py          Istniejące kontrolowane receptury dokumentów i arkuszy
   product_sandbox.py          Ograniczone polecenia natywne i katalog roboczy
   product_storage.py          Niezmienne wersje w Artifact/ArtifactFile, zapis atomowy
-  product_factory.py          Zgodna fasada dotychczasowego generatora
   product_response.py         Wiązanie odpowiedzi Creatora z zatwierdzoną specyfikacją
   quality_gate.py             Wspólna ocena kryteriów produktu i dowodów QA
   product_specs.py            Typowane parametry, wymagania i wybór technologii

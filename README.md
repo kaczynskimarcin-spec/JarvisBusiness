@@ -56,7 +56,6 @@ Dostępność narzędzi jest sprawdzana w środowisku wykonania.
 - Learning tworzy kandydatów i minimum 20 par porównawczych. Ewaluacja mock nie może
   stanowić dowodu poprawy ani dopuścić aktywacji.
 - Oficjalny SDK OpenAI ze structured outputs, odmowami, błędami i tokenami; bez retry SDK.
-  Adapter obrazów i opcjonalny adapter Ollama są przygotowane, lecz nieaktywne.
 
 MOCK testuje przepływ oprogramowania. Nie stanowi rzeczywistej oceny rynku, wizualnego
 QA ani eksperymentu sprzedażowego. Poprawny plik nie dowodzi przydatności produktu,
@@ -131,15 +130,8 @@ inny po jawnej konfiguracji właściciela. Niepewnego kosztu
 nie zerujemy i nie ponawiamy automatycznie zapytania. Operator może uzgodnić go z dowodem
 rozliczenia przez chroniony endpoint.
 
-Przygotowanie testu realnego API do **10 PLN**:
-
-```powershell
-.\.venv\Scripts\python.exe scripts/live_test.py
-```
-
-Polecenie tylko zapisuje plan; nie wywołuje API. Uruchomienie wymaga odrębnej jednorazowej
-zgody, lokalnego klucza OpenAI, świeżego kursu/cennika i izolowanego profilu LIVE.
-Szczegóły historycznej procedury w [planie testu](docs/live-test-plan.md).
+Płatne kampanie uruchamia się wyłącznie z dashboardu, po zgodzie właściciela na zakres
+i budżet. Dawne skrypty pilota i testu API usunięto; [historia](docs/live-test-plan.md).
 Runtime LIVE wymaga aktualnej konfiguracji, ważnego zakresu i odpowiednich zgód;
 samo uruchomienie kontenera nie autoryzuje wywołania.
 

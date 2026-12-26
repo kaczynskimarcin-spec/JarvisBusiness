@@ -51,8 +51,7 @@ grafu. Pozostają potrzebne zapisanym kampaniom, pilotom i ich zgodom.
   stałe kontraktu hosta. Przeniesienie stałej nie aktywuje promptu w bazie.
 - `capabilities`, `model_router`, `routing_baseline`: katalog kompetencji i narzędzi,
   dopasowanie trudności, jakości i kosztu w zatwierdzonej konfiguracji.
-- `openai_provider`, `ollama_provider`, `mock_agents`: adaptery o jawnych granicach;
-  obecność pliku adaptera nie oznacza aktywnej integracji.
+- `openai_provider`, `mock_agents`: jedyne adaptery modeli, o jawnych granicach.
 
 Pierwsze biznesowe oceny Managera i Reviewera mają identyczne zamrożone dane,
 bez podglądu wzajemnych decyzji. Ograniczenia zadań, czasu, konfliktów, produktów
@@ -69,8 +68,7 @@ Ekonomika korzysta z typowanych danych i deterministycznego kalkulatora.
 i deklaratywne projekty z niezmiennymi kryteriami. `product_sandbox` ogranicza
 czas, pliki i polecenia. `product_storage` zapisuje wersje i pochodzenie;
 `design_validation` i Quality niezależnie sprawdzają pliki i wymagania.
-`product_factory` jest wyłącznie zgodnością dawnych importów. Storage i worker
-korzystają z modułów kanonicznych. Wymaganego QA wizualnego nie zastępuje parser.
+Wymaganego QA wizualnego nie zastępuje parser.
 
 **Commerce i wyniki** (`commerce_engine`, `commerce_coordination`,
 `commerce_results`, `commerce_feedback`): wersje ofert, kalkulacja cen,
