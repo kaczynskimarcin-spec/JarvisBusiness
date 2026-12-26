@@ -57,7 +57,10 @@ jobs:
       - name: Real browser regression (desktop and mobile)
         env:
           JARVIS_E2E_TOKEN: ci-only-caller-token-xxxxxxxxxxxxxxxxxxxxxxxx
+          # A separate database: leftovers of backend tests must not reach the browser scenarios.
+          JARVIS_DATABASE_URL: postgresql+psycopg://jarvis_test@localhost:5432/jarvis_e2e
         run: |
+          python -c "import psycopg; psycopg.connect('host=localhost user=jarvis_test dbname=jarvis_test', autocommit=True).execute('CREATE DATABASE jarvis_e2e')"
           python -m app.bootstrap
           python -m uvicorn app.main:create_app --factory --host 127.0.0.1 --port 8100 --no-access-log > artifacts/api.log 2>&1 &
           python -m app.worker > artifacts/worker.log 2>&1 &
