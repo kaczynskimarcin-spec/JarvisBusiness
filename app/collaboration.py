@@ -437,6 +437,11 @@ def sync_stage_policy(session, workflow, settings):
         )
     for task in add_tasks(session, workflow, proposals):
         task.specification = {**task.specification, "host_context": pending[task.key]}
+        if task.key == "product" and owner_decides(workflow):
+            # The recorded owner decision, checked by product_gate, replaces agent acceptance.
+            for edge, previous in dependencies(session, task):
+                if previous.key in {"manager", "reviewer"}:
+                    edge.condition = "completed"
         if task.key in historical:
             task.job_id, task.status = historical[task.key].id, "submitted"
     session.flush()
@@ -1601,9 +1606,25 @@ def process_result(session, workflow, task, job):
             escalate(session, workflow, "reviewer_reanalysis_required")
 
 
+def owner_decides(workflow):
+    """Compatibility templates put both assessments before the owner, who may still proceed.
+
+    Approved pilots and adaptive campaigns keep requiring two accepted assessments.
+    """
+    return workflow.brief.get("stage_policy") == "legacy_compatibility"
+
+
 def product_gate(session, workflow, task):
     pair = first_pair(session, workflow)
-    if len(pair) != 2 or not all(t.accepted for t in pair):
+    if len(pair) != 2:
+        return False
+    if owner_decides(workflow):
+        if any(
+            t.status != "succeeded" or task_result(session, t).get("recommendation") == "reject"
+            for t in pair
+        ):
+            return False
+    elif not all(t.accepted for t in pair):
         return False
     if session.scalar(
         select(TaskConflict.id).where(
@@ -1796,7 +1817,10 @@ def admit(session, workflow, task, settings, *, retry_of=None):
                 "target_agent": task.agent_id,
                 "source_job_id": str(previous.job_id),
                 "target_job_id": str(job.id),
-                "kind": "result" if edge.condition == "accepted" else "feedback",
+                "kind": "result"
+                if edge.condition == "accepted"
+                or (task.key == "product" and owner_decides(workflow))
+                else "feedback",
                 "simulation": workflow.provider == "mock",
             },
         )
@@ -2067,6 +2091,11 @@ def advance_adaptive(session, workflow, settings):
     tasks = tasks_for(session, workflow)
     if workflow.brief.get("stage_policy"):
         # The policy will expose the next bounded stage on the following tick.
+        if any(t.status == "pending" for t in tasks) and not any(
+            t.status == "submitted" for t in tasks
+        ):
+            # Nothing is running and nothing became ready: report it, never idle as "running".
+            escalate(session, workflow, "task_graph_blocked")
         return
     if any(t.status == "submitted" for t in tasks):
         return

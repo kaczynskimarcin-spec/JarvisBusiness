@@ -444,6 +444,10 @@ def advance_legacy(session, workflow, settings, *, propose):
         shared = {**base, "research": done["research"], "financial_analysis": done["finance"]}
         submit("manager", shared)
         submit("reviewer", shared)
+    elif done["reviewer"].get("recommendation") == "reject":
+        workflow.status, workflow.error_code = "stopped", "pilot_reviewer_veto"
+    elif done["manager"].get("recommendation") == "reject":
+        workflow.status, workflow.error_code = "stopped", "pilot_more_research_required"
     elif workflow.gate_approval_id is None:
         approval = Approval(
             id=uuid.uuid4(),
