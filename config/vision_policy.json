@@ -1,8 +1,16 @@
 {
-  "version": 1,
-  "enabled": false,
-  "models": {},
+  "version": 2,
+  "enabled": true,
+  "models": {
+    "gpt-6-luna": {
+      "detail": "low",
+      "image_tokens_upper_bound": 2048,
+      "verified_at": "2026-12-27T00:00:00+00:00",
+      "valid_until": "2027-01-10T00:00:00+00:00",
+      "source": "https://developers.openai.com/api/docs/guides/images-vision"
+    }
+  },
   "source": "https://developers.openai.com/api/docs/guides/images-vision",
-  "status": "owner_verified_per_model_image_token_ceiling_required_before_paid_vision",
+  "status": "owner_enabled_2026-12-27; about 231 tokens per picture are documented for the previous Luna, the ceiling is about nine times higher",
   "limits": {"max_images": 2, "max_side": 512, "max_encoded_bytes": 350000}
 }

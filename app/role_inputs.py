@@ -17,6 +17,7 @@ class EvidenceInput(StrictModel):
     agent_memory: list[dict] = Field(default_factory=list, max_length=2)
     coordination: dict = Field(default_factory=dict)
     shared_experience: list[dict] = Field(default_factory=list, max_length=6)
+    visual_context: dict = Field(default_factory=dict)
 
 
 class ResearchInput(EvidenceInput):
@@ -36,12 +37,12 @@ class ManagerInput(EvidenceInput):
     product: dict = Field(default_factory=dict)
     artifact_qa: dict = Field(default_factory=dict)
     quality: dict = Field(default_factory=dict)
+    artifact_id: str | None = None
 
 
 class ReviewerInput(ManagerInput):
     observed_performance: dict = Field(default_factory=dict)
     scope: str = ""
-    artifact_id: str | None = None
     instruction: str = ""
 
 
@@ -54,7 +55,7 @@ class CreatorInput(EvidenceInput):
     previous_product: dict = Field(default_factory=dict)
     parent_artifact_id: str | None = Field(default=None, max_length=36)
     version_note: str = Field(default="Generated product version", max_length=400)
-    production_options: list[dict] = Field(default_factory=list, max_length=8)
+    production_options: list[dict] = Field(default_factory=list, max_length=16)
     production_plan: dict = Field(default_factory=dict)
 
 
@@ -64,7 +65,6 @@ class QualityInput(EvidenceInput):
     product: dict = Field(default_factory=dict)
     artifact_qa: dict = Field(default_factory=dict)
     artifact_id: str | None = None
-    visual_context: dict = Field(default_factory=dict)
 
 
 class MarketingInput(EvidenceInput):

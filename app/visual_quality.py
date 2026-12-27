@@ -61,8 +61,6 @@ def prepare_visual(session, artifact_id):
             ]
         )
     )
-    if not criteria:
-        return {"required": False, "criteria": [], "images": []}
     files = session.scalars(
         select(ArtifactFile)
         .where(
@@ -71,7 +69,10 @@ def prepare_visual(session, artifact_id):
         )
         .order_by(ArtifactFile.name, ArtifactFile.id)
     ).all()
-    files.sort(key=lambda file: not file.name.startswith("photo-"))  # Photos show the most.
+    photos = [file for file in files if file.name.startswith("photo-")]
+    if not criteria and not photos:
+        return {"required": False, "criteria": [], "images": []}
+    files = photos or files  # Photographs of the finished part replace its wireframe.
     images = []
     coverage = {
         "photo-1.png": {"stl"},
@@ -83,13 +84,14 @@ def prepare_visual(session, artifact_id):
         "sheet-preview.png": {"xlsx"},
     }
     targets = set(((raw.get("design_brief") or {}).get("checks") or {}).get("visual_targets", []))
-    if not targets:
+    if photos:
+        targets = {"stl"}
+    elif not targets:
         for adapter in raw.get("formats", []):
             targets |= {
                 "openscad": {"stl"},
                 "blender": {"stl", "blend"},
                 "cadquery": {"stl", "step"},
-                "photos": {"stl"},
             }.get(adapter, {adapter})
     covered = set()
     for file in files[:2]:
@@ -116,7 +118,7 @@ def prepare_visual(session, artifact_id):
         )
         covered |= coverage.get(file.name, set())
     return {
-        "required": True,
+        "required": bool(criteria),
         "artifact_id": str(artifact.id),
         "criteria": [
             {"id": f"visual-{index}", "criterion": text} for index, text in enumerate(criteria)

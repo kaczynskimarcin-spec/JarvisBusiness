@@ -144,6 +144,17 @@ def test_a_figure_must_stand_and_gets_photos_of_the_finished_file():
     assert "tips over" in leaning["details"]["functional_fits"][0]["problem"]
 
 
+@pytest.mark.parametrize(("wall", "printable"), [(0.6, False), (2, True)])
+def test_walls_too_thin_to_print_are_measured_in_the_file(wall, printable):
+    hole = body("box", (30 - 2 * wall, 30 - 2 * wall, 20), key="hole", center=[0, 0, 10 + wall])
+    nodes = [body("box", (30, 30, 20), key="block", center=[0, 0, 10]), hole]
+    nodes.append(body("difference", inputs=["block", "hole"]))
+    report = build_files(TEXT, spec(nodes))["qa"]["files"]["openscad.stl"]
+    assert report["checks"]["walls_printable"] is printable
+    if not printable:
+        assert report["details"]["thin_walls"]["thinnest_mm"] == pytest.approx(wall, abs=0.01)
+
+
 def test_exact_step_files_take_only_simple_bodies():
     from app.errors import DomainError
 

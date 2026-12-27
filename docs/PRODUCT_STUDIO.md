@@ -8,7 +8,8 @@ dla jego interpretera, eksport i techniczna walidacja GLB obok STL/BLEND/PNG.
 Dodano projektowanie przez `ProductSpec.design_brief` i deklaratywny `design`,
 kompozycję brył, kolumn/formuł i grafiki oraz niezależną walidację zależną od wymagań.
 Poprawki korzystają z istniejącego workflow i budżetów. Przygotowano multimodalne QA
-z obrazami zapisanych artefaktów, lecz vision_policy pozostaje wyłączony bez owner quote.
+z obrazami zapisanych artefaktów; `config/vision_policy.json` podaje górny limit tokenów obrazu.
+Zdjęcia części oglądają też Twórca, Manager i Reviewer. Bez ważnej wyceny obrazy nie są wysyłane.
 Bryła musi mieć zlecone funkcje, zmierzone w pliku (`checks.fits`, opis w
 [przebiegu kampanii](agent-collaboration.md#kontrola-jakości)); to pomiar siatki, nie wydruku.
 Kontrole formatów nie potwierdzają jakości biznesowej lub fizycznej przydatności.

@@ -221,7 +221,13 @@ def step(factory, settings, respond, requests, usage=(6000, 1200), *, strict=Fal
 
     with httpx2.Client(transport=httpx2.MockTransport(handle)) as client:
         outcome = OpenAIProvider(api_key="fake", authorized=True, http_client=client).execute(
-            claim.snapshot, claim.payload["text"], "offline"
+            claim.snapshot,
+            claim.payload["text"],
+            "offline",
+            images=[
+                item["data_url"]
+                for item in (claim.snapshot.get("visual_input") or {}).get("images", [])
+            ],
         )
     finish_job(factory, claim, prepare_product(outcome, claim.snapshot, claim.payload["text"]))
     return claim
@@ -288,6 +294,8 @@ class Luna:
         value = {key: item for key, item in value.items() if key in contract.model_fields}
         if role in {"manager", "independent_reviewer"}:
             value.update(recommendation="research_more", confidence="low", risks=DOUBTS)
+        if stage in LOOKS:  # Most tests are not about the shared refinement.
+            value["recommendation"] = "proceed"
         if stage.startswith(("niches", "research")):
             for finding in value["findings"]:
                 finding["category"] = "utility_3d"
@@ -397,6 +405,7 @@ def report(session, workflow):
 
 
 LESSON = ["learning", "learning_review"]
+LOOKS = ["look-manager", "look-reviewer"]
 FULL = [
     "niches",
     "research",
@@ -407,6 +416,7 @@ FULL = [
     "questions",
     "product",
     "quality",
+    *LOOKS,
     "acceptance",
     *LESSON,
 ]
@@ -422,7 +432,7 @@ def test_cautious_luna_leads_from_an_objective_to_an_accepted_product(
         workflow = s.get(Workflow, wid)
         assert workflow.status == "completed", report(s, workflow)
         assert sorted(stages) == sorted(FULL) and stages[:3] == FULL[:3]
-        assert stages[-7:] == FULL[-7:]
+        assert stages[5:8] == FULL[5:8] and stages[-3:] == FULL[-3:]
         # The researcher's niches were searched, never the text of the objective.
         assert {adapter for adapter, _ in free_sources} >= {"hn", "github.repositories"}
         assert not any("english-speaking" in query for _, query in free_sources)
@@ -450,7 +460,7 @@ def test_cautious_luna_leads_from_an_objective_to_an_accepted_product(
         assert not s.scalar(select(Approval).where(Approval.status == "pending"))
         spent = s.scalar(select(func.sum(CostEntry.amount)))
         assert workflow.spent_usd == spent <= Decimal("0.25")
-        assert len(requests) == s.scalar(select(func.count()).select_from(CostEntry)) == 12
+        assert len(requests) == s.scalar(select(func.count()).select_from(CostEntry)) == 14
         root = s.scalar(select(ResearchPortfolio))
         assert len(root.state["candidates"]) == 1 and root.state["frontier"] == []
         for job in s.scalars(select(Job)):
@@ -538,9 +548,8 @@ def test_quality_and_manager_can_each_send_the_product_back(
     with factory() as s:
         workflow = s.get(Workflow, wid)
         assert workflow.status == "completed", report(s, workflow)
-        assert stages[7:] == [
-            "product",
-            "quality",
+        assert stages[7] == "product" and sorted(stages[8:11]) == [*LOOKS, "quality"]
+        assert stages[11:] == [
             "product-r1",
             "quality-r1",
             "acceptance-r1",
@@ -571,6 +580,70 @@ def test_quality_and_manager_can_each_send_the_product_back(
         assert [item["id"] for item in listed] == [str(last)]
         history = client.get(f"/v1/products/{last}/versions", headers=headers).json()
         assert len(history) == 3
+
+
+def pictures(request):
+    return [part for part in request["input"][0]["content"] if part["type"] == "input_image"]
+
+
+def test_the_team_refines_one_product_by_its_pictures(factory, settings, free_sources):
+    settings, views = live(settings), {"look-manager": "Dull front", "look-reviewer": "Thin edge"}
+
+    def look(stage):
+        return lambda _: {"recommendation": "research_more", "reasons": [views[stage]]}
+
+    luna = Luna(**{stage: look(stage) for stage in views})
+    wid = start(factory, settings)
+    requests, stages = run(factory, settings, wid, luna)
+    with factory() as s:
+        workflow = s.get(Workflow, wid)
+        assert workflow.status == "completed", report(s, workflow)
+        # Quality had passed the first version, yet it is refined once and not judged by all again.
+        assert stages[11:] == ["product-r1", "quality-r1", "acceptance-r1", *LESSON]
+        assert workflow.brief["team_review"] is True
+    seen, sent = dict(luna.seen), dict(zip(stages, requests, strict=True))
+    team = seen["product-r1"]["feedback"]["team_review"]
+    assert team == {"manager": ["Dull front"], "reviewer": ["Thin edge"]}
+    for stage in stages:
+        shown = stage.startswith(("quality", "look", "acceptance")) or stage == "product-r1"
+        assert len(pictures(sent[stage])) == (2 if shown else 0), stage
+    # The Creator sees its own previous version; nobody's text carries the picture bytes.
+    names = [item["name"] for item in seen["product-r1"]["visual_context"]["images"]]
+    assert names == ["photo-1.png", "photo-2.png"]
+    assert "data_url" not in json.dumps(seen["product-r1"])
+    assert seen["look-manager"]["research"] and "finance" not in seen["look-manager"]
+
+
+def test_without_a_valid_picture_quote_the_campaign_goes_on_blind(
+    factory, settings, free_sources, monkeypatch
+):
+    monkeypatch.setattr("app.visual_quality.vision_quote", lambda model, now: None)
+    settings = live(settings)
+    wid = start(factory, settings)
+    requests, stages = run(factory, settings, wid, Luna())
+    with factory() as s:
+        workflow = s.get(Workflow, wid)
+        assert workflow.status == "completed", report(s, workflow)
+    assert not set(LOOKS) & set(stages) and not any(pictures(item) for item in requests)
+
+
+def test_a_lost_opinion_does_not_stop_the_product():
+    from types import SimpleNamespace
+
+    from app.process import product_stages
+
+    def task(key, status="succeeded"):
+        return SimpleNamespace(
+            key=key, kind="creation" * (key == "product"), status=status, revision=0
+        )
+
+    tasks = [task("product"), task("look-manager", "failed"), task("look-reviewer")]
+    results = {"product": {}, "look-reviewer": {"recommendation": "proceed"}}
+    (stage,) = product_stages({"team_review": True}, tasks, results, ())
+    assert stage.key == "quality"
+    results["quality"] = {"verdict": "pass", "issues": [], "file_checks": {"passed": True}}
+    (stage,) = product_stages({"team_review": True}, tasks, results, ())
+    assert stage.key == "acceptance"
 
 
 def test_what_nobody_can_check_is_a_risk_and_not_a_correction(factory, settings, free_sources):
@@ -971,7 +1044,7 @@ def test_owner_niches_and_recipe_skip_the_steps_they_replace(factory, settings, 
     with factory() as s:
         workflow = s.get(Workflow, wid)
         assert workflow.status == "completed", report(s, workflow)
-        assert sorted(stages) == sorted(set(FULL) - {"niches", "order", "questions"})
+        assert sorted(stages) == sorted(set(FULL) - {"niches", "order", "questions", *LOOKS})
         assert workflow.brief["selected_niche"] == "drawer divider sizes"
 
 

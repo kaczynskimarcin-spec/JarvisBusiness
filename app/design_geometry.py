@@ -404,6 +404,25 @@ def measure_flat(probe, center, axis, fit, inside):
     return measured, None
 
 
+def thin_walls(mesh, limit=1.0):
+    """Where the finished part is too thin to print well, sampled evenly over its surface."""
+    chance = np.random.default_rng(0)  # The same file always gets the same answer.
+    faces = chance.choice(len(mesh.faces), 200, p=mesh.area_faces / mesh.area_faces.sum())
+    a, b = np.sqrt(chance.random(200)), chance.random(200)
+    share = np.stack([1 - a, a * (1 - b), a * b], axis=1)
+    points = np.einsum("ij,ijk->ik", share, mesh.triangles[faces])
+    probe, inward = Probe(mesh), -mesh.face_normals[faces]
+    depth = np.array([probe.wall(p, way) for p, way in zip(points, inward, strict=True)])
+    thin = depth < limit
+    if thin.mean() <= 0.05:  # Tips and sharp edges are always thin somewhere.
+        return None
+    return {
+        "problem": f"walls thinner than {limit:g} mm on {thin.mean():.0%} of the surface",
+        "thinnest_mm": round(float(depth.min()), 2),
+        "examples_mm": np.round(points[thin][:3], 1).tolist(),
+    }
+
+
 def measure_stand(mesh, fit):
     """The finished part stands by itself: its weight lies well inside a flat, wide base."""
     from scipy.spatial import ConvexHull

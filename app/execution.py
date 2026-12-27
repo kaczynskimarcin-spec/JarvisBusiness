@@ -195,22 +195,32 @@ def enqueue_agent(
                 context["product"], context["artifact_qa"] = quality_context(
                     session, uuid.UUID(context["artifact_id"])
                 )
-                from app.visual_quality import prepare_visual, visual_context
-
-                visual_input = prepare_visual(session, context["artifact_id"])
-                context["visual_context"] = visual_context(visual_input)
-                if (
-                    request.provider != "mock"
-                    and visual_input["required"]
-                    and (
-                        not visual_input["images"]
-                        or visual_input.get("missing_visual_targets")
-                        or visual_input.get("truncated")
-                    )
-                ):
-                    raise DomainError("visual_artifact_views_unavailable", 422)
             except ValueError:
                 raise DomainError("invalid_artifact_id", 422) from None
+        shown = context.get(
+            "parent_artifact_id" if agent.role == "product_creator" else "artifact_id"
+        )
+        if shown and (agent.role == "quality" or team_task is not None):
+            from app.visual_quality import prepare_visual, visual_context
+
+            visual_input = prepare_visual(session, shown)
+            if agent.role != "quality":  # Only Quality answers for the visual criteria.
+                visual_input.update(required=False, criteria=[])
+            if not visual_input["required"] and not context.get("coordination", {}).get(
+                "visual_review_available"
+            ):
+                visual_input["images"] = []
+            context["visual_context"] = visual_context(visual_input)
+            if (
+                request.provider != "mock"
+                and visual_input["required"]
+                and (
+                    not visual_input["images"]
+                    or visual_input.get("missing_visual_targets")
+                    or visual_input.get("truncated")
+                )
+            ):
+                raise DomainError("visual_artifact_views_unavailable", 422)
         # First decisions deliberately have no cross-run memory to prevent anchoring.
         if (
             # Its own old proposals made the researcher name the same niche again and again.

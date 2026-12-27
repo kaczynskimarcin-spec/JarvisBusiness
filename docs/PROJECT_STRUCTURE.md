@@ -61,7 +61,7 @@ app/
   models.py                   Modele SQLAlchemy istniejącej bazy PostgreSQL
   command_center.py           Dane istniejącego centrum operacyjnego
 config/                       Strategia, role, modele i ceny
-  vision_policy.json          Wyłączona do czasu właścicielskiej weryfikacji limitów obrazów
+  vision_policy.json          Górny limit tokenów obrazu dla modelu i termin ważności wyceny
   commerce_platforms.json      Oficjalne źródła zasad/opłat, limity i stan integracji
   research_engine.json        Źródła, limity frontier, TTL i wersja rankingu hipotez
   capabilities.json           Wersjonowane kompetencje i stan integracji narzędzi

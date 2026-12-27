@@ -53,7 +53,7 @@ Learning, a potem Reviewera. Dopiero wtedy kampania dostaje swój końcowy statu
 - Learning nie rusza po ręcznym zatrzymaniu, po terminie, po niepewnym lub przekroczonym
   koszcie i bez autonomicznej zgody. Raport czeka wtedy na kampanię `strategy`.
 - Oba kroki zużywają ten sam limit kosztu i kroków. Pełna kampania z trzema poprawkami
-  i Learningiem to 18–22 kroki; limit i wartość domyślna to 24.
+  wspólnym oglądaniem i Learningiem to 20–24 kroki; limit i wartość domyślna to 30.
 - Wnioski trafiają do agentów następnych kampanii dopiero po pozytywnej kontroli Reviewera
   i zatwierdzeniu przez właściciela (Konfiguracja → Wnioski i rozwój). Bez sprzedaży dotyczą tylko przebiegu pracy.
 
@@ -108,6 +108,12 @@ gotowego pliku. Przy części 3D odpowiedź bez bryły jest niemożliwa już w s
 W profilu testowym tylko Twórca ma wysoki poziom namysłu (`role_reasoning_effort`). Namysł liczy
 się do limitu odpowiedzi, dlatego Twórca potrzebuje 32768 tokenów; limit aktywuje właściciel.
 
+Wspólne oglądanie: gdy powstanie pierwsza wersja części 3D, Quality, Manager (oczami klienta) i
+Reviewer (oczami użytkownika) oglądają jednocześnie te same zdjęcia. Ich uwagi i zdjęcia wracają
+do Twórcy, który dopracowuje **jeden** produkt; kolejne poprawki sprawdza Quality. Limit poprawek
+się nie zmienia. Obrazy włącza `config/vision_policy.json`; bez ważnej wyceny proces działa bez
+nich. Host mierzy też, czy ściany nie są za cienkie do druku (`walls_printable`).
+
 Bryła musi być jednym połączonym kawałkiem (`one_piece`). Gdy nie jest, Product Creator dostaje
 w poprawce liczbę kawałków, ich położenie i odstępy zmierzone w pliku.
 Manager zamawia tylko to, co opisuje `coordination.production`.
@@ -148,6 +154,6 @@ Trasy mają prefiks `/v1` i autoryzację Bearer.
 | GET /shared-experiences | Historia z filtrami; Mock domyślnie pomijany |
 
 Pola `orchestration`, `max_conflict_rounds` i `max_delegation_depth` są przyjmowane dla
-zgodności, ale nie zmieniają procesu. Politykę procesu (`campaign-process-v9`) wersjonuje
+zgodności, ale nie zmieniają procesu. Politykę procesu (`campaign-process-v10`) wersjonuje
 `app/process_contracts.py`; jest nadrzędna wobec opisu współpracy w instrukcjach ról, których
 nie aktywowano ponownie.
