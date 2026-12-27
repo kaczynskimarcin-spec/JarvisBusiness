@@ -1,6 +1,6 @@
 # Przebieg kampanii i współpraca agentów
 
-Stan: 2026-12-27, gałąź `nowy-proces` (jeszcze niewdrożona). Schemat bazy bez zmian: `0009`.
+Stan: 2026-12-27, wdrożony w DEV na 8100. Schemat bazy bez zmian: `0009`.
 Poprzedni, adaptacyjny graf z delegowaniem i rundami konfliktów opisuje
 [wersja historyczna](history/agent-collaboration_2026-12-26.md); jego kod usunięto.
 
@@ -73,6 +73,8 @@ Host czyta zapisane pliki i pokazuje Quality ich treść (`app/quality_evidence.
 nagłówki, formuły z przykładem pustego i wypełnionego wiersza, tekst dokumentów, źródło bryły.
 Do poprawki odsyła tylko niezaliczony test pliku, wada krytyczna albo wymagane kryterium
 z oceną `fail`. `unverifiable`, np. brak wydruku lub otwarcia w Excelu, to zapisane ryzyko.
+Bryła musi być jednym połączonym kawałkiem (`one_piece`). Gdy nie jest, Product Creator dostaje
+w poprawce liczbę kawałków, ich położenie i odstępy zmierzone w pliku.
 Manager zamawia tylko to, co opisuje `coordination.production`.
 
 Manager i Reviewer otrzymują identyczny zamrożony pakiet i nie widzą wzajemnych ocen.

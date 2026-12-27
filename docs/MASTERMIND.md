@@ -1,6 +1,6 @@
 # JARVIS Business — MASTERMIND
 
-Aktualizacja: **2026-12-26**. Bieżące ustalenia znajdują się tutaj; zapisy
+Aktualizacja: **2026-12-27**. Bieżące ustalenia znajdują się tutaj; zapisy
 wcześniejszych wdrożeń i incydentów są [w archiwum](history/MASTERMIND_2026-12-26_before_cleanup.md).
 Historyczny limit, zgoda lub udany test nie potwierdza aktualnej gotowości kampanii.
 
@@ -17,10 +17,22 @@ produkty cyfrowe. Agenci dobierają nisze i platformy według dowodów; brak dow
 może uzasadniać zakończenie bez produktu. Konfiguracja: `config/business_strategy.json`.
 Preferowane są bezpłatne źródła i deterministyczne narzędzia. Popularność nie dowodzi sprzedaży.
 
+## Stan 27.12.2026
+
+- Kampanie idą stałym procesem ([opis](agent-collaboration.md)); adaptacyjny graf usunięto.
+- „Luna - kampania 004” na prawdziwym modelu przeszła wszystkie kroki do akceptacji i Learningu
+  za ok. 0,03 USD. Produkt był wadliwy: klips w trzech rozłączonych kawałkach.
+- Kontrola pliku odrzuca teraz bryłę w kilku kawałkach, a poprawka zawiera zmierzone odstępy.
+  Nie potwierdziła tego jeszcze płatna kampania.
+- Najwyżej 3 poprawki; potem ostatnia wersja kończy kampanię z listą otwartych uwag.
+- Jarvis (rozmowa i podgląd systemu) czeka na gałęzi `jarvis` i nie jest wdrożony.
+
+Następny krok: kampania, której produkt naprawdę nadaje się do użycia.
+
 ## Architektura i decyzje
 
-- Jeden adaptacyjny graf zadań, jedna kolejka PostgreSQL i wspólna pamięć.
-  Manager deleguje i nadzoruje; agenci przekazują typowane wyniki i pytania.
+- Jeden stały proces kampanii, jedna kolejka PostgreSQL i wspólna pamięć.
+  Manager zleca produkt i go akceptuje; agenci przekazują typowane wyniki.
 - Pierwsze biznesowe oceny Managera i Reviewera mają ten sam zamrożony pakiet
   dowodów, bez wzajemnego podglądu. Konflikty i poprawki są ograniczone.
 - Research uzupełnia luki dowodowe; Financial Analyst korzysta z obliczeń
@@ -68,7 +80,7 @@ płatnej próby w ramach naprawy. [Zapis eksperymentu](ADAPTIVE_EXPERIMENT_001.m
 jest historyczną wyceną, nie aktualną autoryzacją. Bieżący stan i ważność zgód
 należy odczytywać z dashboardu.
 
-Pełny rzeczywisty E2E i jakość biznesowego produktu nie są potwierdzone.
+Pełny przebieg na prawdziwym modelu jest potwierdzony; jakość produktu i popyt nie są.
 Historia ograniczonych odbiorów: [Pilot 001](PILOT_001.md),
 [natywna produkcja](NATIVE_PRODUCTION.md), [incydent Reviewera](REVIEWER_INCIDENT.md).
 
@@ -155,8 +167,8 @@ Fixture przełączono na normalne `create_internal`/`admit`; osobne ponowienie t
 Ruff całego `app/scripts/tests`, TypeScript i build przechodzą. HTTP: dashboard i readiness
 200, endpoint agentów bez tokena 401. Nie wykonywano pełnej regresji ani płatnego API.
 
-1. Domknąć kontrolowany przebieg adaptacyjny po akceptacji właściciela. Mierzyć
-   wykonanie planu, jakość dowodów, poprawki, koszty i kompletność wyniku.
+1. Doprowadzić kampanię do produktu, który nadaje się do użycia. Mierzyć
+   jakość dowodów, poprawki, koszty i kompletność wyniku.
 2. Na podstawie błędów usprawniać zdolności całego zespołu. Nie maskować braków
    danych, niedostępnych narzędzi ani problemów produktu zmianą kryteriów.
 3. Walidować technologie i podłączać autoryzowane wyniki sprzedaży. Learning

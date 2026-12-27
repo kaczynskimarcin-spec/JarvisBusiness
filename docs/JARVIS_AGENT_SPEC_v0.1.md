@@ -4,7 +4,7 @@
 
 Dokument przeznaczony dla zespołu projektowego i agentów AI. Opisuje cele biznesowe, odpowiedzialności, narzędzia, kontrakty danych i granice autonomii. Stanowi źródło wersjonowanych instrukcji. Silnik i dziewięć ról są wdrożone i sprawdzone z Mock Provider; aktualny zakres i ograniczenia opisuje [raport wdrożenia](acceptance-stage2-and-team.md). Akceptacja strategii nie jest akceptacją płatnego API ani dowodem wyników biznesowych. Nazwa pliku pozostaje niezmieniona dla zgodności istniejących odnośników; wersję dokumentu określa nagłówek.
 
-### Stały proces kampanii (2026-12-27, gałąź `nowy-proces`)
+### Stały proces kampanii (2026-12-27)
 
 Market Research sam podaje i porównuje kilka nisz i wybiera najlepszą. Financial Analyst
 liczy na oznaczonych założeniach. Manager i Reviewer oceniają niezależnie dopiero po tych
