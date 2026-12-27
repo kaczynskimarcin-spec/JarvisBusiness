@@ -13,12 +13,15 @@ SITES = {
     "3dprinting": ("3dprinting", "3dprinting.stackexchange.com"),
     "photography": ("photo", "photo.stackexchange.com"),
     "superuser": ("superuser", "superuser.com"),
+    "diy": ("diy", "diy.stackexchange.com"),
+    "woodworking": ("woodworking", "woodworking.stackexchange.com"),
+    "lifehacks": ("lifehacks", "lifehacks.stackexchange.com"),
 }
 
 
 def get_json(url):
     with httpx2.Client(timeout=12, trust_env=False, follow_redirects=False) as client:
-        with client.stream("GET", url, headers={"User-Agent": "JarvisBusiness/0.4 research"}) as r:
+        with client.stream("GET", url, headers={"User-Agent": "public-research-client/1.0"}) as r:
             r.raise_for_status()
             chunks, size = [], 0
             for chunk in r.iter_bytes():
@@ -141,7 +144,7 @@ class PublicResearch:
             + endpoint
             + "?"
             + urllib.parse.urlencode(
-                {"q": keywords + " " + qualifier, "per_page": 6, "sort": "updated", "order": "desc"}
+                {"q": keywords + " " + qualifier, "per_page": 6}  # Best match first.
             )
         )
         data = self.fetch(url)

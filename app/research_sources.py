@@ -34,6 +34,9 @@ def canonical_url(value):
         "3dprinting.stackexchange.com",
         "photo.stackexchange.com",
         "superuser.com",
+        "diy.stackexchange.com",
+        "woodworking.stackexchange.com",
+        "lifehacks.stackexchange.com",
     }:
         match = re.match(r"^/questions/(\d+)(?:/|$)", path)
         if match:
@@ -72,6 +75,9 @@ ADAPTERS: dict[str, SourceAdapter] = {
     "stackexchange.3dprinting": DiscussionAdapter("3dprinting"),
     "stackexchange.photography": DiscussionAdapter("photography"),
     "stackexchange.superuser": DiscussionAdapter("superuser"),
+    "stackexchange.diy": DiscussionAdapter("diy"),
+    "stackexchange.woodworking": DiscussionAdapter("woodworking"),
+    "stackexchange.lifehacks": DiscussionAdapter("lifehacks"),
 }
 
 

@@ -489,7 +489,7 @@ def test_niche_search_asks_short_questions_and_skips_blocked_sources(factory, mo
             ticks += 1
             assert ticks < niche_search.MAX_QUERIES
     asked = [query for adapter, query in calls if adapter == "hn"]
-    assert asked == ["invoice tracking sheet tiny", "invoice tracking"]
+    assert asked == ["invoice tracking sheet", "tracking sheet"]
     assert not any(adapter == "stackexchange.3dprinting" for adapter, _ in calls)
     skipped = [row for row in flow.brief["search"]["log"] if row["status"] == "backoff"]
     assert [row["adapter"] for row in skipped] == ["stackexchange.superuser"]

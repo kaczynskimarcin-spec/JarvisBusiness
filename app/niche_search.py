@@ -5,6 +5,7 @@ broken is skipped and recorded; it can never hold the campaign.
 """
 
 import hashlib
+import re
 import uuid
 from datetime import datetime, timedelta
 
@@ -19,17 +20,21 @@ from app.research_sources import collect_sources
 
 MAX_NICHES = 5
 WINDOW_MINUTES = 8
-MAX_QUERIES = 30
+MAX_QUERIES = 50
 PER_QUERY = 4
 PER_NICHE = 6
+NEARBY_WORDS = 10
 FOCUSED = 12
-# Discussions show the need; repositories show existing alternatives. Slow sources go last.
+# Practical question sites come first: they describe real needs. Slow or loose sources go last.
 SOURCES = (
     "owner_import",
-    "hn",
     "stackexchange.3dprinting",
+    "stackexchange.diy",
+    "stackexchange.woodworking",
+    "stackexchange.lifehacks",
     "stackexchange.photography",
     "stackexchange.superuser",
+    "hn",
     "hn.comments",
     "github.repositories",
 )
@@ -51,7 +56,34 @@ def candidates_from(findings, limit=MAX_NICHES):
 
 
 def search_words(niche, limit=4):
-    return " ".join(hypothesis_terms(niche)[:limit]) or niche
+    """English names end with the thing itself, so a shorter question keeps the last words."""
+    thing = re.split(r"\b(?:for|with|in|on|to|from)\b", niche)[0]
+    return " ".join((hypothesis_terms(thing) or hypothesis_terms(niche))[-limit:]) or niche
+
+
+def on_topic(source, niche):
+    """Loose public search also returns texts that share one word, or two pages apart."""
+    provenance = source.provenance or {}
+    if provenance.get("owner_import") or provenance.get("learning_outcome"):
+        return True
+    terms = [term.removesuffix("s") for term in hypothesis_terms(niche)]
+    needed = min(2, len(set(terms)))
+    forms = [re.compile(re.escape(term) + r"(s|es|ed|ing|er|ers)?") for term in terms]
+    text = f"{source.title} {source.excerpt}".lower()
+    places = [
+        (index, number)
+        for index, word in enumerate(re.findall(r"[a-z0-9]+", text))
+        for number, form in enumerate(forms)
+        if form.fullmatch(word)
+    ]
+    return (
+        any(
+            len({number for index, number in places if start <= index <= start + NEARBY_WORDS})
+            >= needed
+            for start, _ in places
+        )
+        or not needed
+    )
 
 
 def schedule(session, candidates):
@@ -96,8 +128,12 @@ def step(session, workflow):
         if result["status"] == "backoff" and datetime.fromisoformat(result["resume_at"]) < until:
             waiting.append(item)
             continue
-        found = [str(source.id) for source in result["sources"][:PER_QUERY]]
-        log.append({**item, "status": result["status"], "found": len(found)})
+        relevant = [source for source in result["sources"] if on_topic(source, item["niche"])]
+        found = [str(source.id) for source in relevant[:PER_QUERY]]
+        off_topic = len(result["sources"]) - len(relevant)
+        log.append(
+            {**item, "status": result["status"], "found": len(found), "off_topic": off_topic}
+        )
         candidate = next(c for c in candidates if c["niche"] == item["niche"])
         candidate["evidence_ids"] = list(dict.fromkeys(candidate["evidence_ids"] + found))
         shorter = search_words(item["niche"], 2)
@@ -159,6 +195,7 @@ def evidence(session, workflow):
             .limit(80)
         ).all()
         order = {value: index for index, value in enumerate(ids)}
+        found = [row for row in found if str(row.id) in order or on_topic(row, group["niche"])]
         found = sorted(found, key=lambda row: order.get(str(row.id), len(order)))
         for row in found[:limit]:
             rows.setdefault(row.id, row)

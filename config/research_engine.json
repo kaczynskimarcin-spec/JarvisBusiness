@@ -37,6 +37,30 @@
                                                                          "utility_3d"
                                                                      ]
                                                   },
+                     "stackexchange.diy":  {
+                                                      "enabled":  true,
+                                                      "provider":  "stackexchange",
+                                                      "site":  "diy",
+                                                      "categories":  [
+                                                                         "utility_3d"
+                                                                     ]
+                                                  },
+                     "stackexchange.woodworking":  {
+                                                      "enabled":  true,
+                                                      "provider":  "stackexchange",
+                                                      "site":  "woodworking",
+                                                      "categories":  [
+                                                                         "utility_3d"
+                                                                     ]
+                                                  },
+                     "stackexchange.lifehacks":  {
+                                                      "enabled":  true,
+                                                      "provider":  "stackexchange",
+                                                      "site":  "lifehacks",
+                                                      "categories":  [
+                                                                         "utility_3d"
+                                                                     ]
+                                                  },
                      "stackexchange.photography":  {
                                                        "enabled":  true,
                                                        "provider":  "stackexchange",
