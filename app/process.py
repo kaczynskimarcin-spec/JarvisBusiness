@@ -1,0 +1,1376 @@
+"""One fixed campaign process: niches -> comparison -> finance -> two assessments -> order ->
+product -> quality -> acceptance.
+
+`next_stages` is the whole workflow. The host alone decides what runs next; an agent answers one
+bounded step and can stop the campaign only with a hard blocker (need, rights, safety,
+feasibility). Missing payment or price evidence is a recorded risk. Publication is not a step
+here: the owner decides about it separately.
+"""
+
+import copy
+import json
+import uuid
+from dataclasses import dataclass, field, replace
+from datetime import timedelta
+from decimal import Decimal
+
+from sqlalchemy import func, select
+
+from app import niche_search
+from app.agent_schemas import AgentJobCreate
+from app.errors import DomainError
+from app.models import (
+    Agent,
+    AgentMessage,
+    Approval,
+    BudgetAccount,
+    BudgetReservation,
+    CostEntry,
+    Job,
+    ResearchPortfolio,
+    Run,
+    TaskDependency,
+    TeamTask,
+    Workflow,
+    WorkflowStage,
+)
+from app.process_contracts import MessageProposal
+from app.registry import audit, get_agent
+from app.research import normalize
+from app.role_inputs import INPUT_CONTRACTS
+from app.team_memory import execution_measurement, experiences, remember
+from app.tools import calculate_finance, performance_metrics
+
+PROCESS = "process"
+TERMINAL = {"succeeded", "failed"}
+# The work ran out of attempts; every other outcome code is a considered decision to stop.
+UNFINISHED = {"product_revision_limit", "visual_review_not_available"}
+# Host bookkeeping that would only cost tokens in an agent's input.
+INTERNAL_BRIEF = {
+    "candidates",
+    "economics",
+    "execution_blocker",
+    "experiment_plan",
+    "experiment_plan_hash",
+    "feedback",
+    "generation",
+    "owner_stopped_at",
+    "performance",
+    "product_order",
+    "recovery",
+    "rejected_niches",
+    "research_comparison",
+    "research_economics",
+    "research_evidence_ids",
+    "search",
+}
+
+
+@dataclass(frozen=True)
+class Stage:
+    key: str
+    role: str
+    kind: str
+    goal: str
+    complexity: int = 2
+    phase: str = "work"
+    after: tuple = ()
+    revision: int = 0
+    extra: dict = field(default_factory=dict)
+
+
+NICHES = Stage(
+    "niches",
+    "market_research",
+    "research",
+    "Name 4 or 5 clearly different, narrow digital-product niches that fit the brief. Return one "
+    "finding per niche. The niche field is the search phrase a frustrated user would type: 2 to 4 "
+    "common English words, no brand names. Set category to the matching product type. No sources "
+    "exist yet, so cite none and set selected_niche to null: the host now searches public "
+    "sources for every niche you name.",
+)
+RESEARCH = Stage(
+    "research",
+    "market_research",
+    "research",
+    "Compare the niches in coordination.candidates using only the supplied sources. Return one "
+    "finding per niche, best first: the need, competition, visible prices, any sign that people "
+    "pay, and what is unknown. Set selected_niche to the best supported niche for one small, "
+    "original product that coordination.production can make. Weak evidence is still comparable: "
+    "choose the relatively best niche. Use null only when no source describes a problem in any "
+    "of these niches.",
+)
+FINANCE = Stage(
+    "finance",
+    "financial_analyst",
+    "finance",
+    "Prepare one cautious financial scenario for the selected niche. When the host calculation "
+    "lacks inputs, fill assumed_economics with plausible conservative values and explain them in "
+    "rationale; the host marks them as assumptions and calculates the result. This is a scenario, "
+    "not a finding about the market. List what would change the conclusion in risks.",
+)
+ASSESSMENT = (
+    "Independently decide whether the team may make a small private prototype for this niche. "
+    "Use only the supplied package. The financial figures may be assumptions; treat them as such. "
+    "Record missing or weak market evidence in risks. Use hard_blockers only for a proven lack of "
+    "need, rights, safety or feasibility problem."
+)
+MANAGER = Stage(
+    "manager", "manager", "assessment", ASSESSMENT, 3, "initial_assessment", ("research", "finance")
+)
+REVIEWER = replace(MANAGER, key="reviewer", role="independent_reviewer")
+ORDER = Stage(
+    "order",
+    "manager",
+    "planning",
+    "Write the product order for the Product Creator in product_order: one small, original "
+    "product for the selected niche that coordination.production can make. State the goal, the "
+    "customer, the deliverables and 2 to 5 criteria that can be checked from the stored files. "
+    "Reduce the risks named by both assessments where possible. Leave the design itself to the "
+    "Creator.",
+    2,
+    "planning",
+)
+PRODUCT = Stage(
+    "product",
+    "product_creator",
+    "creation",
+    "Make the ordered product exactly within the supplied order and available production tools. "
+    "Original work only; explain use, limits and provenance.",
+)
+REVISION = (
+    "Correct the product using every issue in feedback. Keep the order unchanged, change the "
+    "design or content that failed, preserve provenance and describe the actual change."
+)
+QUALITY = Stage(
+    "quality",
+    "quality",
+    "quality",
+    "Check the stored product against its order and every review criterion. Pass it only when the "
+    "evidence shows it; otherwise return concrete corrections for the Creator.",
+)
+ACCEPTANCE = Stage(
+    "acceptance",
+    "manager",
+    "assessment",
+    "Make the final decision about the finished private product: does it deliver the order? "
+    "Quality has already passed it. Return proceed to accept it, or reject with exact corrections "
+    "in reasons when it misses the order. Market uncertainty is a risk for the owner's later "
+    "publication decision, not a reason to reject.",
+    3,
+    "acceptance",
+)
+PERFORMANCE = Stage(
+    "performance",
+    "performance",
+    "performance",
+    "Summarize the observed business metrics; report missing data as missing.",
+    1,
+)
+LEARNING = Stage(
+    "learning",
+    "learning",
+    "learning",
+    "Derive improvement proposals only from the supplied history and observed results.",
+    3,
+    after=("performance",),
+)
+LEARNING_REVIEW = Stage(
+    "learning_review",
+    "independent_reviewer",
+    "reconciliation",
+    "Independently challenge the proposed lessons and instruction changes.",
+    3,
+    after=("performance", "learning"),
+)
+
+
+class Outcome(Exception):
+    """The process has a final result; `code` is None when it completed."""
+
+    def __init__(self, code=None):
+        self.code = code
+
+
+# --- the workflow -------------------------------------------------------------------------
+
+
+def next_stages(brief, tasks, results):
+    """Everything that may start now, from recorded results only. Raises Outcome at the end."""
+    if brief.get("purpose") == "strategy":
+        for stage in (PERFORMANCE, LEARNING, LEARNING_REVIEW):
+            if stage.key not in results:
+                return [stage]
+        raise Outcome()
+
+    if not brief.get("selected_niche"):
+        attempt = sum(key.startswith("research") for key in results) + 1
+        suffix = "" if attempt == 1 else f"-{attempt}"
+        if brief["niches"]:  # The owner named the niches: compare exactly these.
+            if attempt > 1:
+                raise Outcome("no_supported_niche")
+            return [RESEARCH]
+        if attempt > 2:
+            raise Outcome("no_supported_niche")
+        if "niches" + suffix not in results:
+            goal = NICHES.goal
+            if attempt > 1:
+                goal += " No public source supported the niches in brief.rejected_niches; choose "
+                goal += "different, more common problems."
+            return [replace(NICHES, key="niches" + suffix, goal=goal)]
+        return [replace(RESEARCH, key="research" + suffix, after=("niches" + suffix,))]
+
+    research = max((key for key in results if key.startswith("research")), default="research")
+    if "finance" not in results:
+        return [replace(FINANCE, after=(research,))]
+    pair = [replace(stage, after=(research, "finance")) for stage in (MANAGER, REVIEWER)]
+    missing = [stage for stage in pair if stage.key not in results]
+    if missing:
+        return missing
+    blocker = hard_blocker(results["manager"]) or hard_blocker(results["reviewer"])
+    if blocker:
+        raise Outcome("blocked_" + blocker)
+    if brief.get("purpose") == "research":
+        raise Outcome()
+    ordered = ("manager", "reviewer")
+    if not brief.get("generation"):
+        if "order" not in results:
+            return [replace(ORDER, after=ordered)]
+        ordered = ("order",)
+    return product_stages(brief, tasks, results, ordered)
+
+
+def product_stages(brief, tasks, results, ordered):
+    """Make, check, correct within the limit, then accept."""
+    products = [task for task in tasks if task.kind == "creation"]
+    if not products:
+        return [replace(PRODUCT, after=ordered)]
+    latest = max(products, key=lambda task: task.revision)
+    revision, suffix = latest.revision, f"-r{latest.revision}" if latest.revision else ""
+    if latest.status == "failed":
+        # Only a settled design error reaches this point; other failures stop the campaign.
+        return [correction(brief, revision, (latest.key,), {"design_failure_of": str(latest.id)})]
+    quality = results.get("quality" + suffix)
+    if quality is None:
+        return [replace(QUALITY, key="quality" + suffix, after=(latest.key,), revision=revision)]
+    checked = (latest.key, "quality" + suffix)
+    from app.quality_gate import quality_passed
+
+    if not quality_passed(quality):
+        visual = quality.get("visual_review", {})
+        if (
+            visual.get("required")
+            and visual.get("status") == "not_performed"
+            and visual.get("images")
+        ):
+            raise Outcome("visual_review_not_available")
+        return [correction(brief, revision, checked)]
+    acceptance = results.get("acceptance" + suffix)
+    if acceptance is None:
+        return [
+            replace(ACCEPTANCE, key="acceptance" + suffix, after=checked, revision=revision),
+        ]
+    blocker = hard_blocker(acceptance)
+    if blocker:
+        raise Outcome("blocked_" + blocker)
+    if acceptance.get("recommendation") == "reject":
+        return [correction(brief, revision, (*checked, "acceptance" + suffix))]
+    raise Outcome()
+
+
+def revision_limit(brief):
+    spec = brief.get("generation") or brief.get("product_order") or {}
+    own = (spec.get("design_brief") or {}).get("max_revision_rounds", 3)
+    return min(brief.get("max_revision_rounds", 2), own)
+
+
+def correction(brief, revision, after, extra=None):
+    if revision >= revision_limit(brief):
+        raise Outcome("product_revision_limit")
+    return replace(
+        PRODUCT,
+        key=f"product-r{revision + 1}",
+        goal=REVISION,
+        after=after,
+        revision=revision + 1,
+        extra=extra or {},
+    )
+
+
+def hard_blocker(result):
+    return next((item["reason"] for item in result.get("hard_blockers") or []), None)
+
+
+# --- records ------------------------------------------------------------------------------
+
+
+def tasks_for(session, workflow):
+    return session.scalars(
+        select(TeamTask)
+        .where(TeamTask.workflow_id == workflow.id)
+        .order_by(TeamTask.created_at, TeamTask.id)
+    ).all()
+
+
+def dependencies(session, task):
+    return session.execute(
+        select(TaskDependency, TeamTask)
+        .join(TeamTask, TeamTask.id == TaskDependency.depends_on_id)
+        .where(TaskDependency.task_id == task.id)
+        .order_by(TeamTask.key)
+    ).all()
+
+
+def task_result(session, task):
+    job = session.get(Job, task.job_id) if task.job_id else None
+    return job.result if job and job.status == "succeeded" else {}
+
+
+def results_for(session, tasks):
+    return {
+        task.key: task_result(session, task)
+        for task in tasks
+        if task.status == "succeeded" and task.processed
+    }
+
+
+def agent_for_role(session, role):
+    agent = session.scalar(
+        select(Agent).where(Agent.role == role, Agent.enabled.is_(True)).order_by(Agent.id).limit(1)
+    )
+    if not agent:
+        raise DomainError("required_team_role_unavailable")
+    return agent
+
+
+def create_task(session, workflow, stage):
+    """Caller holds the workflow row lock; one row per stage, so a tick cannot repeat it."""
+    existing = {task.key: task for task in tasks_for(session, workflow)}
+    if stage.key in existing:
+        return existing[stage.key]
+    if len(existing) >= workflow.max_steps:
+        raise DomainError("workflow_step_limit", 403)
+    agent = agent_for_role(session, stage.role)
+    task = TeamTask(
+        id=uuid.uuid4(),
+        workflow_id=workflow.id,
+        key=stage.key,
+        agent_id=agent.id,
+        kind=stage.kind,
+        goal=stage.goal,
+        specification={"complexity": stage.complexity, **stage.extra},
+        depth=0,
+        revision=stage.revision,
+        status="pending",
+        accepted=False,
+        processed=False,
+        phase=stage.phase,
+    )
+    session.add(task)
+    session.flush()
+    for key in stage.after:
+        if key in existing:
+            session.add(
+                TaskDependency(
+                    task_id=task.id, depends_on_id=existing[key].id, condition="completed"
+                )
+            )
+    audit(
+        session,
+        "team.task_created",
+        task.id,
+        actor="worker",
+        details={
+            "workflow_id": str(workflow.id),
+            "agent_id": task.agent_id,
+            "kind": task.kind,
+            "stage": task.key,
+        },
+    )
+    session.flush()
+    return task
+
+
+def send_message(session, workflow, sender, proposal, event_key, *, task=None, job=None):
+    old = session.scalar(
+        select(AgentMessage).where(
+            AgentMessage.workflow_id == workflow.id, AgentMessage.event_key == event_key
+        )
+    )
+    if old:
+        if (old.sender, old.recipient, old.body, old.kind) != (
+            sender,
+            proposal.recipient,
+            proposal.body,
+            proposal.kind,
+        ):
+            raise DomainError("message_idempotency_conflict", 409)
+        if str(old.reply_to_id or "") != str(proposal.reply_to or "") or old.task_id != (
+            task.id if task else None
+        ):
+            raise DomainError("message_idempotency_conflict", 409)
+        return old
+    count = session.scalar(
+        select(func.count())
+        .select_from(AgentMessage)
+        .where(AgentMessage.workflow_id == workflow.id)
+    )
+    if count >= 128:
+        raise DomainError("workflow_message_limit")
+    if proposal.kind == "owner_recommendation" and proposal.recipient != "owner":
+        raise DomainError("owner_recommendation_recipient", 422)
+    if proposal.recipient != "owner":
+        get_agent(session, proposal.recipient)
+    reply = None
+    if proposal.reply_to:
+        try:
+            reply = session.get(AgentMessage, uuid.UUID(proposal.reply_to))
+        except ValueError:
+            raise DomainError("invalid_reply_reference", 422) from None
+        if (
+            not reply
+            or reply.workflow_id != workflow.id
+            or reply.recipient != sender
+            or reply.sender != proposal.recipient
+        ):
+            raise DomainError("message_reply_forbidden", 403)
+    message = AgentMessage(
+        id=uuid.uuid4(),
+        workflow_id=workflow.id,
+        task_id=task.id if task else None,
+        job_id=job.id if job else None,
+        sender=sender,
+        recipient=proposal.recipient,
+        kind=proposal.kind,
+        body=proposal.body,
+        reply_to_id=reply.id if reply else None,
+        event_key=event_key,
+        simulation=workflow.provider == "mock",
+    )
+    session.add(message)
+    audit(
+        session,
+        "agent.message",
+        message.id,
+        actor=sender,
+        details={
+            "workflow_id": str(workflow.id),
+            "recipient": proposal.recipient,
+            "kind": proposal.kind,
+        },
+    )
+    return message
+
+
+def hand_over(session, workflow, task, job, recipient, kind, value):
+    send_message(
+        session,
+        workflow,
+        task.agent_id,
+        MessageProposal(
+            recipient=recipient, kind=kind, body=json.dumps(value, ensure_ascii=False)[:1600]
+        ),
+        f"job:{job.id}:{kind}",
+        task=task,
+        job=job,
+    )
+
+
+# --- agent input --------------------------------------------------------------------------
+
+
+def visual_review_available(session, workflow):
+    """Paid vision needs an owner-verified token quote for an enabled model."""
+    if workflow.provider == "mock":
+        return True
+    from app.models import ModelRoute
+    from app.visual_quality import vision_quote
+
+    now = session.scalar(select(func.now()))
+    models = session.scalars(
+        select(ModelRoute.model)
+        .where(ModelRoute.enabled.is_(True), ModelRoute.provider == workflow.provider)
+        .distinct()
+    )
+    return any(vision_quote(model, now) for model in models)
+
+
+def producible():
+    """Deliverables which the installed tools can build from a declarative design."""
+    from app.product_engine import DEFAULT_DELIVERABLE, production_options
+
+    outputs = sorted(
+        {
+            name.rsplit(".", 1)[-1]
+            for item in production_options()
+            if item["available"] and item["declarative_design"]
+            for name in item["design_outputs"]
+        }
+    )
+    return {
+        "deliverables": outputs,
+        "categories": [key for key, value in DEFAULT_DELIVERABLE.items() if value in outputs],
+        "limits": "Bounded solids, spreadsheets, simple drawings, text documents and inactive "
+        "n8n drafts; no photography, custom code or external services",
+    }
+
+
+def owner_inputs(brief):
+    """Figures given by the owner; an agent may only fill the missing ones."""
+    values = brief.get("economics", {})
+    known = {key: value for key, value in values.items() if value is not None}
+    return known if set(known) - {"currency"} else {}
+
+
+def coordination(session, workflow, task):
+    brief = workflow.brief
+    value = {
+        "phase": task.phase,
+        "kind": task.kind,
+        "goal": task.goal,
+        "revision": task.revision,
+        "deadline": workflow.deadline.isoformat(),
+        "remaining_cost_usd": str(remaining_cost(session, workflow)),
+        "autonomous_scope": bool(brief.get("autonomous")),
+        "visual_review_available": visual_review_available(session, workflow),
+        "recovery_feedback": task.specification.get("recovery_feedback"),
+    }
+    if task.phase != "initial_assessment":
+        value["task_key"] = task.key
+    if task.kind in {"research", "assessment", "planning"}:
+        value["production"] = producible()
+    if task.key.startswith("niches"):
+        value["step"] = "name_candidates"
+    elif task.kind == "research":
+        value["step"] = "compare_candidates"
+        value["candidates"] = [
+            {key: item.get(key) for key in ("niche", "category", "evidence_ids")}
+            for item in brief.get("candidates", [])
+        ]
+    elif task.key == "order":
+        value["step"] = "product_order"
+    if task.kind == "finance" and owner_inputs(brief):
+        value["owner_inputs"] = owner_inputs(brief)
+    return value
+
+
+def market_context(session, brief, sources):
+    """Host-derived signals; what the data lacks is presented as a gap, never as a veto."""
+    from app.research_engine import research_context
+
+    value = research_context(session, brief, sources)
+    for item in value["opportunities"]:
+        item["recorded_gaps"] = item.pop("product_blockers", [])
+        item.pop("product_eligible", None)
+    return value
+
+
+def build_context(session, workflow, task):
+    from app.research_engine import agent_source_view
+
+    brief = workflow.brief
+    context = {
+        "brief": {
+            key: value
+            for key, value in brief.items()
+            if key not in INTERNAL_BRIEF or (key == "rejected_niches" and value)
+        },
+        "coordination": coordination(session, workflow, task),
+    }
+    before = {previous.key: previous for _, previous in dependencies(session, task)}
+    results = results_for(session, tasks_for(session, workflow))
+    if brief.get("purpose") == "strategy":
+        context.update(
+            metrics=performance_metrics(brief["performance"]),
+            observed_performance=results.get("performance", {}),
+            learning=results.get("learning", {}),
+            sources=[],
+            scope="Independent evaluation of proposed changes",
+        )
+        if task.kind == "learning":
+            context["feedback"] = brief["feedback"]
+        return fitting(session, task, context)
+
+    context["niches"] = [item["niche"] for item in brief.get("candidates", [])] or brief["niches"]
+    if not task.key.startswith("niches"):
+        rows = niche_search.evidence(session, workflow)
+        context["sources"] = [agent_source_view(row) for row in rows]
+    if brief.get("selected_niche"):
+        context["niches"] = [brief["selected_niche"]]
+        context["finance"] = calculate_finance(brief["economics"])
+        context["market_intelligence"] = market_context(session, brief, rows)
+        context["research"] = selected_research(brief, results)
+    if "finance" in results:
+        context["financial_analysis"] = results["finance"]
+        context["finance"] = results["finance"].get("calculations", context.get("finance", {}))
+    if task.kind in {"planning", "creation"} or task.phase == "acceptance":
+        context["decisions"] = {
+            key: {
+                name: results[key].get(name)
+                for name in ("recommendation", "reasons", "risks", "hard_blockers")
+            }
+            for key in ("manager", "reviewer", "order")
+            if key in results
+        }
+    if task.kind == "creation":
+        add_production(session, workflow, task, context, before)
+    products = [previous for previous in before.values() if previous.kind == "creation"]
+    if task.kind == "quality" or task.phase == "acceptance":
+        from app.products import quality_context
+
+        artifact_id = task_result(session, products[0]).get("artifact_id") if products else None
+        if not artifact_id:
+            raise DomainError("quality_artifact_required")
+        if task.kind == "quality":
+            context["artifact_id"] = artifact_id
+            context["product"] = task_result(session, products[0])
+        else:
+            context["product"], context["artifact_qa"] = quality_context(
+                session, uuid.UUID(artifact_id)
+            )
+            context["quality"] = next(
+                (task_result(session, row) for row in before.values() if row.kind == "quality"), {}
+            )
+    return fitting(session, task, context)
+
+
+def selected_research(brief, results):
+    """The chosen niche in full; the losing ones stay recorded in their own job."""
+    result = results[max(key for key in results if key.startswith("research"))]
+    findings = [
+        item for item in result["findings"] if normalize(item["niche"]) == brief["selected_niche"]
+    ]
+    return {**result, "findings": findings or result["findings"][:1]}
+
+
+def add_production(session, workflow, task, context, before):
+    context["generation"] = workflow.brief.get("generation") or workflow.brief.get("product_order")
+    if not task.revision:
+        return
+    context["version_note"] = task.goal[:400]
+    product = next(row for row in before.values() if row.kind == "creation")
+    if task.specification.get("design_failure_of"):
+        run = session.scalar(
+            select(Run).where(Run.job_id == product.job_id).order_by(Run.attempt.desc()).limit(1)
+        )
+        context["previous_product"] = (run.result or {}) if run else {}
+        context["feedback"] = {
+            "execution_error": session.get(Job, product.job_id).error_code,
+            "instruction": "Repair the declarative design or choose an available adapter; "
+            "do not weaken the order.",
+        }
+        return
+    context["previous_product"] = task_result(session, product)
+    context["parent_artifact_id"] = context["previous_product"].get("artifact_id")
+    for row in before.values():
+        if row.kind == "quality":
+            context["feedback"] = task_result(session, row)
+    for row in before.values():
+        if row.phase == "acceptance":
+            rejected = task_result(session, row)
+            context["feedback"] = {
+                **context.get("feedback", {}),
+                "final_acceptance": {
+                    key: rejected.get(key) for key in ("recommendation", "reasons", "risks")
+                },
+            }
+
+
+def fitting(session, task, context):
+    fields = INPUT_CONTRACTS[get_agent(session, task.agent_id).role].model_fields
+    return {key: value for key, value in context.items() if key in fields}
+
+
+def freeze(session, workflow, tasks):
+    """Both first assessments get one identical package, without the other's opinion."""
+    pair = [
+        task for task in tasks if task.phase == "initial_assessment" and task.frozen_input is None
+    ]
+    if not pair:
+        return
+    from app.context_fitting import optional_context_variants
+
+    shared = build_context(session, workflow, pair[0])
+    shared["coordination"].pop("recovery_feedback", None)
+    for candidate, _ in optional_context_variants(shared):
+        shared = candidate
+    for task in pair:
+        task.frozen_input = copy.deepcopy(shared)
+
+
+def enrich_input(session, workflow, task, context, agent):
+    """Host-owned fields added at admission; a caller can never supply them."""
+    if task.phase == "initial_assessment":
+        if task.frozen_input is None:
+            raise DomainError("initial_evidence_not_frozen")
+        context = copy.deepcopy(task.frozen_input)
+        if task.specification.get("recovery_feedback"):
+            context["coordination"]["recovery_feedback"] = task.specification["recovery_feedback"]
+        return context
+    context["coordination"] = coordination(session, workflow, task)
+    messages = session.scalars(
+        select(AgentMessage)
+        .where(
+            AgentMessage.workflow_id == workflow.id,
+            AgentMessage.recipient == agent.id,
+            AgentMessage.sender == "owner",
+        )
+        .order_by(AgentMessage.created_at.desc(), AgentMessage.id.desc())
+        .limit(4)
+    ).all()
+    context["coordination"]["messages"] = [
+        {
+            "id": str(row.id),
+            "sender": row.sender,
+            "kind": row.kind,
+            "body": row.body[:500],
+            "untrusted_context": True,
+        }
+        for row in reversed(messages)
+    ]
+    if "tools:invoke" in agent.permissions and "memory.read" in agent.allowed_tools:
+        retrieved = experiences(
+            session,
+            workflow_id=workflow.id,
+            agent_id=agent.id,
+            query=task.goal,
+            include_simulated=workflow.provider == "mock",
+            simulation_only=workflow.provider == "mock",
+            include_hypotheses=agent.role == "learning",
+            limit=6 if agent.role == "learning" else 2,
+        )
+        context["shared_experience"] = [
+            {**item, "summary": item["summary"][:200]} for item in retrieved
+        ]
+    return context
+
+
+# --- money and admission ------------------------------------------------------------------
+
+
+def workflow_jobs(session, workflow):
+    return session.scalars(
+        select(Job).where(Job.execution_snapshot["workflow_id"].astext == str(workflow.id))
+    ).all()
+
+
+def remaining_cost(session, workflow):
+    jobs = workflow_jobs(session, workflow)
+    job_ids = [job.id for job in jobs]
+    costs = session.scalars(
+        select(CostEntry).join(Run, Run.id == CostEntry.run_id).where(Run.job_id.in_(job_ids))
+    ).all()
+    held = dict(
+        session.execute(
+            select(BudgetReservation.job_id, func.sum(BudgetReservation.amount_usd))
+            .where(
+                BudgetReservation.job_id.in_(job_ids),
+                BudgetReservation.status.in_(["held", "uncertain"]),
+            )
+            .group_by(BudgetReservation.job_id)
+        ).all()
+    )
+    # Pending jobs have quotes but no reservation yet. Running jobs must not count twice.
+    committed = sum(
+        (
+            max(
+                held.get(job.id, Decimal("0")),
+                Decimal(job.execution_snapshot["route"]["reservation_usd"])
+                if job.status not in TERMINAL
+                else Decimal("0"),
+            )
+            for job in jobs
+        ),
+        Decimal("0"),
+    )
+    return (
+        max(
+            Decimal("0"),
+            workflow.max_cost_usd
+            - sum((cost.amount or Decimal("0") for cost in costs), Decimal("0"))
+            - committed,
+        )
+        if all(cost.amount is not None for cost in costs)
+        else Decimal("0")
+    )
+
+
+def assessments_clear(session, workflow):
+    results = results_for(session, tasks_for(session, workflow))
+    pair = [results.get(key) for key in ("manager", "reviewer")]
+    return all(result and not hard_blocker(result) for result in pair)
+
+
+def product_granted(session, workflow, task):
+    """The owner's grant: the whole autonomous campaign, or this one product and its fixes."""
+    from app.campaign_policy import autonomous_policy
+
+    if autonomous_policy(session, workflow):
+        return True
+    root = next(
+        row for row in tasks_for(session, workflow) if row.kind == "creation" and not row.revision
+    )
+    gates = session.scalars(
+        select(Approval).where(
+            Approval.kind == "workflow_product",
+            Approval.status == "approved",
+            Approval.payload["workflow_id"].astext == str(workflow.id),
+            Approval.expires_at > func.now(),
+        )
+    ).all()
+    return any(
+        str(root.id) in gate.payload.get("creation_tasks", [])
+        and task.revision <= gate.payload.get("max_revision_rounds", 0)
+        for gate in gates
+    )
+
+
+def product_gate(session, workflow, task):
+    """Production needs both clear assessments and the owner's grant; ask for a missing one."""
+    if not assessments_clear(session, workflow):
+        return False
+    if product_granted(session, workflow, task):
+        return True
+    if workflow.status != "running":
+        return False
+    tasks = tasks_for(session, workflow)
+    root = next(row for row in tasks if row.kind == "creation" and not row.revision)
+    jobs = {row.key: str(row.job_id) for row in tasks if row.key in {"manager", "reviewer"}}
+    approval = Approval(
+        id=uuid.uuid4(),
+        kind="workflow_product",
+        payload={
+            "workflow_id": str(workflow.id),
+            "task_id": str(task.id),
+            "manager_job": jobs["manager"],
+            "reviewer_job": jobs["reviewer"],
+            "creation_tasks": [str(root.id)],
+            "max_revision_rounds": workflow.brief.get("max_revision_rounds", 2),
+            "scope": "Offline original prototypes only; no publication or budget change",
+        },
+        expires_at=min(workflow.deadline, session.scalar(select(func.now())) + timedelta(hours=24)),
+    )
+    session.add(approval)
+    workflow.status, workflow.gate_approval_id = "waiting_approval", approval.id
+    audit(session, "workflow.product_approval_requested", workflow.id, actor="worker")
+    return False
+
+
+def admit(session, workflow, task, settings, *, retry_of=None):
+    """Put one prepared step in the queue, inside every budget that applies to it."""
+    from app.campaign_policy import for_workflow, policy, portfolio
+    from app.execution import enqueue_agent
+
+    if len(workflow_jobs(session, workflow)) >= workflow.max_steps:
+        raise DomainError("workflow_step_limit", 403)
+    context = (
+        copy.deepcopy(task.frozen_input)
+        if task.phase == "initial_assessment"
+        else build_context(session, workflow, task)
+    )
+    if context is None:
+        raise DomainError("initial_evidence_not_frozen")
+    cap = remaining_cost(session, workflow)
+    campaign_id = for_workflow(session, workflow.id)
+    account_keys = ["system", f"agent:{task.agent_id}"]
+    if campaign_id:
+        cap = min(cap, policy(portfolio(session, campaign_id)).max_job_cost_usd)
+        account_keys.append(f"campaign:{campaign_id}")
+    for account in session.scalars(
+        select(BudgetAccount).where(BudgetAccount.key.in_(account_keys))
+    ):
+        limit = (
+            min(account.limit_usd, settings.api_budget)
+            if account.key == "system"
+            else account.limit_usd
+        )
+        cap = min(cap, max(Decimal("0"), limit - account.spent_usd - account.held_usd))
+        if account.blocked:
+            cap = Decimal("0")
+    request = AgentJobCreate(
+        agent_id=task.agent_id,
+        change_version_id=workflow.brief.get("change_version_id")
+        if task.agent_id == "manager"
+        else None,
+        change_variant=workflow.brief.get("change_variant", "candidate"),
+        text=json.dumps(context, ensure_ascii=False),
+        provider=workflow.provider,
+        complexity=task.specification.get("complexity", 1),
+        max_cost_usd=cap,
+        max_output_tokens=4096,
+        max_attempts=1,
+        workflow_id=str(workflow.id),
+        stage=task.key,
+        timeout_seconds=min(
+            240 if task.kind == "creation" else 120,
+            max(0.2, (workflow.deadline - session.scalar(select(func.now()))).total_seconds()),
+        ),
+    )
+    key = f"team:{workflow.id}:{task.id}" + (f":retry:{retry_of}" if retry_of else "")
+    job, _ = enqueue_agent(session, request, key, settings, team_task=task)
+    task.job_id, task.status = job.id, "submitted"
+    if retry_of:
+        stage = session.scalar(
+            select(WorkflowStage)
+            .where(WorkflowStage.workflow_id == workflow.id, WorkflowStage.stage == task.key)
+            .with_for_update()
+        )
+        if not stage or stage.job_id != retry_of:
+            raise DomainError("retry_stage_changed", 409)
+        stage.job_id = job.id
+    else:
+        session.add(WorkflowStage(workflow_id=workflow.id, stage=task.key, job_id=job.id))
+    for _, previous in dependencies(session, task):
+        audit(
+            session,
+            "agent.handoff",
+            workflow.id,
+            actor="worker",
+            job_id=job.id,
+            details={
+                "workflow_id": str(workflow.id),
+                "source_agent": previous.agent_id,
+                "target_agent": task.agent_id,
+                "source_job_id": str(previous.job_id),
+                "target_job_id": str(job.id),
+                "kind": "feedback" if task.kind == "creation" and task.revision else "result",
+                "simulation": workflow.provider == "mock",
+            },
+        )
+
+
+def validate_task_execution(session, job):
+    """Checked again right before the paid call: nothing may have changed since admission."""
+    task = session.get(TeamTask, uuid.UUID(job.execution_snapshot["team_task_id"]))
+    if (
+        not task
+        or task.job_id != job.id
+        or task.agent_id != job.agent_id
+        or task.status != "submitted"
+        or not all(
+            previous.status == "succeeded"
+            or task.specification.get("design_failure_of") == str(previous.id)
+            for _, previous in dependencies(session, task)
+        )
+    ):
+        raise DomainError("team_task_no_longer_ready", 403)
+    workflow = session.get(Workflow, task.workflow_id)
+    if (
+        not workflow
+        or workflow.status != "running"
+        or workflow.deadline <= session.scalar(select(func.now()))
+    ):
+        raise DomainError("workflow_not_executable", 403)
+    if task.kind != "creation":
+        return
+    if not assessments_clear(session, workflow):
+        raise DomainError("reviewer_veto_pending", 403)
+    if task.revision > workflow.brief.get("max_revision_rounds", 2):
+        raise DomainError("product_revision_limit", 403)
+    if not product_granted(session, workflow, task):
+        raise DomainError("product_approval_required", 403)
+
+
+# --- results ------------------------------------------------------------------------------
+
+
+def accept_result(session, workflow, task, job):
+    """Record one answer. A DomainError here is a broken answer and allows one bounded repair."""
+    result = job.result or {}
+    accepted = True
+    if task.key.startswith("niches"):
+        name_candidates(session, workflow, result)
+    elif task.kind == "research":
+        select_niche(session, workflow, result)
+    elif task.key == "order":
+        order_product(session, workflow, task, job, result)
+    elif task.kind == "quality":
+        accepted = check_quality(session, workflow, task, job, result)
+    elif task.kind == "assessment":
+        accepted = not hard_blocker(result) and (
+            task.phase != "acceptance" or result.get("recommendation") != "reject"
+        )
+        if get_agent(session, task.agent_id).role == "independent_reviewer":
+            advise_owner(session, workflow, task, job, result)
+        if task.phase == "acceptance" and not accepted:
+            hand_over(
+                session,
+                workflow,
+                task,
+                job,
+                agent_for_role(session, "product_creator").id,
+                "feedback",
+                {"reasons": result.get("reasons")},
+            )
+    elif task.kind == "reconciliation":
+        from app.learning_memory import record_review
+
+        for _, previous in dependencies(session, task):
+            if previous.kind == "learning":
+                record_review(session, previous.job_id, job)
+        advise_owner(session, workflow, task, job, result)
+    task.status, task.accepted, task.processed = "succeeded", accepted, True
+
+
+def advise_owner(session, workflow, task, job, result):
+    hand_over(
+        session,
+        workflow,
+        task,
+        job,
+        "owner",
+        "owner_recommendation",
+        {
+            key: result.get(key)
+            for key in ("recommendation", "hard_blockers", "blockers", "reasons", "risks")
+        },
+    )
+
+
+def name_candidates(session, workflow, result):
+    candidates = niche_search.candidates_from(result.get("findings", []))
+    rejected = set(workflow.brief.get("rejected_niches", []))
+    candidates = [item for item in candidates if item["niche"] not in rejected]
+    if not candidates:
+        raise DomainError("niche_candidates_required", 422)
+    workflow.brief = {
+        key: value
+        for key, value in {**workflow.brief, "candidates": candidates}.items()
+        if key != "search"
+    }
+
+
+def select_niche(session, workflow, result):
+    brief = workflow.brief
+    known = {item["niche"]: item for item in brief["candidates"]}
+    chosen = normalize(result.get("selected_niche") or "")[:128]
+    if chosen and chosen not in known:
+        raise DomainError("selected_niche_unknown", 422)
+    if not chosen and len(known) == 1:
+        # Nothing to compare: both assessments judge the only niche on its evidence.
+        chosen = next(iter(known))
+    if not chosen:
+        workflow.brief = {
+            **brief,
+            "rejected_niches": brief.get("rejected_niches", []) + list(known),
+        }
+        return
+    cited = [
+        ref
+        for finding in result.get("findings", [])
+        if normalize(finding["niche"]) == chosen
+        for ref in finding.get("evidence_ids", [])
+    ]
+    evidence_ids = list(dict.fromkeys(cited + known[chosen]["evidence_ids"]))[:32]
+    candidates = [
+        {**item, "evidence_ids": evidence_ids} if item["niche"] == chosen else item
+        for item in brief["candidates"]
+    ]
+    workflow.brief = {
+        **brief,
+        "selected_niche": chosen,
+        "niches": [chosen],
+        "candidates": candidates,
+        "research_evidence_ids": list(
+            dict.fromkeys(brief.get("research_evidence_ids", []) + evidence_ids)
+        )[:80],
+    }
+    audit(
+        session,
+        "research.niche_selected",
+        workflow.id,
+        actor="market-research",
+        details={"niche": chosen, "compared": len(known), "sources": len(evidence_ids)},
+    )
+    publish_candidates(session, workflow)
+
+
+def publish_candidates(session, workflow):
+    """Show the compared niches in the campaign's research portfolio."""
+    root_id = workflow.brief.get("research_portfolio_id")
+    if not workflow.brief.get("autonomous") or not root_id:
+        return
+    root = session.scalar(
+        select(ResearchPortfolio)
+        .where(ResearchPortfolio.id == uuid.UUID(root_id))
+        .with_for_update()
+    )
+    stored = {item["id"]: item for item in root.state["candidates"]}
+    for item in workflow.brief["candidates"]:
+        key = niche_search.candidate_id(item["niche"])
+        if key not in stored and len(stored) >= root.state["targets"]["discovery"]:
+            break
+        stored[key] = {
+            **stored.get(key, {}),
+            "id": key,
+            "niche": item["niche"],
+            "category": item.get("category") or "utility_3d",
+            "customer_segment": item.get("customer") or "not_established",
+            "evidence_ids": item["evidence_ids"],
+            "state": "hypothesis",
+        }
+    root.state = {**root.state, "candidates": list(stored.values())}
+
+
+def order_product(session, workflow, task, job, result):
+    from app.product_engine import check_proposed_product
+    from app.product_specs import ProductSpec
+
+    if not result.get("product_order"):
+        raise DomainError("product_order_required", 422)
+    spec = ProductSpec.model_validate(result["product_order"])
+    spec.design = None  # The Creator designs; the order only says what must be delivered.
+    check_proposed_product(spec, visual_review=visual_review_available(session, workflow))
+    workflow.brief = {**workflow.brief, "product_order": spec.model_dump(mode="json")}
+    brief = spec.design_brief
+    hand_over(
+        session,
+        workflow,
+        task,
+        job,
+        agent_for_role(session, "product_creator").id,
+        "decision",
+        {
+            "order": brief.goal if brief else "Standard private workbook",
+            "customer": brief.customer if brief else None,
+            "criteria": [item.requirement for item in brief.criteria] if brief else [],
+        },
+    )
+
+
+def check_quality(session, workflow, task, job, result):
+    from app.campaign_policy import autonomous_policy
+    from app.quality_gate import quality_passed
+
+    if quality_passed(result):
+        return True
+    config = autonomous_policy(session, workflow)
+    if (
+        result.get("product_review", {}).get("citation_error")
+        and config
+        and task.specification.get("recovery_attempts", 0) < config.max_recovery_attempts
+    ):
+        # The evidence exists but was cited wrongly; the verdict itself is not changed.
+        raise DomainError("quality_review_citation_invalid", 422)
+    hand_over(
+        session,
+        workflow,
+        task,
+        job,
+        agent_for_role(session, "product_creator").id,
+        "feedback",
+        {"issues": result.get("issues"), "review": result.get("product_review")},
+    )
+    return False
+
+
+def reject_answer(session, workflow, task, job, exc):
+    """Treat an answer that breaks a host rule like an invalid response: one bounded repair."""
+    from app.campaign_policy import autonomous_policy
+    from app.response_repair import PROPOSAL_HINTS
+    from app.workflow_controls import repairable_response
+
+    if exc.code not in PROPOSAL_HINTS:
+        return False
+    previous = job.error_code
+    job.error_code = exc.code
+    if not repairable_response(autonomous_policy(session, workflow), task, job):
+        job.error_code = previous
+        return False
+    job.status, task.processed = "failed", False
+    audit(
+        session,
+        "team.answer_rejected",
+        workflow.id,
+        actor="worker",
+        job_id=job.id,
+        details={"code": exc.code, "stage": task.key},
+    )
+    return True
+
+
+def correctable_design(session, workflow, task, job):
+    """A known-billed design failure becomes a new bounded version, never an uncertain retry."""
+    from app.response_repair import DESIGN_ERRORS
+
+    spec = workflow.brief.get("generation") or workflow.brief.get("product_order") or {}
+    if task.kind != "creation" or not spec.get("design_brief"):
+        return False
+    if job.error_code not in DESIGN_ERRORS and not (job.error_code or "").startswith(
+        ("product_", "dynamic_design_", "design_", "invalid_product_")
+    ):
+        return False
+    cost = session.scalar(
+        select(CostEntry)
+        .join(Run, Run.id == CostEntry.run_id)
+        .where(Run.job_id == job.id)
+        .order_by(Run.attempt.desc())
+        .limit(1)
+    )
+    return bool(cost and cost.amount is not None and cost.state in {"known", "reconciled"})
+
+
+def settle(session, workflow, settings):
+    """Take over finished jobs. Returns False when this tick must not start anything new."""
+    from app.campaign_policy import autonomous_policy
+    from app.workflow_controls import repairable_response, retry
+
+    for task in tasks_for(session, workflow):
+        if not task.job_id or task.processed:
+            continue
+        job = session.get(Job, task.job_id)
+        if job.status == "succeeded":
+            try:
+                with session.begin_nested():
+                    accept_result(session, workflow, task, job)
+            except DomainError as exc:
+                if not reject_answer(session, workflow, task, job, exc):
+                    finish(session, workflow, "failed", exc.code)
+                    return False
+        if job.status != "failed":
+            continue
+        redesign = correctable_design(session, workflow, task, job)
+        if not redesign and repairable_response(autonomous_policy(session, workflow), task, job):
+            if any(row.status == "running" for row in workflow_jobs(session, workflow)):
+                return False
+            with session.begin_nested():
+                retry(session, workflow, job, settings, automatic=True)
+            continue
+        task.status, task.processed = "failed", True
+        remember(
+            session,
+            f"task:{task.id}:failure",
+            "failure",
+            {
+                "summary": job.error_code,
+                "job_id": str(job.id),
+                "measurement": execution_measurement(session, job),
+            },
+            workflow_id=workflow.id,
+            task=task,
+            job=job,
+            agent_id=task.agent_id,
+            simulation=workflow.provider == "mock",
+        )
+        if not redesign:
+            finish(session, workflow, "failed", "task_failed:" + (job.error_code or "unknown"))
+            return False
+    session.flush()
+    return not any(task.status == "submitted" for task in tasks_for(session, workflow))
+
+
+def finish(session, workflow, status, code=None):
+    workflow.status, workflow.error_code = status, code[:64] if code else None
+    simulation = workflow.provider == "mock"
+    if status == "completed":
+        remember(
+            session,
+            f"workflow:{workflow.id}:complete",
+            "outcome",
+            {"summary": "Campaign process completed within host limits; nothing was published"},
+            workflow_id=workflow.id,
+            simulation=simulation,
+        )
+        audit(
+            session,
+            "workflow.completed",
+            workflow.id,
+            actor="worker",
+            details={"purpose": workflow.brief.get("purpose"), "simulation": simulation},
+        )
+        return
+    audit(
+        session,
+        "workflow.failed" if status == "failed" else "workflow.stopped_by_result",
+        workflow.id,
+        actor="worker",
+        details={"code": code},
+    )
+
+
+# --- one controller tick ------------------------------------------------------------------
+
+
+def advance(session, workflow, settings):
+    if workflow.deadline <= session.scalar(select(func.now())):
+        finish(session, workflow, "failed", "workflow_deadline")
+        return
+    if not settle(session, workflow, settings):
+        return
+    if over_budget(session, workflow):
+        return
+    prepare_search(session, workflow)
+    if niche_search.step(session, workflow):
+        return
+    tasks = tasks_for(session, workflow)
+    pending = [task for task in tasks if task.status == "pending"]
+    try:
+        if not pending:
+            stages = next_stages(workflow.brief, tasks, results_for(session, tasks))
+            pending = [create_task(session, workflow, stage) for stage in stages]
+        freeze(session, workflow, pending)
+        for task in pending:
+            if task.kind == "creation" and not product_gate(session, workflow, task):
+                return
+            with session.begin_nested():
+                admit(session, workflow, task, settings)
+    except Outcome as outcome:
+        status = "failed" if outcome.code in UNFINISHED else "stopped"
+        finish(session, workflow, status if outcome.code else "completed", outcome.code)
+    except DomainError as exc:
+        if getattr(exc, "routing_diagnostics", None):
+            workflow.brief = {**workflow.brief, "execution_blocker": exc.routing_diagnostics}
+        finish(session, workflow, "failed", exc.code)
+
+
+def over_budget(session, workflow):
+    entries = session.scalars(
+        select(CostEntry)
+        .join(Run, Run.id == CostEntry.run_id)
+        .where(Run.job_id.in_([job.id for job in workflow_jobs(session, workflow)]))
+    ).all()
+    known = sum((row.amount for row in entries if row.amount is not None), Decimal("0"))
+    workflow.spent_usd = known
+    if any(row.amount is None for row in entries):
+        finish(session, workflow, "failed", "workflow_cost_uncertain")
+    elif known > workflow.max_cost_usd:
+        finish(session, workflow, "failed", "workflow_budget_exceeded")
+    else:
+        return False
+    return True
+
+
+def prepare_search(session, workflow):
+    """Owner-named niches become candidates; only an authorized campaign reads the network."""
+    brief = workflow.brief
+    if brief.get("purpose") == "strategy" or brief.get("selected_niche"):
+        return
+    if brief["niches"] and "candidates" not in brief:
+        brief = workflow.brief = {
+            **brief,
+            "candidates": niche_search.candidates_from(
+                [{"niche": niche} for niche in brief["niches"]], limit=10
+            ),
+        }
+    if brief.get("candidates") and "search" not in brief and brief.get("autonomous"):
+        workflow.brief = {**brief, "search": niche_search.schedule(session, brief["candidates"])}
+
+
+def expected_steps(workflow, tasks):
+    """How many steps this campaign has in total, for the progress shown to the owner."""
+    brief = workflow.brief
+    if brief.get("purpose") == "strategy":
+        planned = {"performance", "learning", "learning_review"}
+    else:
+        planned = {"research", "finance", "manager", "reviewer"}
+        if not brief["niches"] or any(task.key == "niches" for task in tasks):
+            planned.add("niches")
+        if brief.get("purpose") != "research":
+            planned |= {"product", "quality", "acceptance"}
+            if not brief.get("generation"):
+                planned.add("order")
+    revised = max((task.revision for task in tasks), default=0)
+    keys = {task.key for task in tasks} | planned
+    if revised and "acceptance" not in {task.key for task in tasks}:
+        keys = (keys - {"acceptance"}) | {f"quality-r{revised}", f"acceptance-r{revised}"}
+    return len(keys)

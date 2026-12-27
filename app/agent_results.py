@@ -5,6 +5,7 @@ from app.agent_schemas import PromptCreate
 from app.errors import DomainError
 from app.models import AgentMemory, LearningProposal, SourceObservation
 from app.registry import create_prompt
+from app.tools import calculate_finance
 
 
 def validate_evidence_references(session, refs, context):
@@ -40,6 +41,23 @@ def validate_evidence_references(session, refs, context):
             "reference_count": len(refs),
         }
         raise error
+
+
+def financial_scenario(result, context):
+    """The host calculates; missing inputs may come only from labelled assumptions."""
+    known = context.get("finance") or {"status": "insufficient_data"}
+    assumed = result.get("assumed_economics")
+    if known["status"] != "insufficient_data" or not assumed:
+        return known
+    owner = (context.get("coordination") or {}).get("owner_inputs") or {}
+    values = {key: value for key, value in assumed.items() if key != "rationale"} | owner
+    return {
+        **calculate_finance(values),
+        "basis": "agent_assumptions",
+        "rationale": assumed["rationale"],
+        "assumed_fields": sorted(set(values) - set(owner)),
+        "assumption": "Assumed fields are agent assumptions, not observed prices, costs or sales",
+    }
 
 
 def persist_result(session, job, outcome):
@@ -82,27 +100,6 @@ def persist_result(session, job, outcome):
     except ValueError:
         context = {}
     validate_evidence_references(session, refs, context)
-    if snapshot.get("team_phase") == "communication":
-        from app.team_memory import result_fact
-
-        result["simulation"] = snapshot["route"]["provider"] == "mock" or snapshot.get(
-            "integration_test", False
-        )
-        result_fact(session, job, result)
-        session.add(
-            AgentMemory(
-                agent_id=job.agent_id,
-                job_id=job.id,
-                workflow_id=uuid.UUID(snapshot["workflow_id"]),
-                content={
-                    "role": role,
-                    "communication_only": True,
-                    "result": result,
-                    "prompt_id": snapshot["prompt_id"],
-                },
-            )
-        )
-        return
     if role == "market_research":
         for finding in result["findings"]:
             observations = [
@@ -112,7 +109,11 @@ def persist_result(session, job, outcome):
                 finding["score"] = None
                 finding["unknowns"].append("Comparable verified demand data unavailable")
     elif role == "financial_analyst":
-        result["calculations"] = context.get("finance", {"status": "insufficient_data"})
+        result["calculations"] = financial_scenario(result, context)
+        if result["calculations"].get("basis") == "agent_assumptions":
+            # An assumed scenario can support or weaken an idea, never prove it.
+            positive = result["calculations"]["status"] == "positive_margin"
+            result["decision"] = "conditional" if positive else "not_viable"
         if result["calculations"]["status"] == "insufficient_data":
             result["decision"] = "insufficient_data"
     elif role == "performance":

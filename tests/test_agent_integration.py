@@ -30,6 +30,7 @@ from app.models import (
     Workflow,
     WorkflowStage,
 )
+from app.product_engine import prepare_product
 from app.queue import claim_job, finish_job, recover_expired
 from app.registry import create_prompt, request_activation
 from app.workflow_schemas import WorkflowCreate
@@ -275,7 +276,11 @@ def test_full_team_workflow_and_independence(team, settings):
     for _ in range(30):
         advance_workflows(team, settings)
         while claim := claim_job(team, "team-worker", settings=settings):
-            outcome = execute(claim.snapshot, claim.payload["text"])
+            outcome = prepare_product(
+                execute(claim.snapshot, claim.payload["text"]),
+                claim.snapshot,
+                claim.payload["text"],
+            )
             assert finish_job(team, claim, outcome)
         with team.begin() as s:
             workflow = s.get(Workflow, workflow_id)
@@ -296,10 +301,19 @@ def test_full_team_workflow_and_independence(team, settings):
             .where(WorkflowStage.workflow_id == workflow_id)
         ).all()
         jobs = {stage.stage: job for stage, job in stages}
-        assert len(jobs) == 11
+        assert set(jobs) == {
+            "research",
+            "finance",
+            "manager",
+            "reviewer",
+            "order",
+            "product",
+            "quality",
+            "acceptance",
+        }
         assert jobs["manager"].payload == jobs["reviewer"].payload
         assert all(job.result["simulation"] for job in jobs.values())
-        assert s.scalar(select(func.count()).select_from(AgentMemory)) == 11
+        assert s.scalar(select(func.count()).select_from(AgentMemory)) == 8
         artifact = s.scalar(select(Artifact))
         assert artifact.qa["passed"] and "<!doctype html>" in artifact.content
         assert s.get(BudgetAccount, "system").spent_usd == 0

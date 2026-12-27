@@ -75,7 +75,7 @@ def enqueue_agent(
             workflow = session.get(Workflow, uuid.UUID(request.workflow_id))
         except ValueError:
             raise DomainError("invalid_workflow_id", 422) from None
-        if workflow and workflow.brief.get("orchestration") == "adaptive":
+        if workflow and workflow.brief.get("orchestration") in {"adaptive", "process"}:
             raise DomainError("team_task_admission_required", 403)
     if not agent.enabled or "ai:invoke" not in agent.permissions:
         raise DomainError("agent_disabled_or_forbidden", 403)
@@ -97,15 +97,12 @@ def enqueue_agent(
     from app.learning_changes import bundle
 
     changes = bundle(session, agent.id, request.change_version_id, request.change_variant)
-    if changes.get("tools") and not (
-        team_task and (team_task.phase == "initial_assessment" or team_task.kind == "communication")
-    ):
+    if changes.get("tools") and not (team_task and team_task.phase == "initial_assessment"):
         from app.capabilities import select_tools
 
         tool_profile["selected_tools"] = select_tools(
             agent,
             changes["tools"]["patch"]["preferred_tools"],
-            task_kind=team_task.kind if team_task else None,
         )
     if team_task and team_task.phase == "initial_assessment":
         tool_profile["selected_tools"] = []
@@ -159,22 +156,20 @@ def enqueue_agent(
         context.pop("production_plan", None)
         context.pop("visual_context", None)
         if team_task is not None:
-            from app.collaboration import enrich_input
             from app.models import Workflow
+            from app.process import PROCESS, enrich_input
 
             workflow = session.get(Workflow, team_task.workflow_id)
             if (
                 not workflow
-                or workflow.brief.get("orchestration") != "adaptive"
+                or workflow.brief.get("orchestration") != PROCESS
                 or str(workflow.id) != request.workflow_id
                 or team_task.agent_id != agent.id
                 or team_task.job_id is not None
             ):
                 raise DomainError("invalid_team_task_admission", 403)
             context = enrich_input(session, workflow, team_task, context, agent)
-        if agent.role == "product_creator" and not (
-            team_task and team_task.kind == "communication"
-        ):
+        if agent.role == "product_creator":
             from app.product_engine import engine_fingerprint, plan_production, production_options
             from app.product_storage import parent_snapshot
 
@@ -312,7 +307,7 @@ def enqueue_agent(
     effective_instructions = prompt.content + RUNTIME_INSTRUCTIONS.get(agent.role, "")
     policy_hash = None
     if team_task is not None:
-        from app.collaboration_contracts import POLICY, POLICY_VERSION
+        from app.process_contracts import POLICY, POLICY_VERSION
 
         effective_instructions += "\n\n" + POLICY
         policy_hash = hashlib.sha256(POLICY.encode()).hexdigest()
@@ -347,7 +342,7 @@ def enqueue_agent(
             team_task is not None and team_task.phase == "initial_assessment"
         ):
             raise
-        from app.collaboration import optional_context_variants
+        from app.context_fitting import optional_context_variants
 
         for candidate, omitted in optional_context_variants(context):
             compact_request = request.model_copy(
@@ -517,7 +512,7 @@ def validate_execution(session, job, settings, *, paid_dispatch=False):
     ) <= session.scalar(select(func.now())):
         raise DomainError("evaluation_deadline", 403)
     if snapshot.get("team_task_id"):
-        from app.collaboration import validate_task_execution
+        from app.process import validate_task_execution
 
         validate_task_execution(session, job)
     agent = session.get(Agent, job.agent_id)
@@ -535,7 +530,7 @@ def validate_execution(session, job, settings, *, paid_dispatch=False):
             raise DomainError("capability_registry_changed", 403)
         from app.capabilities import select_tools
 
-        select_tools(agent, profile["selected_tools"], task_kind=profile.get("task_kind"))
+        select_tools(agent, profile["selected_tools"])
     route = snapshot["route"]
     from app.routing_baseline import enforce_routing_model
 

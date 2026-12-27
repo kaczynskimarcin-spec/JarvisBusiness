@@ -94,11 +94,11 @@ def decide(session, approval_id, decision):
         from app.learning_memory import apply_lesson_activation
 
         apply_lesson_activation(session, approval)
-    elif approval.kind == "collaboration_resolution":
-        from app.collaboration import apply_resolution
-
-        apply_resolution(session, approval)
-    elif approval.kind in {"workflow_product", "schedule_activation"}:
+    elif approval.kind in {
+        "workflow_product",
+        "schedule_activation",
+        "collaboration_resolution",
+    }:
         from app.workflows import apply_approval
 
         apply_approval(session, approval)
@@ -132,11 +132,11 @@ def expire_pending(session):
                     from app.campaign_policy import apply_activation
 
                     apply_activation(session, approval)
-                elif approval.kind == "collaboration_resolution":
-                    from app.collaboration import apply_resolution
-
-                    apply_resolution(session, approval)
-                elif approval.kind in {"workflow_product", "schedule_activation"}:
+                elif approval.kind in {
+                    "workflow_product",
+                    "schedule_activation",
+                    "collaboration_resolution",
+                }:
                     from app.workflows import apply_approval
 
                     apply_approval(session, approval)

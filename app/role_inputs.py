@@ -32,15 +32,16 @@ class ManagerInput(EvidenceInput):
     research: dict = Field(default_factory=dict)
     financial_analysis: dict = Field(default_factory=dict)
     learning: dict = Field(default_factory=dict)
+    decisions: dict = Field(default_factory=dict)
+    product: dict = Field(default_factory=dict)
+    artifact_qa: dict = Field(default_factory=dict)
+    quality: dict = Field(default_factory=dict)
 
 
 class ReviewerInput(ManagerInput):
     observed_performance: dict = Field(default_factory=dict)
     scope: str = ""
-    product: dict = Field(default_factory=dict)
     artifact_id: str | None = None
-    artifact_qa: dict = Field(default_factory=dict)
-    quality: dict = Field(default_factory=dict)
     instruction: str = ""
 
 

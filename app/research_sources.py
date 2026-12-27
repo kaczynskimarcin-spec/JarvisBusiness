@@ -177,7 +177,7 @@ def collect_sources(session, adapter_id, query, *, client=None):
         result = {"status": "source_error", "sources": [], "retry_seconds": max(900, delay)}
     except (httpx2.HTTPError, ValueError, TypeError, KeyError):
         # No raw response, URL, exception text or secrets in audit/memory.
-        result = {"status": "source_error", "sources": []}
+        result = {"status": "source_error", "sources": [], "retry_seconds": 60}
     now = session.scalar(select(func.clock_timestamp()))
     cooldown = (
         max(1, client.stack_resume_at - client.clock())
@@ -185,10 +185,19 @@ def collect_sources(session, adapter_id, query, *, client=None):
         else 1
     )
     cooldown = max(cooldown, spec.get("min_interval_seconds", 1))
-    if result["status"] != "ok":
+    # An unusable measurement says nothing about the provider: only a real refusal cools it down.
+    unusable = result["status"] == "incomplete_measurement"
+    if result["status"] != "ok" and not unusable:
         cooldown = max(cooldown, result.get("retry_seconds", 900))
     provider.state = {"resume_at": (now + timedelta(seconds=cooldown)).isoformat()}
     provider.updated_at = now
+    if unusable:
+        # Remember the empty answer, so the same measurement is not requested again today.
+        cache.state = {
+            "source_ids": [],
+            "expires_at": (now + timedelta(hours=config["cache_hours"])).isoformat(),
+        }
+        cache.updated_at = now
     if result["status"] != "ok":
         return {
             "status": result["status"],

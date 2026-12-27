@@ -6,9 +6,6 @@ the schema only stops a strict response from choosing something the host would t
 
 import copy
 
-PLAN_KINDS = {"planning", "research", "assessment", "reconciliation"}
-ANALYSIS_KINDS = {"research", "finance", "performance"}
-PRODUCT_KINDS = {"creation", "quality", "marketing"}
 NULL = {"type": "null"}
 
 
@@ -43,13 +40,10 @@ def share(defs, name, *varying):
     return defs[name]
 
 
-def bind_response(schema, context, *, has_sources):
+def bind_response(schema, context):
     defs = schema.get("$defs", {})
     coordination = context.get("coordination") or {}
-    bind_research(defs, context, coordination, has_sources)
-    if coordination.get("available_agents"):
-        bind_tasks(defs, context, coordination)
-        bind_messages(defs, coordination)
+    bind_step(schema, defs, coordination)
     if coordination.get("visual_review_available") is False:
         bind_unavailable_vision(defs)
     if "review_contract" in (context.get("product") or {}):
@@ -59,100 +53,50 @@ def bind_response(schema, context, *, has_sources):
     prune(schema)
 
 
-def bind_research(defs, context, coordination, has_sources):
-    control = context.get("research_control") or {}
-    output = fields(defs, "CollaborationOutput")
-    kind = coordination.get("kind")
-    if output and kind and (kind not in PLAN_KINDS or not control.get("collection_authorized")):
-        output["research_plan"] = dict(NULL)
-        return
-    question = fields(defs, "EvidenceQuestion")
-    if question:
-        # A question names its own category; it may refer to a hypothesis only if one can exist.
-        category = question["category"]
-        question["category"] = next(
-            (item for item in category.get("anyOf", []) if item.get("type") != "null"), category
-        )
-        if not has_sources:
-            question["hypothesis_key"] = dict(NULL)
-        if control.get("authorized_adapters"):
-            question["adapter"] = choice(control["authorized_adapters"])
-    hypothesis = fields(defs, "GroundedHypothesis")
-    if hypothesis:
-        offered = (context.get("market_intelligence") or {}).get("opportunities", [])
-        hypothesis["candidate_id"] = optional({item["id"] for item in offered})
+def bind_step(schema, defs, coordination):
+    """Each process step may fill only its own fields; the rest stays empty and costs nothing."""
+    output, step = schema.get("properties", {}), coordination.get("step")
+    if "selected_niche" in output:
+        names = {item["niche"] for item in coordination.get("candidates", [])}
+        output["selected_niche"] = optional(names if step == "compare_candidates" else ())
+        finding = fields(defs, "Finding")
+        if step == "compare_candidates" and names:
+            finding["niche"] = choice(names)
+        if step == "name_candidates":
+            finding["category"] = choice(coordination["production"]["categories"])
+    if "assumed_economics" in output:
+        currency = (coordination.get("owner_inputs") or {}).get("currency")
+        if coordination.get("kind") != "finance":
+            output["assumed_economics"] = dict(NULL)
+        elif currency:
+            defs["AssumedEconomics"]["properties"]["currency"] = choice({currency})
+    if "product_order" in output:
+        if step == "product_order":
+            bind_order(output, defs, coordination)
+        else:
+            output["product_order"] = dict(NULL)
+        if coordination.get("kind") in {"assessment", "planning"}:
+            # In the process everything unresolved is a risk or a typed hard blocker.
+            output["blockers"]["maxItems"] = 0
+        else:
+            output["hard_blockers"]["maxItems"] = 0
 
 
-def bind_tasks(defs, context, coordination):
-    output, base = fields(defs, "CollaborationOutput"), defs.get("TaskProposal")
-    if not output or not base:
-        return
-    share(
-        defs,
-        "TaskProposal",
-        "agent_id",
-        "kind",
-        "required_competencies",
-        "tool_choices",
-        "generation",
-    )
-    purpose = (context.get("brief") or {}).get("purpose")
-    agents, exact = coordination["available_agents"], coordination.get("kind") in PLAN_KINDS
-    if not exact:
-        # Follow-up requests are rare outside planning: one compact shape for all agents.
-        agents = [
-            {
-                "id": [item["id"] for item in agents],
-                "task_kinds": {kind for item in agents for kind in item.get("task_kinds", [])},
-            }
-        ]
-    variants = []
-    for agent in agents:
-        kinds = set(agent.get("task_kinds", []))
-        if coordination.get("phase") in {"initial_assessment", "reconciliation"}:
-            kinds &= ANALYSIS_KINDS
-        if purpose in {"research", "strategy"}:
-            kinds -= PRODUCT_KINDS
-        if not kinds:
-            continue
-        variant = copy.deepcopy(base)
-        task = variant["properties"]
-        task["agent_id"], task["kind"] = (
-            choice({agent["id"]} if exact else agent["id"]),
-            choice(kinds),
-        )
-        limit_items(task["required_competencies"], agent.get("competencies"))
-        tools = agent.get("selectable_tools")
-        task["tool_choices"] = (
-            {"anyOf": [{"type": "array", "maxItems": 6, "items": choice(tools)}, NULL]}
-            if tools
-            else dict(NULL)
-        )
-        if "creation" not in kinds or coordination.get("kind") != "planning":
-            # Only the planner attaches a product recipe; others may still ask for a task.
-            task["generation"] = dict(NULL)
-        variants.append(variant)
-    if coordination.get("kind") == "planning" and fields(defs, "ProductSpec"):
-        # The planner sets the brief and its acceptance criteria; the Creator designs.
-        defs["ProductSpec"]["properties"]["design"] = dict(NULL)
-    room = min(12, max(0, coordination.get("remaining_steps", 12)))
-    if coordination.get("remaining_depth", 1) <= 0:
-        room = 0
-    if variants and room:
-        defs["TaskProposal"] = {"anyOf": variants}
-        output["tasks"]["maxItems"] = room
-    else:
-        # Keep a valid item type; an empty list is the only accepted answer.
-        output["tasks"].update(maxItems=0, items={"type": "string"})
-
-
-def bind_messages(defs, coordination):
-    message = fields(defs, "MessageProposal")
-    if not message:
-        return
-    names = sorted(item["id"] for item in coordination["available_agents"])
-    message["recipient"] = {"type": "string", "enum": [*names, "owner"]}
-    message["reply_to"] = optional({item["id"] for item in coordination.get("messages") or []})
+def bind_order(output, defs, coordination):
+    """An order is always a described product; the Creator owns the design."""
+    output["product_order"] = {"$ref": "#/$defs/ProductSpec"}
+    output["hard_blockers"]["maxItems"] = 0
+    spec, needs = fields(defs, "ProductSpec"), fields(defs, "ProductRequirements")
+    spec["design"] = dict(NULL)
+    spec["design_brief"] = {"$ref": "#/$defs/DesignBrief"}
+    spec["requirements"] = {"$ref": "#/$defs/ProductRequirements"}
+    spec["selection"] = choice({"auto"})
+    spec["template"] = choice({"declarative-product-v1"})
+    production = coordination.get("production") or {}
+    if production.get("deliverables"):
+        known = set(needs["deliverables"]["items"]["enum"])
+        needs["deliverables"]["items"] = choice(known & set(production["deliverables"]))
+        needs["category"] = choice(production["categories"])
 
 
 def bind_unavailable_vision(defs):

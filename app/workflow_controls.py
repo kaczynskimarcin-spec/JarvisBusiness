@@ -13,18 +13,42 @@ from app.models import (
     CostEntry,
     Job,
     Run,
-    TaskConflict,
     TaskDependency,
     TeamTask,
     Workflow,
     WorkflowStage,
 )
+from app.process import PROCESS
 from app.registry import audit
 
 MESSAGES = {
     "legacy_campaign_requires_new_workflow": (
-        "To historyczny pilot ze szczególnymi warunkami zgody.",
-        "Utwórz nową kampanię z jego założeń. Nie rozszerzamy dawnych zgód automatycznie.",
+        "Kampania powstała w poprzednim procesie pracy agentów.",
+        "Jej historia zostaje. Aby kontynuować, utwórz nową kampanię z tych samych założeń.",
+    ),
+    "blocked_need": (
+        "Źródła nie pokazują potrzeby, na którą odpowiada produkt.",
+        "Przeczytaj uzasadnienie Managera i Reviewera. Utwórz kampanię z innym celem lub niszą.",
+    ),
+    "blocked_rights": (
+        "Produkt wymagałby cudzych praw lub danych.",
+        "Przeczytaj uzasadnienie i wybierz oryginalny pomysł.",
+    ),
+    "blocked_safety": (
+        "Zespół wskazał zagrożenie bezpieczeństwa.",
+        "Przeczytaj uzasadnienie. Tego produktu nie należy wykonywać.",
+    ),
+    "blocked_feasibility": (
+        "Dostępne narzędzia nie wykonają tego produktu.",
+        "Przeczytaj uzasadnienie i wybierz prostszy produkt.",
+    ),
+    "no_supported_niche": (
+        "Żadna porównana nisza nie ma źródła opisującego problem.",
+        "Zmień cel kampanii albo podaj własne nisze lub źródła i utwórz nową kampanię.",
+    ),
+    "product_revision_limit": (
+        "Produkt nie przeszedł kontroli w przyznanej liczbie poprawek.",
+        "Przeczytaj uwagi Quality. Wersje produktu i ich ocena pozostały w historii.",
     ),
     "campaign_job_integrity_changed": (
         "Dane zadania zmieniły się po przygotowaniu.",
@@ -245,10 +269,6 @@ def retry_guard(session, workflow, job, *, automatic=False):
         raise DomainError("retry_not_supported", 409)
     if job.execution_snapshot.get("evaluation") or job.execution_snapshot.get("change_pilot"):
         raise DomainError("retry_not_supported", 403)
-    if workflow.brief.get("orchestration") != "adaptive" and workflow.brief.get(
-        "change_version_id"
-    ):
-        raise DomainError("retry_not_supported", 403)
     if any(
         j.status == "running"
         or (
@@ -297,14 +317,7 @@ def retry_guard(session, workflow, job, *, automatic=False):
             raise DomainError("retry_has_executed_dependents", 403)
     resume_guard(session, workflow)
     gate = session.get(Approval, workflow.gate_approval_id) if workflow.gate_approval_id else None
-    if (
-        gate
-        and gate.status == "pending"
-        and (
-            gate.kind != "collaboration_resolution"
-            or not gate.payload.get("reason", "").startswith("task_failed:")
-        )
-    ):
+    if gate and gate.status == "pending":
         raise DomainError("retry_not_supported", 403)
 
 
@@ -313,28 +326,10 @@ def resume_guard(session, workflow):
         raise DomainError("campaign_deleted_restore_first", 409)
     if workflow.deadline <= session.scalar(select(func.now())):
         raise DomainError("workflow_deadline", 403)
-    if workflow.error_code == "new_evidence_required":
-        from app.collaboration import evidence_fingerprint
-
-        conflicts = session.scalars(
-            select(TaskConflict).where(
-                TaskConflict.workflow_id == workflow.id, TaskConflict.status == "open"
-            )
-        ).all()
-        baselines = [conflict.state.get("evidence_hash") for conflict in conflicts]
-        baselines.extend(
-            task.specification["awaiting_evidence_hash"]
-            for task in session.scalars(
-                select(TeamTask).where(
-                    TeamTask.workflow_id == workflow.id, TeamTask.status == "pending"
-                )
-            )
-            if task.specification.get("awaiting_evidence_hash")
-        )
-        if not baselines or evidence_fingerprint(session, workflow) in baselines:
-            raise DomainError("new_evidence_required", 409)
     if workflow.brief.get("pilot_profile"):
         raise DomainError("pilot_retired", 409)
+    if workflow.brief.get("orchestration") != PROCESS:
+        raise DomainError("legacy_campaign_requires_new_workflow", 409)
     from app.campaign_policy import check_scope, for_workflow, portfolio
 
     campaign_id = for_workflow(session, workflow.id)
@@ -357,7 +352,6 @@ def controller_ready(session, workflow):
                 "invalid_role_input",
                 "controller_execution_failed",
                 "required_team_role_unavailable",
-                "task_graph_blocked",
                 "paid_execution_disabled",
             }
         )
@@ -432,7 +426,7 @@ def state(session, workflow, settings):
         }
     if (
         not workflow.brief.get("autonomous")
-        and not workflow.brief.get("pilot_profile")
+        and workflow.brief.get("orchestration") == PROCESS
         and workflow.status in {"paused", "failed", "stopped"}
         and workflow.deadline > now
     ):
@@ -551,55 +545,7 @@ def retry(session, workflow, old, settings, *, automatic=False):
     )
     if not stage:
         raise DomainError("retry_stage_changed", 409)
-    if workflow.brief.get("orchestration") != "adaptive":
-        from app.agent_schemas import AgentJobCreate
-        from app.execution import enqueue_agent
-
-        route = old.execution_snapshot["route"]
-        if stage.stage == "product":
-            gate = (
-                session.get(Approval, workflow.gate_approval_id)
-                if workflow.gate_approval_id
-                else None
-            )
-            if (
-                not gate
-                or gate.kind != "workflow_product"
-                or gate.status != "approved"
-                or gate.expires_at <= session.scalar(select(func.now()))
-            ):
-                raise DomainError("product_approval_required", 403)
-        request = AgentJobCreate(
-            agent_id=old.agent_id,
-            provider=workflow.provider,
-            text=old.payload["text"],
-            complexity=route.get("decision", {}).get("requested_complexity", route["complexity"]),
-            max_cost_usd=route["reservation_usd"],
-            max_input_tokens=route["max_input_tokens"],
-            max_output_tokens=route["max_output_tokens"],
-            max_attempts=1,
-            workflow_id=str(workflow.id),
-            stage=stage.stage,
-            timeout_seconds=float(old.timeout_seconds),
-        )
-        job, _ = enqueue_agent(
-            session,
-            request,
-            f"owner-retry:{workflow.id}:{old.id}",
-            settings,
-        )
-        stage.job_id = job.id
-        workflow.status, workflow.error_code = "paused", None
-        workflow.brief = {**workflow.brief, "recovery": {"previous_job_id": str(old.id)}}
-        audit(
-            session,
-            "workflow.stage_retry_prepared",
-            workflow.id,
-            actor="owner",
-            details={"old_job_id": str(old.id), "new_job_id": str(job.id), "stage": stage.stage},
-        )
-        return {"workflow_id": str(workflow.id), "job_id": str(job.id), "status": "paused"}
-    from app.collaboration import admit, product_gate
+    from app.process import admit, product_gate, product_granted
 
     task = session.scalar(
         select(TeamTask)
@@ -614,29 +560,8 @@ def retry(session, workflow, old, settings, *, automatic=False):
     if automatic and not config:
         raise DomainError("workflow_recovery_limit", 403)
     if task.kind == "creation" and not config:
-        gate = session.scalar(
-            select(Approval)
-            .where(
-                Approval.kind == "workflow_product",
-                Approval.status == "approved",
-                Approval.expires_at > func.now(),
-                Approval.payload["workflow_id"].astext == str(workflow.id),
-            )
-            .order_by(Approval.created_at.desc())
-            .limit(1)
-        )
-        if not gate or (
-            not workflow.brief.get("stage_policy")
-            and str(task.id) not in gate.payload.get("creation_tasks", [])
-        ):
+        if not product_granted(session, workflow, task):
             raise DomainError("product_approval_required", 403)
-    gate = session.get(Approval, workflow.gate_approval_id) if workflow.gate_approval_id else None
-    if gate and gate.status == "pending":
-        gate.status, gate.reason, gate.decided_at = (
-            "expired",
-            "Zastąpiono jawnym ponowieniem błędu technicznego przez właściciela",
-            session.scalar(select(func.now())),
-        )
     workflow.status, workflow.error_code, workflow.gate_approval_id = (
         "running" if automatic else "paused",
         None,

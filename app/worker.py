@@ -72,11 +72,7 @@ def _child(
             from app.product_engine import prepare_product
 
             try:
-                connection.send(
-                    outcome
-                    if snapshot.get("team_phase") == "communication"
-                    else prepare_product(outcome, snapshot, payload["text"])
-                )
+                connection.send(prepare_product(outcome, snapshot, payload["text"]))
             except Exception as exc:
                 # Tool failure must retain real provider usage and billing evidence.
                 outcome.update(

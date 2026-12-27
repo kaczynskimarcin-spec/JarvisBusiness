@@ -12,6 +12,7 @@ from app.execution import enqueue_agent
 from app.main import create_app
 from app.mock_agents import execute
 from app.models import Agent, BudgetAccount, Job, ModelRoute, PromptVersion, Workflow
+from app.product_engine import prepare_product
 from app.prompt_bundle import ROOT, bundled_prompt
 from app.queue import claim_job, finish_job
 from app.workflow_schemas import WorkflowCreate
@@ -118,7 +119,15 @@ def test_strategy_prompts_fit_existing_routes_after_repeated_workflows(factory, 
         for _ in range(25):
             advance_workflows(factory, settings)
             while claim := claim_job(factory, "strategy-history-worker", settings=settings):
-                assert finish_job(factory, claim, execute(claim.snapshot, claim.payload["text"]))
+                assert finish_job(
+                    factory,
+                    claim,
+                    prepare_product(
+                        execute(claim.snapshot, claim.payload["text"]),
+                        claim.snapshot,
+                        claim.payload["text"],
+                    ),
+                )
             with factory.begin() as s:
                 workflow = s.get(Workflow, workflow_id)
                 assert workflow.status != "failed", workflow.error_code

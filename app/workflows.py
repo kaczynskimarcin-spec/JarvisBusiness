@@ -1,30 +1,14 @@
 import hashlib
-import json
 import uuid
 from datetime import timedelta
 
-from sqlalchemy import String, and_, cast, func, or_, select
+from sqlalchemy import String, cast, func, select
 
 from app.errors import DomainError
-from app.models import Approval, Artifact, Job, Schedule, SourceObservation, Workflow, WorkflowStage
-from app.quality_gate import quality_passed
+from app.models import Job, Schedule, Workflow
+from app.process import PROCESS
 from app.registry import audit
-from app.research import normalize, source_view
-from app.tools import calculate_finance, performance_metrics
-
-STAGES = {
-    "research_extract": ("market-research", 1),
-    "research": ("market-research", 2),
-    "finance": ("financial-analyst", 2),
-    "manager": ("manager", 3),
-    "reviewer": ("independent-reviewer", 3),
-    "product": ("product-creator", 2),
-    "quality": ("quality", 2),
-    "marketing": ("marketing", 1),
-    "performance": ("performance", 1),
-    "learning": ("learning", 3),
-    "learning_review": ("independent-reviewer", 3),
-}
+from app.research import normalize
 
 
 def create_workflow(session, request, key):
@@ -55,11 +39,8 @@ def create_workflow(session, request, key):
         exclude=({"start_paused"} if not request.start_paused else set())
         | ({"autonomous"} if not request.autonomous else set()),
     )
-    # Legacy is an input compatibility alias, not a second scheduler for new work.
-    brief["orchestration"] = "adaptive"
-    if request.orchestration == "legacy":
-        # Research/commerce callers consume the existing named handoff contracts.
-        brief["stage_policy"] = "legacy_compatibility"
+    # Every campaign follows the one fixed process; the request field is accepted and ignored.
+    brief["orchestration"] = PROCESS
     from app.capabilities import fingerprint, load_config
 
     brief["strategy_version"] = fingerprint(load_config("business_strategy.json"))
@@ -102,7 +83,7 @@ def prepare_autonomy(session, workflow):
     from app.workflow_controls import jobs_for, settled_costs
 
     jobs = jobs_for(session, workflow)
-    if workflow.brief.get("pilot_profile"):
+    if workflow.brief.get("orchestration") != PROCESS:
         raise DomainError("legacy_campaign_requires_new_workflow", 409)
     if any(job.status not in {"succeeded", "failed"} for job in jobs):
         raise DomainError("workflow_has_active_jobs", 409)
@@ -149,6 +130,8 @@ def prepare_autonomy(session, workflow):
         root.deadline = min(root.deadline, workflow.deadline)
         root.state = {
             **root.state,
+            # The process searches for the niches its researcher names, not for the objective.
+            "frontier": [],
             "analysis_workflows": [{"workflow_id": str(workflow.id), "candidate_id": None}],
         }
     campaign_jobs = session.scalars(
@@ -181,7 +164,6 @@ def prepare_autonomy(session, workflow):
         **workflow.brief,
         "research_portfolio_id": str(root.id),
         "autonomous": True,
-        "max_products": workflow.brief.get("max_products", root.state["targets"]["products"]),
     }
     previous_error = workflow.error_code
     workflow.status, workflow.error_code = "paused", None
@@ -203,13 +185,18 @@ def prepare_autonomy(session, workflow):
 
 
 def apply_approval(session, approval):
-    if approval.kind == "workflow_product":
+    if approval.kind == "collaboration_resolution":
+        # Left by the former debate engine: such a campaign can only be closed.
+        workflow = session.get(Workflow, uuid.UUID(approval.payload["workflow_id"]))
+        if workflow and workflow.status == "waiting_approval":
+            workflow.status = "stopped"
+    elif approval.kind == "workflow_product":
         workflow = session.scalar(
             select(Workflow)
             .where(Workflow.id == uuid.UUID(approval.payload["workflow_id"]))
             .with_for_update(key_share=True)
         )
-        if workflow and workflow.brief.get("orchestration") == "adaptive":
+        if workflow:
             if workflow.status != "waiting_approval" or workflow.gate_approval_id != approval.id:
                 if approval.status == "expired":
                     return
@@ -239,14 +226,7 @@ def advance_workflows(factory, settings):
     with factory.begin() as session:
         workflows = session.scalars(
             select(Workflow)
-            .where(
-                or_(
-                    Workflow.status == "running",
-                    and_(
-                        Workflow.status == "paused", Workflow.error_code == "new_evidence_required"
-                    ),
-                )
-            )
+            .where(Workflow.status == "running")
             .order_by(Workflow.created_at)
             .with_for_update(skip_locked=True, key_share=True)
             .limit(10)
@@ -261,10 +241,6 @@ def advance_workflows(factory, settings):
                         continue
                     if campaign_id:
                         check_scope(session, portfolio(session, campaign_id))
-                    from app.research_engine import advance_agent_research
-
-                    if advance_agent_research(session, workflow) or workflow.status != "running":
-                        continue
                     advance_one(session, workflow, settings)
                     session.flush()
             except Exception as exc:
@@ -277,17 +253,16 @@ def advance_workflows(factory, settings):
                         **workflow.brief,
                         "execution_blocker": exc.routing_diagnostics,
                     }
-                if workflow.brief.get("orchestration") == "adaptive":
-                    from app.team_memory import remember
+                from app.team_memory import remember
 
-                    remember(
-                        session,
-                        f"workflow:{workflow.id}:failed",
-                        "failure",
-                        {"summary": code},
-                        workflow_id=workflow.id,
-                        simulation=workflow.provider == "mock",
-                    )
+                remember(
+                    session,
+                    f"workflow:{workflow.id}:failed",
+                    "failure",
+                    {"summary": code},
+                    workflow_id=workflow.id,
+                    simulation=workflow.provider == "mock",
+                )
                 audit(
                     session,
                     "workflow.failed",
@@ -336,236 +311,15 @@ def refresh_costs(factory):
 
 
 def advance_one(session, workflow, settings):
-    from app.collaboration import advance_adaptive
+    from app.process import advance
 
     if workflow.brief.get("pilot_profile"):
         # The one-off API pilot is retired: its history stays readable, nothing executes.
         workflow.status, workflow.error_code = "stopped", "pilot_retired"
         return
-    if workflow.brief.get("orchestration") != "adaptive":
-        workflow.brief = {
-            **workflow.brief,
-            "orchestration": "adaptive",
-            "stage_policy": "legacy_compatibility",
-        }
-    advance_adaptive(session, workflow, settings)
-
-
-def advance_legacy(session, workflow, settings, *, propose):
-    """Historical template inputs, without queue admission or retries."""
-    if workflow.deadline <= session.scalar(select(func.now())):
-        workflow.status, workflow.error_code = "failed", "workflow_deadline"
+    if workflow.brief.get("orchestration") != PROCESS:
+        # Created before the fixed process: the history stays, its steps cannot be continued.
+        workflow.status = "stopped"
+        workflow.error_code = "legacy_campaign_requires_new_workflow"
         return
-    rows = session.execute(
-        select(WorkflowStage, Job)
-        .join(Job, WorkflowStage.job_id == Job.id)
-        .where(WorkflowStage.workflow_id == workflow.id)
-    ).all()
-    jobs = {stage.stage: job for stage, job in rows}
-    if any(job.status == "failed" for job in jobs.values()):
-        workflow.status, workflow.error_code = "failed", "stage_failed"
-        return
-    done = {name: job.result for name, job in jobs.items() if job.status == "succeeded"}
-    sources = session.scalars(
-        select(SourceObservation)
-        .where(
-            SourceObservation.niche.in_(workflow.brief["niches"]),
-            SourceObservation.expires_at > func.now(),
-        )
-        .order_by(SourceObservation.retrieved_at.desc())
-        .limit(80)
-    ).all()
-    from app.research_engine import research_context
-
-    base = {
-        "brief": workflow.brief,
-        "niches": workflow.brief["niches"],
-        "sources": [{**source_view(s), "excerpt": s.excerpt[:500]} for s in sources[:16]],
-        "finance": calculate_finance(workflow.brief["economics"]),
-        "market_intelligence": research_context(session, workflow.brief, sources[:16]),
-    }
-
-    def submit(stage, context):
-        if stage in jobs:
-            return
-        propose(stage, context)
-        return
-
-    if workflow.brief.get("purpose") == "strategy":
-        if "performance" not in done:
-            submit("performance", {"metrics": performance_metrics(workflow.brief["performance"])})
-        elif "learning" not in done:
-            from app.models import Run
-
-            recent = session.scalars(select(Run).order_by(Run.started_at.desc()).limit(20)).all()
-            submit(
-                "learning",
-                {
-                    "observed_performance": done["performance"],
-                    "execution_history": [
-                        {
-                            "agent_id": r.agent_id,
-                            "status": r.status,
-                            "model": r.model,
-                            "usage": r.usage,
-                            "error_code": r.error_code,
-                        }
-                        for r in recent
-                    ],
-                    "feedback": workflow.brief["feedback"],
-                },
-            )
-        elif "learning_review" not in done:
-            submit(
-                "learning_review",
-                {
-                    "learning": done["learning"],
-                    "observed_performance": done["performance"],
-                    "sources": [],
-                },
-            )
-        else:
-            from app.learning_memory import record_review
-
-            record_review(session, jobs["learning"].id, jobs["learning_review"])
-            workflow.status = "completed"
-            audit(session, "strategy.completed", workflow.id, actor="worker")
-        return
-    if workflow.brief.get("purpose") == "research" and {"manager", "reviewer"} <= done.keys():
-        workflow.status = "completed"
-        audit(session, "research_workflow.completed", workflow.id, actor="worker")
-        return
-
-    if "research_extract" not in done:
-        submit("research_extract", base)
-    elif "research" not in done:
-        submit("research", {**base, "extraction": done["research_extract"]})
-    elif "finance" not in done:
-        submit("finance", {**base, "research": done["research"]})
-    elif not {"manager", "reviewer"} <= done.keys():
-        # Both receive byte-identical evidence packages; neither sees the other's first decision.
-        shared = {**base, "research": done["research"], "financial_analysis": done["finance"]}
-        submit("manager", shared)
-        submit("reviewer", shared)
-    elif done["reviewer"].get("recommendation") == "reject":
-        workflow.status, workflow.error_code = "stopped", "pilot_reviewer_veto"
-    elif done["manager"].get("recommendation") == "reject":
-        workflow.status, workflow.error_code = "stopped", "pilot_more_research_required"
-    elif workflow.gate_approval_id is None:
-        approval = Approval(
-            id=uuid.uuid4(),
-            kind="workflow_product",
-            payload={
-                "workflow_id": str(workflow.id),
-                "manager_job": str(jobs["manager"].id),
-                "reviewer_job": str(jobs["reviewer"].id),
-                "scope": "offline original prototype only; no publication",
-                "disagreement": done["manager"]["recommendation"]
-                != done["reviewer"]["recommendation"],
-            },
-            expires_at=session.scalar(select(func.now())) + timedelta(hours=24),
-        )
-        workflow.gate_approval_id, workflow.status = approval.id, "waiting_approval"
-        session.add(approval)
-        audit(session, "workflow.product_approval_requested", workflow.id, actor="worker")
-    elif "product" not in done:
-        approval = session.get(Approval, workflow.gate_approval_id)
-        if approval.status != "approved" or approval.expires_at <= session.scalar(
-            select(func.now())
-        ):
-            raise DomainError("product_approval_expired")
-        submit(
-            "product",
-            {
-                **base,
-                "research": done["research"],
-                "decisions": {"manager": done["manager"], "reviewer": done["reviewer"]},
-            },
-        )
-    elif "quality" not in done:
-        artifact = session.scalar(select(Artifact).where(Artifact.job_id == jobs["product"].id))
-        submit(
-            "quality",
-            {
-                **base,
-                "product": done["product"],
-                "artifact_qa": artifact.qa if artifact else {},
-                "artifact_id": str(artifact.id) if artifact else None,
-            },
-        )
-    elif not quality_passed(done["quality"]):
-        workflow.status, workflow.error_code = "failed", "quality_gate_failed"
-    elif "marketing" not in done:
-        submit("marketing", {**base, "product": done["product"], "quality": done["quality"]})
-    elif "performance" not in done:
-        submit(
-            "performance",
-            {
-                "brief": workflow.brief,
-                "metrics": performance_metrics(workflow.brief["performance"]),
-            },
-        )
-    elif "learning" not in done:
-        from app.models import CostEntry, Run
-
-        history = session.execute(
-            select(Run, CostEntry)
-            .outerjoin(CostEntry, CostEntry.run_id == Run.id)
-            .order_by(Run.started_at.desc())
-            .limit(40)
-        ).all()
-        measurements = [
-            {
-                "agent_id": run.agent_id,
-                "model": run.model,
-                "status": run.status,
-                "error_code": run.error_code,
-                "instruction_version": run.instruction_version,
-                "usage": run.usage,
-                "cost": str(cost.amount) if cost and cost.amount is not None else None,
-                "currency": cost.currency if cost else None,
-                "duration_seconds": (run.finished_at - run.started_at).total_seconds()
-                if run.finished_at
-                else None,
-            }
-            for run, cost in history
-        ]
-        submit(
-            "learning",
-            {
-                "brief": workflow.brief,
-                "history": {
-                    stage: {
-                        "summary_excerpt": json.dumps(result, ensure_ascii=False)[:200],
-                        "simulation": result.get("simulation", True),
-                    }
-                    for stage, result in done.items()
-                },
-                "history_limited": True,
-                "execution_measurements": measurements[:10],
-                "feedback": workflow.brief["feedback"],
-                "metrics": performance_metrics(workflow.brief["performance"]),
-            },
-        )
-    elif "learning_review" not in done:
-        submit(
-            "learning_review",
-            {
-                "learning": done["learning"],
-                "observed_performance": done["performance"],
-                "sources": base["sources"],
-                "scope": "Independent evaluation of proposed instruction changes",
-            },
-        )
-    else:
-        from app.learning_memory import record_review
-
-        record_review(session, jobs["learning"].id, jobs["learning_review"])
-        workflow.status = "completed"
-        audit(
-            session,
-            "workflow.completed",
-            workflow.id,
-            actor="worker",
-            details={"simulation": workflow.provider == "mock"},
-        )
+    advance(session, workflow, settings)

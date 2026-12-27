@@ -166,29 +166,12 @@ def test_reviewer_diagnostics_fail_closed_without_retry_or_content(failure):
         "evidence_ids": [],
         "confidence": "low",
         "blockers": [],
-        "collaboration": None,
     }
     if failure == "enum":
         result["recommendation"] = "private-enum-marker"
     if failure == "business_rule":
-        result["collaboration"] = {
-            "complete": True,
-            "messages": [],
-            "tasks": [
-                {
-                    "key": "analysis",
-                    "agent_id": "market-research",
-                    "kind": "research",
-                    "goal": "private-task-marker",
-                    "depends_on": [],
-                    "acceptance_criteria": [],
-                    "complexity": 1,
-                    "required_competencies": [],
-                    "tool_choices": None,
-                    "generation": None,
-                }
-            ],
-        }
+        # Typed fields are valid; the rule between them is broken.
+        result["product_order"] = {"selection": "auto", "formats": ["html"]}
     body = response_body(result)
     if failure == "invalid_json":
         body["output"][0]["content"][0]["text"] = "private-json-marker"

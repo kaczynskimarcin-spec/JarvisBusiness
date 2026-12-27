@@ -14,6 +14,7 @@ from app.execution import enqueue_agent
 from app.models import CommerceOffer, Job, SourceObservation
 from app.registry import audit
 from app.research_engine import agent_source_view
+from app.role_contracts import endorses
 
 ROLES = {
     "finance": "financial-analyst",
@@ -47,10 +48,7 @@ def independent_decisions(session, offer, *, require_real=False):
         return False
     if jobs["marketing"].result.get("claims_to_verify"):
         return False
-    return all(
-        job.result.get("recommendation") == "proceed" and not job.result.get("blockers")
-        for job in (first, second)
-    )
+    return all(endorses(job.result) for job in (first, second))
 
 
 def start_coordination(session, offer, request, settings):

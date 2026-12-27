@@ -13,6 +13,23 @@ def execute(snapshot, text):
         context = {"brief": text}
     sources = context.get("sources", [])
     refs = [source["id"] for source in sources]
+    coordination = context.get("coordination", {})
+    step = coordination.get("step")
+    if step == "name_candidates":
+        context["niches"] = [
+            name
+            for name in (
+                "cable clip breaks",
+                "drawer divider sizes",
+                "invoice tracking sheet",
+                "meeting notes template",
+                "filament spool storage",
+                "tool rack labels",
+                "expense report template",
+                "plant watering schedule",
+            )
+            if name not in context.get("brief", {}).get("rejected_niches", [])
+        ][:4]
     if role == "market_research":
         result = {
             "findings": [
@@ -21,6 +38,7 @@ def execute(snapshot, text):
                     "customer": "Requires customer interviews",
                     "need": "Hypothesis derived from owner brief and supplied evidence",
                     "opportunity": "Validate a small original digital workbook",
+                    "category": "template" if step == "name_candidates" else None,
                     "evidence_ids": [s["id"] for s in sources if s.get("niche") == niche],
                     "score": None,
                     "confidence": "low",
@@ -30,6 +48,9 @@ def execute(snapshot, text):
             ],
             "limitations": ["MOCK: ranking needs comparable observations; discussion is not sales"],
         }
+        if step == "compare_candidates":
+            result["findings"].sort(key=lambda finding: -len(finding["evidence_ids"]))
+            result["selected_niche"] = result["findings"][0]["niche"]
     elif role == "financial_analyst":
         finance = context.get("finance", {})
         result = {
@@ -39,6 +60,21 @@ def execute(snapshot, text):
             if finance.get("status") == "positive_margin"
             else "insufficient_data",
         }
+        if coordination.get("kind") == "finance" and finance.get("status") == "insufficient_data":
+            result["assumed_economics"] = {
+                "currency": coordination.get("owner_inputs", {}).get("currency", "USD"),
+                "price": 7,
+                "fee_fraction": 0.1,
+                "fixed_fee": 0.3,
+                "variable_cost": 0,
+                "marketing_per_unit": 1,
+                "refund_fraction": 0.05,
+                "tax_per_unit": 0,
+                "fixed_cost": 0,
+                "hours": 4,
+                "hourly_rate": 15,
+                "rationale": "MOCK placeholder values; no price or cost was observed",
+            }
     elif role in {"manager", "independent_reviewer"}:
         result = {
             "recommendation": "research_more",
@@ -50,6 +86,11 @@ def execute(snapshot, text):
             "confidence": "low",
             "blockers": ["Unvalidated demand", "MOCK simulation"],
         }
+        if coordination.get("kind") in {"assessment", "planning"}:
+            # Cautious like the real model: doubts are risks, none of them stops a prototype.
+            result.update(blockers=[], risks=["No evidence of payment", "Prices are unknown"])
+        if step == "product_order":
+            result["product_order"] = {"formats": ["html"]}
     elif role == "product_creator":
         brief = context.get("brief", {})
         title = (
@@ -166,10 +207,6 @@ def execute(snapshot, text):
         ]
     else:
         result = {"result": text, "assumptions": [], "uncertainties": ["MOCK simulation"]}
-    if role == "manager" and snapshot.get("team_task_id"):
-        from app.mock_coordination import proposal
-
-        result["collaboration"] = proposal(context)
     validated = output_contract(role).model_validate(result)
     return {
         "status": "succeeded",

@@ -19,12 +19,18 @@ from app.market_intelligence import (
 from app.models import Approval, Artifact, Job, ResearchPortfolio, SourceObservation, Workflow
 from app.registry import audit
 from app.research import normalize
-from app.research_contracts import EvidenceResearchPlan, PortfolioCreate, ResearchSeed
+from app.research_contracts import PortfolioCreate, ResearchSeed
 from app.research_sources import canonical_url, collect_sources, describe_sources
 from app.research_viability import qualify
+from app.role_contracts import endorses
 from app.team_memory import remember
 from app.workflow_schemas import WorkflowCreate
 from app.workflows import create_workflow
+
+
+def objective_query(objective):
+    """Search words of an objective; the beginning of its sentence finds nothing."""
+    return " ".join(hypothesis_terms(normalize(objective))[:4]) or objective.strip()[:128]
 
 
 def create_portfolio(session, request, key):
@@ -61,7 +67,7 @@ def create_portfolio(session, request, key):
         raise DomainError("research_adapter_unavailable", 422)
     frontier = []
     seeds = request.seeds or [
-        ResearchSeed(query=request.objective.strip()[:128], category=category)
+        ResearchSeed(query=objective_query(request.objective), category=category)
         for category in request.categories
     ]
     for seed in seeds:
@@ -218,282 +224,6 @@ def research_quality(candidate):
         "gaps": [key for key, passed in checks.items() if not passed],
         "meaning": "Coverage only; statements and attempted searches do not prove demand",
     }
-
-
-def research_control(session, workflow):
-    root_id = workflow.brief.get("research_portfolio_id")
-    root = session.get(ResearchPortfolio, uuid.UUID(root_id)) if root_id else None
-    if not root or root.state.get("private_pilot_plan_hash"):
-        return {
-            "collection_authorized": False,
-            "limitation": "Use supplied evidence; collection requires an owner-created portfolio",
-        }
-    request = PortfolioCreate.model_validate(root.state["request"])
-    sources = {item["id"]: item for item in describe_sources()["adapters"]}
-    return {
-        "collection_authorized": True,
-        "objective": request.objective or root.title,
-        "authorized_adapters": {
-            key: {
-                field: sources[key][field]
-                for field in ("provider", "categories", "available", "cost")
-            }
-            for key in request.adapters
-        },
-        "remaining_queries": max(0, request.max_requests - root.state["queries_processed"]),
-        "deadline": root.deadline.isoformat(),
-        "source_yield": root.state.get("source_yield", {}),
-        "quality_criteria": {
-            "need": "Two current source families and two attributed authors",
-            "competition": "Compare at least two observed alternatives including doing nothing",
-            "pricing": "Two dated attributed asking prices in explicit currencies; never sales",
-            "counterevidence": "State a falsification criterion and search for negative evidence",
-            "economics": "Document all price/cost/effort inputs; missing figures remain unknown",
-        },
-    }
-
-
-def apply_research_plan(session, workflow, job, raw):
-    """Accept proposals only inside an existing owner-authorized free-source envelope."""
-    from app.campaign_policy import check_scope
-    from app.campaign_policy import portfolio as get_root
-
-    plan = EvidenceResearchPlan.model_validate(raw)
-    if job.execution_snapshot.get("role") not in {
-        "manager",
-        "independent_reviewer",
-        "market_research",
-    }:
-        raise DomainError("research_planning_role_forbidden", 403)
-    root_id = workflow.brief.get("research_portfolio_id")
-    if not root_id:
-        raise DomainError("research_collection_scope_required", 403)
-    root = get_root(session, root_id, lock=True)
-    check_scope(session, root)
-    if root.state.get("private_pilot_plan_hash"):
-        raise DomainError("research_pilot_scope_locked", 403)
-    state = copy.deepcopy(root.state)
-    if str(job.id) in state.get("research_plan_jobs", []):
-        return
-    request = PortfolioCreate.model_validate(state["request"])
-    supplied = json.loads(job.payload["text"])
-    provided = {item["id"] for item in supplied.get("sources", [])}
-    offered = {
-        item["id"]: item
-        for item in supplied.get("market_intelligence", {}).get("opportunities", [])
-    }
-    config = load_config("research_engine.json")
-    hypotheses = {}
-    candidates = {item["id"]: item for item in state["candidates"]}
-    for hypothesis in plan.hypotheses:
-        if not set(hypothesis.evidence_ids) <= provided:
-            raise DomainError("research_hypothesis_evidence_not_in_input", 422)
-        try:
-            if any(
-                session.get(SourceObservation, uuid.UUID(ref)) is None
-                for ref in hypothesis.evidence_ids
-            ):
-                raise ValueError("Missing source")
-        except ValueError:
-            raise DomainError("research_hypothesis_source_missing", 422) from None
-        if hypothesis.category not in request.categories:
-            raise DomainError("research_category_outside_scope", 403)
-        niche = normalize(hypothesis.statement)
-        key = hypothesis.candidate_id or hashlib.sha256(niche.encode()).hexdigest()[:24]
-        opportunity = None
-        if hypothesis.candidate_id and key not in candidates:
-            # The host offered this opportunity itself; it need not be a stored candidate yet.
-            opportunity = offered.get(key)
-            if opportunity is None:
-                raise DomainError("research_candidate_not_found", 404)
-            origin = normalize(opportunity["niche"])
-            key = next(
-                (
-                    item["id"]
-                    for item in candidates.values()
-                    if origin in [item["niche"], *item.get("previous_statements", [])]
-                ),
-                key,
-            )
-        if key not in candidates and len(candidates) >= state["targets"]["discovery"]:
-            raise DomainError("research_discovery_limit", 403)
-        previous = candidates.get(key, {})
-        if opportunity and not previous:
-            previous = {"niche": origin, "evidence_ids": opportunity.get("evidence_ids", [])}
-        candidates[key] = {
-            **previous,
-            "id": key,
-            "niche": niche,
-            "category": hypothesis.category,
-            "customer_segment": hypothesis.customer_segment,
-            "customer_segment_status": "agent_hypothesis",
-            "previous_statements": list(
-                dict.fromkeys(
-                    previous.get("previous_statements", [])
-                    + ([previous["niche"]] if previous.get("niche") != niche and previous else [])
-                )
-            )[-5:],
-            "falsification_criterion": hypothesis.falsification_criterion,
-            "alternatives_to_compare": hypothesis.alternatives,
-            "evidence_ids": list(
-                dict.fromkeys(previous.get("evidence_ids", []) + hypothesis.evidence_ids)
-            )[:32],
-            "state": "hypothesis",
-        }
-        hypotheses[hypothesis.key] = candidates[key]
-    frontier = list(state["frontier"])
-    seen = {(item["adapter"], normalize(item["query"])) for item in frontier}
-    seen.update(tuple(item) for item in state.get("completed_queries", []))
-    for question in plan.questions:
-        candidate = hypotheses.get(question.hypothesis_key)
-        category = candidate["category"] if candidate else question.category
-        if category not in request.categories:
-            raise DomainError("research_category_outside_scope", 403)
-        spec = config["adapters"].get(question.adapter, {})
-        if question.adapter not in request.adapters:
-            raise DomainError("research_source_outside_scope", 403)
-        if category not in spec.get("categories", []):
-            # An authorized source without this category cannot answer: skip the query only.
-            continue
-        query = normalize(question.query)
-        if (question.adapter, query) in seen:
-            continue
-        if (
-            state["queries_processed"] + len(frontier) >= request.max_requests
-            or len(frontier) >= config["max_frontier"]
-        ):
-            break  # The collection limit holds; surplus questions are simply not queued.
-        frontier.append(
-            {
-                "query": query,
-                "adapter": question.adapter,
-                "category": category,
-                **({"candidate_id": candidate["id"]} if candidate else {}),
-                "gap": question.gap,
-                "acceptance_criterion": question.acceptance_criterion,
-                "plan_job_id": str(job.id),
-            }
-        )
-        seen.add((question.adapter, query))
-    if len(state.get("research_plan_jobs", [])) >= 30:
-        raise DomainError("research_plan_limit", 403)
-    waiters = list(
-        dict.fromkeys(
-            state.get("research_waiters", []) + ([str(workflow.id)] if plan.questions else [])
-        )
-    )
-    collecting = bool(
-        frontier and (plan.questions or state.get("active_research", {}).get("collecting"))
-    )
-    state.update(
-        candidates=list(candidates.values()),
-        frontier=frontier,
-        research_plan_jobs=state.get("research_plan_jobs", []) + [str(job.id)],
-        active_research={
-            "direction": plan.direction,
-            "job_id": str(job.id),
-            "collecting": collecting,
-        },
-        research_waiters=waiters,
-    )
-    root.state = state
-    if collecting:
-        root.status = "discovering"
-    workflow.brief = {
-        **workflow.brief,
-        "niches": list(
-            dict.fromkeys(
-                workflow.brief["niches"] + [item["niche"] for item in hypotheses.values()]
-            )
-        )[:10],
-        "research_evidence_ids": list(
-            dict.fromkeys(
-                workflow.brief.get("research_evidence_ids", [])
-                + [ref for item in hypotheses.values() for ref in item["evidence_ids"]]
-            )
-        )[:80],
-    }
-    remember(
-        session,
-        f"research-plan:{job.id}",
-        "plan",
-        {
-            "summary": plan.reason,
-            "direction": plan.direction,
-            "research_portfolio_id": str(root.id),
-            "canonical_job_id": str(job.id),
-            "queries_queued": len(frontier),
-            "record_state": "hypothesis",
-        },
-        workflow_id=workflow.id,
-        job=job,
-        simulation=job.execution_snapshot["route"]["provider"] == "mock",
-    )
-
-
-def advance_agent_research(session, workflow):
-    """One free bounded collection per tick; never starts a model or renews a grant."""
-    if workflow.deadline <= session.scalar(select(func.now())):
-        workflow.status, workflow.error_code = "failed", "workflow_deadline"
-        return True
-    root_id = workflow.brief.get("research_portfolio_id")
-    if not root_id:
-        return False
-    root = session.scalar(
-        select(ResearchPortfolio)
-        .where(ResearchPortfolio.id == uuid.UUID(root_id))
-        .with_for_update()
-    )
-    active = root.state.get("active_research", {}) if root else {}
-    if root is None or str(workflow.id) not in root.state.get("research_waiters", []):
-        return False
-    if active.get("collecting") and root.status != "discovering":
-        return True  # Explicit portfolio pause/stop must not be bypassed.
-    from app.campaign_policy import check_scope
-
-    check_scope(session, root)
-    if active.get("collecting"):
-        advance_portfolio(session, root, max_requests=1)
-    workflow.brief = {
-        **workflow.brief,
-        "research_evidence_ids": list(
-            dict.fromkeys(
-                workflow.brief.get("research_evidence_ids", [])
-                + [ref for c in root.state["candidates"] for ref in c["evidence_ids"]]
-            )
-        )[:80],
-    }
-    if root.status != "discovering":
-        root.state = {
-            **root.state,
-            "active_research": {**active, "collecting": False},
-            "research_waiters": [
-                key for key in root.state.get("research_waiters", []) if key != str(workflow.id)
-            ],
-        }
-        if root.status == "analysis_ready":
-            root.status = "analyzing"
-        if workflow.status == "paused" and workflow.error_code == "new_evidence_required":
-            from app.workflow_controls import resume_guard
-
-            try:
-                resume_guard(session, workflow)
-            except DomainError:
-                pass
-            else:
-                workflow.status, workflow.error_code = "running", None
-        return False
-    return True
-
-
-def collection_pending(session, workflow):
-    root_id = workflow.brief.get("research_portfolio_id")
-    root = session.get(ResearchPortfolio, uuid.UUID(root_id)) if root_id else None
-    return bool(
-        root
-        and str(workflow.id) in root.state.get("research_waiters", [])
-        and root.state.get("active_research", {}).get("collecting")
-    )
 
 
 def expand_evidence_gaps(session, state, candidate, request, now):
@@ -932,10 +662,7 @@ def portfolio_view(session, portfolio):
         independent = (
             len(pair) == 2 and pair["manager"].payload == pair["independent-reviewer"].payload
         )
-        recommended = independent and all(
-            job.result.get("recommendation") == "proceed" and not job.result.get("blockers")
-            for job in pair.values()
-        )
+        recommended = independent and all(endorses(job.result) for job in pair.values())
         children.append(
             {
                 **link,
@@ -1022,12 +749,10 @@ def portfolio_view(session, portfolio):
         "request_limit": portfolio.state["request"]["max_requests"],
         "last_collection": portfolio.state["last_collection"],
         "research_control": {
-            "active": portfolio.state.get("active_research"),
             "source_yield": portfolio.state.get("source_yield", {}),
             "remaining_queries": max(
                 0, portfolio.state["request"]["max_requests"] - portfolio.state["queries_processed"]
             ),
-            "plans": len(portfolio.state.get("research_plan_jobs", [])),
         },
         "ranking": ranked,
         "analyses": children,

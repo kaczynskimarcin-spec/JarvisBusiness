@@ -23,7 +23,6 @@ from app.models import (
     ModelRoute,
     Run,
     SourceObservation,
-    WorkflowStage,
 )
 from app.openai_provider import OpenAIProvider
 from app.queue import claim_job, finish_job
@@ -68,7 +67,11 @@ def test_sdk_sends_source_constraints_without_network():
                             {
                                 "type": "output_text",
                                 "text": json.dumps(
-                                    {"findings": [], "limitations": [], "collaboration": None}
+                                    {
+                                        "findings": [],
+                                        "limitations": [],
+                                        "selected_niche": None,
+                                    }
                                 ),
                                 "annotations": [],
                             }
@@ -150,7 +153,6 @@ def test_host_reference_validation_preserves_billing_and_prevents_replay(factory
             "evidence_ids": [ref],
             "confidence": "low",
             "blockers": [],
-            "collaboration": None,
         },
     }
     assert finish_job(factory, claim, outcome)
@@ -180,7 +182,7 @@ def test_host_reference_validation_preserves_billing_and_prevents_replay(factory
 
 
 def test_dashboard_uses_enabled_test_routes_and_ignores_terminal_work(factory, settings):
-    from app.collaboration import admit, create_internal
+    from app.process import advance
 
     with factory.begin() as s:
         seed(s)
@@ -191,25 +193,17 @@ def test_dashboard_uses_enabled_test_routes_and_ignores_terminal_work(factory, s
             WorkflowCreate(title="Failed test", niches=["test"], orchestration="legacy"),
             "projection-regression",
         )
-        task = create_internal(
-            s,
-            workflow,
-            "manager",
-            "planning",
-            "Prepare a local projection fixture",
-            phase="planning",
-        )
-        admit(s, workflow, task, settings)
-        job = s.get(Job, task.job_id)
+        advance(s, workflow, settings)
+        job = s.scalar(select(Job))
         workflow.status = "failed"
         s.flush()
         live = settings.model_copy(update={"mode": "LIVE"})
         data = snapshot(s, live)
         assert {a["model"] for a in data["agents"]} == {"gpt-6-luna"}
         assert {a["planned_model"] for a in data["agents"]} == {"gpt-6-luna"}
-        manager = next(a for a in data["agents"] if a["id"] == "manager")
-        assert manager["status"] == "idle" and manager["active_job_count"] == 0
-        assert manager["current_job"] is None and manager["latest_job"]["id"] == job.id
+        agent = next(a for a in data["agents"] if a["id"] == job.agent_id)
+        assert agent["status"] == "idle" and agent["active_job_count"] == 0
+        assert agent["current_job"] is None and agent["latest_job"]["id"] == job.id
         assert job.status == "queued"  # Projection never edits history.
 
 
@@ -221,15 +215,16 @@ def test_failed_research_cannot_schedule_dependent_agents(factory, settings):
             WorkflowCreate(title="Dependency test", niches=["test"], orchestration="legacy"),
             "dependency-regression",
         )
-        job, _ = enqueue_agent(
-            s, AgentJobCreate(agent_id="market-research", text="{}"), "failed-extract", settings
-        )
-        job.status, job.error_code = "failed", "unverifiable_evidence_reference"
-        s.add(WorkflowStage(workflow_id=workflow.id, stage="research_extract", job_id=job.id))
         workflow_id = workflow.id
+    advance_workflows(factory, settings)
+    with factory.begin() as s:
+        job = s.scalar(select(Job))
+        job.status, job.error_code = "failed", "unverifiable_evidence_reference"
     advance_workflows(factory, settings)
     from app.models import Workflow
 
     with factory() as s:
-        assert s.get(Workflow, workflow_id).error_code == "stage_failed"
+        assert s.get(Workflow, workflow_id).error_code == (
+            "task_failed:unverifiable_evidence_reference"
+        )
         assert s.scalar(select(func.count()).select_from(Job)) == 1

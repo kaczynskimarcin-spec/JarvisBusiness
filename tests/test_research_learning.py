@@ -1,4 +1,5 @@
 import uuid
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from sqlalchemy import func, select
@@ -199,7 +200,7 @@ def test_verified_lessons_are_targeted_and_withdrawal_removes_them(factory):
 
 
 def test_verified_lesson_context_survives_optional_context_reduction():
-    from app.collaboration import optional_context_variants
+    from app.context_fitting import optional_context_variants
 
     lesson = {"id": "fixture", "kind": "lesson", "record_state": "confirmed"}
     variants = list(
@@ -383,11 +384,9 @@ def test_evidence_research_objective_and_metrics_do_not_invent_niches_or_prices(
         assert s.scalar(select(func.count()).select_from(SourceObservation)) == 0
 
 
-def test_research_objective_can_plan_exploration_before_a_niche_is_established(factory, settings):
-    import json
-
+def test_research_objective_can_start_exploration_before_a_niche_is_established(factory):
     from app.research_contracts import PortfolioCreate
-    from app.research_engine import apply_research_plan, create_portfolio, start_analysis
+    from app.research_engine import create_portfolio, start_analysis
 
     with factory.begin() as s:
         seed(s)
@@ -406,162 +405,7 @@ def test_research_objective_can_plan_exploration_before_a_niche_is_established(f
         start_analysis(s, root)
         flow = s.get(Workflow, uuid.UUID(root.state["analysis_workflows"][0]["workflow_id"]))
         assert flow.brief["scope_kind"] == "research_objective_not_niche"
-        job, _ = enqueue_agent(
-            s,
-            AgentJobCreate(agent_id="manager", text=json.dumps({})),
-            "research-exploratory-plan",
-            settings,
-        )
-        job.status = "succeeded"
-        apply_research_plan(
-            s,
-            flow,
-            job,
-            {
-                "direction": "continue",
-                "reason": "Collect observations before stating any market hypothesis",
-                "hypotheses": [],
-                "questions": [
-                    {
-                        "category": "utility_3d",
-                        "gap": "need",
-                        "query": "workshop workflow frustrations",
-                        "adapter": "owner_import",
-                        "rationale": "Look for actual reported workflow problems",
-                        "acceptance_criterion": "Find current attributed problem descriptions",
-                    }
-                ],
-            },
-        )
         assert root.state["candidates"] == []
-        assert root.state["frontier"][-1]["query"] == "workshop workflow frustrations"
-
-
-def test_empty_source_research_schema_forbids_ungrounded_hypotheses():
-    from app.agent_schemas import evidence_bound_schema
-    from app.role_contracts import CONTRACTS
-
-    for contract in CONTRACTS.values():
-        schema = evidence_bound_schema(contract.model_json_schema(), "{}")
-        plan = schema.get("$defs", {}).get("EvidenceResearchPlan", {})
-        assert plan["properties"]["hypotheses"]["maxItems"] == 0
-        hypothesis = schema["$defs"]["GroundedHypothesis"]
-        refs = hypothesis["properties"]["evidence_ids"]
-        assert refs["maxItems"] == 0 and refs.get("minItems", 0) == 0
-
-
-@pytest.mark.parametrize("invalid", [None, "source", "adapter"])
-def test_grounded_research_plans_are_scoped_idempotent_and_collected_without_ai(
-    factory, settings, monkeypatch, invalid
-):
-    import json
-    from datetime import UTC, datetime, timedelta
-
-    from app import research_engine
-    from app.models import Job, SourceObservation
-    from app.research_contracts import PortfolioCreate
-
-    calls = []
-    with factory.begin() as s:
-        seed(s)
-        source = SourceObservation(
-            fingerprint="a" * 64,
-            niche="workshop workflow",
-            url="https://example.org/fixture",
-            title="Workshop workflow needs",
-            excerpt="I need a better workflow",
-            evidence_type="public_discussion",
-            reliability="unverified",
-            provenance={"owner_import": True, "simulation": True},
-            expires_at=datetime.now(UTC) + timedelta(days=1),
-        )
-        s.add(source)
-        s.flush()
-        root = research_engine.create_portfolio(
-            s,
-            PortfolioCreate(
-                title="Bounded autonomous research",
-                objective="Find unmet workshop workflow needs",
-                categories=["utility_3d"],
-                adapters=["owner_import"],
-                max_requests=5,
-            ),
-            "research-grounded-plan",
-        )
-        flow = create_workflow(
-            s,
-            WorkflowCreate(
-                title="Research only",
-                niches=["workshop workflow"],
-                purpose="research",
-            ),
-            "research-plan-workflow",
-        )
-        flow.brief = {**flow.brief, "research_portfolio_id": str(root.id)}
-        job, _ = enqueue_agent(
-            s,
-            AgentJobCreate(
-                agent_id="market-research",
-                text=json.dumps({"sources": [{"id": str(source.id)}]}),
-            ),
-            "research-plan-result",
-            settings,
-        )
-        job.status = "succeeded"
-        plan = {
-            "direction": "pivot",
-            "reason": "Compare alternatives before assuming there is demand",
-            "hypotheses": [
-                {
-                    "key": "workflow",
-                    "statement": "Parametric workshop workflow aids",
-                    "category": "utility_3d",
-                    "customer_segment": "Independent craftspeople",
-                    "evidence_ids": [str(uuid.uuid4()) if invalid == "source" else str(source.id)],
-                    "alternatives": ["Existing manual workflow"],
-                    "falsification_criterion": "Existing free tools already meet the stated need",
-                }
-            ],
-            "questions": [
-                {
-                    "hypothesis_key": "workflow",
-                    "gap": "counterevidence",
-                    "query": "workshop workflow alternatives",
-                    "adapter": "github.issues" if invalid == "adapter" else "owner_import",
-                    "rationale": "Actively search for existing adequate alternatives",
-                    "acceptance_criterion": "Record positive and negative attributed statements",
-                }
-            ],
-        }
-        if invalid:
-            with pytest.raises(
-                DomainError,
-                match="research_hypothesis_evidence_not_in_input"
-                if invalid == "source"
-                else "research_source_outside_scope",
-            ):
-                research_engine.apply_research_plan(s, flow, job, plan)
-            assert root.state["candidates"] == []
-            return
-        research_engine.apply_research_plan(s, flow, job, plan)
-        research_engine.apply_research_plan(s, flow, job, plan)
-        assert len(root.state["research_plan_jobs"]) == 1
-        assert len(root.state["candidates"]) == 1
-
-        def collect(session, adapter, query):
-            calls.append((adapter, query))
-            return {"status": "cached", "sources": [source], "network_request": False}
-
-        monkeypatch.setattr(research_engine, "collect_sources", collect)
-        for _ in range(8):
-            if not research_engine.advance_agent_research(s, flow):
-                break
-        assert len(calls) <= 5
-        candidate = research_engine.ranking(s, root)[0]
-        assert "pricing" in candidate["research_quality"]["gaps"]
-        assert candidate["pricing_research"]["proposed_price"] is None
-        assert not candidate["product_eligible"]
-        assert s.scalar(select(func.count()).select_from(Job)) == 1
 
 
 def test_source_cache_and_dedup_never_label_discussion_as_sales(factory):
@@ -602,7 +446,7 @@ def test_pausing_workflow_blocks_claims(factory, settings):
     assert claim_job(factory, "worker", settings=settings) is not None
 
 
-@pytest.mark.parametrize("purpose,expected_stages", [("research", 5), ("strategy", 3)])
+@pytest.mark.parametrize("purpose,expected_stages", [("research", 4), ("strategy", 3)])
 def test_scheduled_purposes_never_create_unapproved_products(
     factory, settings, purpose, expected_stages
 ):
@@ -686,3 +530,65 @@ def test_twenty_case_learning_comparison_cannot_activate_from_mock(factory, sett
         decide(
             s, approval_id, Decision(decision="approve", reason="must still fail for mock evidence")
         )
+
+
+def test_an_unusable_measurement_does_not_hold_back_the_provider(factory):
+    from app.public_research import PublicResearch
+    from app.research_sources import collect_sources
+
+    calls = []
+
+    def fetch(url):
+        calls.append(url)
+        if "numericFilters" in url:
+            return {"nbHits": 7, "exhaustiveNbHits": False}
+        return {"hits": []}
+
+    client = PublicResearch(fetch=fetch)
+    with factory.begin() as s:
+        first = collect_sources(s, "hn.trend.current", "drawer divider", client=client)
+        assert first["status"] == "incomplete_measurement"
+        # Seconds, not a quarter of an hour, and the same measurement is not requested again.
+        wait = datetime.fromisoformat(first["resume_at"]) - datetime.now(UTC)
+        assert wait < timedelta(seconds=5)
+        again = collect_sources(s, "hn.trend.current", "drawer divider", client=client)
+        assert again["status"] == "cached" and len(calls) == 1
+
+
+def test_niche_search_asks_short_questions_and_skips_blocked_sources(factory, monkeypatch):
+    from types import SimpleNamespace
+
+    from app import niche_search
+
+    calls = []
+
+    def collect(session, adapter, query):
+        calls.append((adapter, query))
+        late = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+        if adapter == "stackexchange.superuser":
+            return {"status": "backoff", "sources": [], "network_request": False, "resume_at": late}
+        network = adapter != "owner_import"
+        return {"status": "ok", "sources": [], "network_request": network}
+
+    monkeypatch.setattr(niche_search, "collect_sources", collect)
+    with factory.begin() as s:
+        candidates = niche_search.candidates_from(
+            [
+                {"niche": "Invoice tracking sheet for tiny teams", "category": "template"},
+                {"niche": "invoice  tracking sheet for tiny teams"},
+            ]
+        )
+        assert len(candidates) == 1
+        flow = SimpleNamespace(
+            id=uuid.uuid4(),
+            brief={"candidates": candidates, "search": niche_search.schedule(s, candidates)},
+        )
+        ticks = 0
+        while niche_search.step(s, flow):
+            ticks += 1
+            assert ticks < niche_search.MAX_QUERIES
+    asked = [query for adapter, query in calls if adapter == "hn"]
+    assert asked == ["invoice tracking sheet tiny", "invoice tracking"]
+    assert not any(adapter == "stackexchange.3dprinting" for adapter, _ in calls)
+    skipped = [row for row in flow.brief["search"]["log"] if row["status"] == "backoff"]
+    assert [row["adapter"] for row in skipped] == ["stackexchange.superuser"]

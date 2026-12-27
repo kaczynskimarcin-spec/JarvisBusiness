@@ -318,8 +318,8 @@ def test_p0_live_retry_keeps_costs_and_requires_new_job_approval(factory, settin
 
 
 def test_frozen_assessment_retry_receives_own_diagnostics_without_changing_evidence():
-    from app.collaboration import enrich_input
     from app.models import TeamTask
+    from app.process import enrich_input
 
     frozen = {"sources": [{"id": "frozen-source"}], "coordination": {"dependencies": {}}}
     feedback = {
@@ -396,8 +396,8 @@ def test_manual_retry_is_not_blocked_by_exhausted_automatic_recovery(factory):
 
 @pytest.mark.parametrize("uncertain", [False, True])
 def test_remaining_budget_counts_old_attempts_pending_quotes_and_holds_once(factory, uncertain):
-    from app.collaboration import remaining_cost
     from app.models import BudgetReservation, Run
+    from app.process import remaining_cost
     from app.workflow_schemas import WorkflowCreate
     from app.workflows import create_workflow
 
@@ -469,111 +469,3 @@ def test_remaining_budget_counts_old_attempts_pending_quotes_and_holds_once(fact
                 )
         s.flush()
         assert remaining_cost(s, workflow) == (Decimal("0") if uncertain else Decimal("0.5"))
-
-
-@pytest.mark.parametrize(
-    "recommendation,blockers",
-    [
-        ("proceed", []),
-        ("reject", []),
-        ("research_more", ["Missing evidence"]),
-        ("proceed", ["Unresolved blocker"]),
-    ],
-)
-def test_manager_decides_after_three_rounds_without_rewriting_reviewer(
-    factory, recommendation, blockers
-):
-    from app.collaboration import handle_conflict, process_result, task_result, tasks_for
-    from app.models import TaskConflict, TeamTask
-    from app.workflow_schemas import WorkflowCreate
-    from app.workflows import create_workflow
-
-    with factory.begin() as s:
-        seed(s)
-        workflow = create_workflow(
-            s,
-            WorkflowCreate(
-                title="Final conflict decision regression",
-                niches=["test evidence"],
-                provider="openai",
-                max_cost_usd=1,
-            ),
-            "final-conflict-regression",
-        )
-        pair = []
-        for index, agent in enumerate(["manager", "independent-reviewer"]):
-            job = Job(
-                id=uuid.uuid4(),
-                idempotency_key=f"final-conflict-{index}",
-                request_hash="a" * 64,
-                kind="agent.execute",
-                payload={},
-                status="succeeded",
-                timeout_seconds=30,
-                agent_id=agent,
-                execution_snapshot={},
-                result={
-                    "recommendation": "proceed" if index == 0 else "reject",
-                    "blockers": [] if index == 0 else ["Independent objection"],
-                },
-            )
-            s.add(job)
-            s.flush()
-            task = TeamTask(
-                id=uuid.uuid4(),
-                workflow_id=workflow.id,
-                key=f"assessor-{index}",
-                agent_id=agent,
-                kind="assessment",
-                goal="Independent assessment",
-                status="succeeded",
-                job_id=job.id,
-                specification={},
-                phase="initial_assessment",
-                accepted=index == 0,
-                processed=True,
-            )
-            s.add(task)
-            pair.append(task)
-        s.flush()
-        conflict = TaskConflict(
-            workflow_id=workflow.id,
-            topic="initial-assessments",
-            round=3,
-            status="open",
-            state={"initial_tasks": [str(t.id) for t in pair]},
-        )
-        s.add(conflict)
-        s.flush()
-        reviewer_result = dict(task_result(s, pair[1]))
-        handle_conflict(s, workflow, pair)
-        assert workflow.status == "running" and not workflow.gate_approval_id
-        final = s.get(TeamTask, uuid.UUID(conflict.state["final_manager_task"]))
-        assert final.agent_id == "manager" and final.specification["final_conflict_decision"]
-        count = len(tasks_for(s, workflow))
-        handle_conflict(s, workflow, pair)
-        assert len(tasks_for(s, workflow)) == count
-        job = Job(
-            id=uuid.uuid4(),
-            idempotency_key="final-conflict-decision",
-            request_hash="a" * 64,
-            kind="agent.execute",
-            payload={},
-            status="succeeded",
-            timeout_seconds=30,
-            agent_id="manager",
-            execution_snapshot={},
-            result={"recommendation": recommendation, "blockers": blockers},
-        )
-        s.add(job)
-        s.flush()
-        final.job_id = job.id
-        process_result(s, workflow, final, job)
-        handle_conflict(s, workflow, pair)
-        assert conflict.status == "resolved" and conflict.round == 3
-        assert workflow.status == (
-            "running" if recommendation == "proceed" and not blockers else "stopped"
-        )
-        assert workflow.error_code is None
-        assert task_result(s, pair[1]) == reviewer_result
-        assert len(tasks_for(s, workflow)) == count

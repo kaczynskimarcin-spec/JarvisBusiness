@@ -4,7 +4,6 @@ import json
 import uuid
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from pathlib import Path
 
 import httpx2
 import pytest
@@ -20,6 +19,7 @@ from app.learning_analysis import capture_terminal_campaigns
 from app.mock_agents import execute
 from app.models import (
     Agent,
+    AgentMessage,
     Approval,
     Artifact,
     BudgetAccount,
@@ -36,7 +36,6 @@ from app.openai_provider import OpenAIProvider
 from app.product_engine import prepare_product
 from app.product_response import response_contract
 from app.queue import claim_job, finish_job
-from app.research_contracts import EvidenceResearchPlan
 from app.response_binding import lesson_sources
 from app.role_contracts import CONTRACTS
 from app.workflow_controls import resume_guard
@@ -54,130 +53,14 @@ LIMITS = {
     "product-creator": ("0.24576", 8192),
     "quality": ("0.1024", 4096),
 }
-RECORDED = json.loads(
-    (Path(__file__).parent / "fixtures/luna_planning_answers.json").read_text(encoding="utf-8")
-)
 NICHE = "repairable cable management clips"
-
-
-def question(**values):
-    return {
-        "hypothesis_key": None,
-        "category": "utility_3d",
-        "gap": "need",
-        "query": "cable clip breaks",
-        "adapter": "hn",
-        "rationale": "Look for reported problems",
-        "acceptance_criterion": "Two attributed reports",
-        **values,
-    }
-
-
-def plan(**values):
-    return {
-        "direction": "continue",
-        "reason": "Collect evidence before any choice",
-        "hypotheses": [],
-        "questions": [question()],
-        **values,
-    }
-
-
-AGENTS = [
-    {"id": "manager", "task_kinds": ["planning", "assessment"], "competencies": ["analysis"]},
-    {
-        "id": "product-creator",
-        "task_kinds": ["creation"],
-        "competencies": ["creation"],
-        "selectable_tools": ["product.build"],
-    },
-    {"id": "financial-analyst", "task_kinds": ["finance"], "competencies": ["finance"]},
+DOUBTS = [
+    "No supplied source shows that anybody pays for this",
+    "No attributed prices of competing products",
+    "Costs and platform fees are assumptions only",
+    "The sample of public discussions is small and biased",
+    "No comparable trend measurement is available",
 ]
-
-
-def bound(context, role="manager"):
-    return evidence_bound_schema(CONTRACTS[role].model_json_schema(), json.dumps(context))
-
-
-def test_schema_states_the_rules_that_rejected_the_old_luna_plans():
-    context = {
-        "sources": [],
-        "market_intelligence": {"opportunities": [{"id": "a" * 24}]},
-        "research_control": {
-            "collection_authorized": True,
-            "authorized_adapters": {"hn": {}, "github.issues": {}},
-        },
-        "coordination": {"kind": "planning", "phase": "planning", "available_agents": AGENTS},
-    }
-    defs = bound(context)["$defs"]
-    fields = defs["EvidenceQuestion"]["properties"]
-    assert fields["hypothesis_key"] == {"type": "null"}
-    assert "null" not in json.dumps(fields["category"])
-    assert fields["adapter"]["enum"] == ["github.issues", "hn"]
-    # Only the opportunities supplied in this request, or none.
-    candidate = defs["GroundedHypothesis"]["properties"]["candidate_id"]
-    assert candidate["anyOf"][0]["enum"] == ["a" * 24]
-    tasks = {
-        item["properties"]["agent_id"]["enum"][0]: item["properties"]
-        for item in defs["TaskProposal"]["anyOf"]
-    }
-    assert tasks["financial-analyst"]["kind"]["enum"] == ["finance"]
-    assert tasks["financial-analyst"]["generation"] == {"type": "null"}
-    assert tasks["financial-analyst"]["tool_choices"] == {"type": "null"}
-    assert tasks["product-creator"]["generation"] != {"type": "null"}
-    message = defs["MessageProposal"]["properties"]
-    assert message["recipient"]["enum"][-1] == "owner" and message["reply_to"] == {"type": "null"}
-    context["sources"] = [{"id": str(uuid.uuid4())}]
-    question = bound(context)["$defs"]["EvidenceQuestion"]["properties"]
-    assert question["hypothesis_key"] != {"type": "null"}
-
-
-def test_schema_follows_phase_purpose_depth_and_available_checks():
-    context = {
-        "brief": {"purpose": "experiment"},
-        "research_control": {"collection_authorized": True},
-        "coordination": {
-            "kind": "assessment",
-            "phase": "initial_assessment",
-            "available_agents": AGENTS,
-            "visual_review_available": False,
-        },
-    }
-    assessment = bound(context)
-    offered = assessment["$defs"]["TaskProposal"]["anyOf"]
-    assert [item["properties"]["kind"]["enum"] for item in offered] == [["finance"]]
-    assert "ProductSpec" not in assessment["$defs"]  # Unreachable shapes cost no tokens.
-    context["coordination"].update(kind="planning", phase="planning")
-    planning = bound(context)["$defs"]
-    assert "visual" not in planning["ProductCriterion"]["properties"]["verification"]["enum"]
-    assert planning["AcceptanceChecks"]["properties"]["visual_criteria"]["maxItems"] == 0
-    context["brief"]["purpose"] = "research"
-    assert "ProductSpec" not in bound(context)["$defs"]
-    context["coordination"]["remaining_depth"] = 0
-    output = bound(context)["$defs"]["CollaborationOutput"]["properties"]
-    assert output["tasks"]["maxItems"] == 0
-    # A role that may not plan research is not offered a research plan.
-    context["coordination"]["kind"] = "marketing"
-    output = bound(context, "marketing")["$defs"]["CollaborationOutput"]["properties"]
-    assert output["research_plan"] == {"type": "null"}
-
-
-def test_every_repairable_error_has_a_concrete_hint():
-    from app.response_repair import HINTS, instruction
-
-    for code, hint in HINTS.items():
-        assert len(hint) > 30 and code not in hint, code
-        assert "widen scope" in instruction(code)
-
-
-def test_research_plan_is_narrowed_but_never_widened():
-    unknown = EvidenceResearchPlan.model_validate(plan(questions=[question(hypothesis_key="x")]))
-    assert unknown.questions[0].hypothesis_key is None
-    assert EvidenceResearchPlan.model_validate(plan(direction="stop")).questions == []
-    with pytest.raises(ValueError, match="unique hypotheses"):
-        EvidenceResearchPlan.model_validate(
-            plan(questions=[question(hypothesis_key="x", category=None)])
-        )
 
 
 def live(settings, budget="0.5"):
@@ -193,7 +76,7 @@ def live(settings, budget="0.5"):
     )
 
 
-def start(factory, settings, *, cost="0.25", recorded=None, earlier=0):
+def start(factory, settings, *, cost="0.25", niches=(), generation=None, purpose="experiment"):
     with factory.begin() as s:
         seed(s)
         for agent in s.scalars(select(Agent)):
@@ -204,42 +87,24 @@ def start(factory, settings, *, cost="0.25", recorded=None, earlier=0):
             account.limit_usd = Decimal(1) if account.key == "system" else Decimal(limit)
         for route in s.scalars(select(ModelRoute).where(ModelRoute.provider == "openai")):
             route.enabled = route.id.endswith(".test.openai.3")
-        rows = recorded["sources"] if recorded else [{}, {}]
-        for index, row in enumerate(rows):
-            s.add(
-                SourceObservation(
-                    id=uuid.UUID(row["id"]) if row else uuid.uuid4(),
-                    fingerprint=f"{index:064x}",
-                    niche=recorded["niche"] if recorded else NICHE,
-                    url=row.get("url", f"https://example.org/{index}"),
-                    title=row.get("title", "Synthetic cable clip report"),
-                    excerpt=row.get("excerpt", "Synthetic fixture: the clip broke"),
-                    evidence_type="public_discussion",
-                    reliability="unverified",
-                    provenance={"owner_import": True},
-                    expires_at=datetime.now(UTC) + timedelta(days=1),
-                )
-            )
         workflow = create_workflow(
             s,
             WorkflowCreate(
                 title="Offline Luna path",
-                objective="Verify the paid path without any network",
-                niches=[recorded["niche"] if recorded else NICHE],
+                objective="Find one small useful digital product for English-speaking makers",
+                niches=list(niches),
                 provider="openai",
                 max_cost_usd=Decimal(cost),
                 max_steps=16,
                 autonomous=True,
                 start_paused=True,
-                # The real campaign has no owner recipe: the team proposes the product itself.
-                generation=None if recorded else {"formats": ["html"]},
+                purpose=purpose,
+                generation=generation,
             ),
             "offline-luna",
         )
         wid = workflow.id
     advance_workflows(factory, settings)
-    if earlier:
-        capture_terminal_campaigns(factory)
     with factory.begin() as s:
         # Prepared is not started: no job exists before the owner's grant and start.
         assert s.scalar(select(func.count()).select_from(Job)) == 0
@@ -353,167 +218,6 @@ def step(factory, settings, respond, requests, usage=(6000, 1200), *, strict=Fal
     return claim
 
 
-def answer(claim, research=None):
-    result = execute(claim.snapshot, claim.payload["text"])["result"]
-    allowed = CONTRACTS[claim.snapshot["role"]].model_fields
-    result = {key: value for key, value in result.items() if key in allowed}
-    if claim.snapshot["role"] in {"manager", "independent_reviewer"}:
-        result.update(recommendation="proceed", blockers=[])
-    if research and claim.snapshot["team_phase"] == "planning":
-        result["collaboration"]["research_plan"] = research
-    return json.dumps(result), "completed"
-
-
-def test_all_nine_roles_fit_current_limits_on_luna(factory, settings):
-    settings, requests, roles = live(settings), [], set()
-    wid = start(factory, settings)
-    for _ in range(40):
-        claim = step(factory, settings, answer, requests)
-        if claim:
-            roles.add(claim.snapshot["role"])
-        with factory() as s:
-            w = s.get(Workflow, wid)
-            assert w.status in {"running", "completed"}, (
-                w.error_code,
-                w.brief.get("execution_blocker"),
-                [(j.agent_id, j.error_code) for j in s.scalars(select(Job))],
-            )
-            if w.status == "completed":
-                break
-    assert w.status == "completed" and len(roles) == 9
-    for request in requests:
-        assert request["model"] == "gpt-6-luna"
-        assert request["text"]["format"]["type"] == "json_schema"
-        assert request["text"]["format"]["strict"] is True
-    with factory() as s:
-        assert s.scalar(select(func.sum(CostEntry.amount))) <= Decimal("0.25")
-        assert not s.scalar(select(Approval).where(Approval.status == "pending"))
-
-
-@pytest.mark.parametrize("fault", ["cut", "contract", "graph"])
-def test_bad_or_cut_response_is_repaired_once_then_stops(factory, settings, fault):
-    settings, requests = live(settings), []
-    wid = start(factory, settings)
-
-    def broken(claim):
-        text, _ = answer(claim)
-        if fault == "cut":
-            return text[:200], "incomplete"
-        value = json.loads(text)
-        if fault == "contract":
-            value["collaboration"]["complete"] = True
-        else:
-            value["collaboration"]["tasks"][0]["depends_on"] = ["missing"]
-        return json.dumps(value), "completed"
-
-    for _ in range(6):
-        step(factory, settings, broken, requests)
-    assert len(requests) == 2
-    feedback = json.loads(requests[1]["input"][0]["content"][0]["text"])["coordination"][
-        "recovery_feedback"
-    ]
-    if fault == "cut":
-        assert feedback["error_code"] == "openai_incomplete"
-        assert "shorter complete answer" in feedback["instruction"]
-    elif fault == "contract":
-        errors = feedback["provider_diagnostics"]["validation_errors"]
-        assert errors[0]["rule"] == "Completion cannot add new tasks"
-    else:
-        assert feedback["error_code"] == "task_dependency_not_found"
-        assert "coordination.task_keys" in feedback["instruction"]
-    refresh_costs(factory)
-    with factory() as s:
-        workflow = s.get(Workflow, wid)
-        assert workflow.status == "failed"
-        # The shown cost includes the last call before the failure.
-        assert workflow.spent_usd == s.scalar(select(func.sum(CostEntry.amount)))
-        # Both paid attempts count towards the campaign limit and nothing stays reserved.
-        spent = s.scalar(select(func.sum(CostEntry.amount)))
-        campaign = s.scalar(select(BudgetAccount).where(BudgetAccount.key.like("campaign:%")))
-        assert campaign.spent_usd == spent > 0 and campaign.held_usd == 0
-        assert campaign.limit_usd == Decimal("0.25")
-        assert s.scalar(select(func.count()).select_from(CostEntry)) == 2
-        assert not s.scalar(select(BudgetReservation).where(BudgetReservation.status == "held"))
-
-
-def test_repaired_graph_continues(factory, settings):
-    settings, requests = live(settings), []
-    wid = start(factory, settings)
-
-    def respond(claim):
-        text, status = answer(claim, plan(questions=[question(adapter="hn", category="document")]))
-        if len(requests) == 1:
-            value = json.loads(text)
-            value["collaboration"]["tasks"][0]["depends_on"] = ["missing"]
-            text = json.dumps(value)
-        return text, status
-
-    step(factory, settings, respond, requests)
-    step(factory, settings, respond, requests)
-    with factory.begin() as s:
-        w = s.get(Workflow, wid)
-        task = s.scalar(select(TeamTask).where(TeamTask.phase == "planning"))
-        assert w.status == "running" and task.specification["recovery_attempts"] == 1
-
-
-def test_repair_that_does_not_fit_the_budget_is_never_sent(factory, settings):
-    settings, requests = live(settings), []
-    # Enough for the first reservation; its real cost leaves too little for a second one.
-    wid = start(factory, settings, cost="0.009")
-    for _ in range(4):
-        step(
-            factory,
-            settings,
-            lambda claim: ("{", "incomplete"),
-            requests,
-            usage=(20000, 4096),
-        )
-    assert len(requests) == 1
-    with factory() as s:
-        w = s.get(Workflow, wid)
-        assert w.status == "failed" and w.error_code == "no_affordable_route"
-        assert s.scalar(select(func.count()).select_from(Job)) == 1
-
-
-def test_invalid_follow_up_of_an_initial_assessment_is_repaired_on_frozen_evidence(
-    factory, settings
-):
-    settings, requests, seen = live(settings), [], []
-
-    def respond(claim):
-        text, status = answer(claim)
-        if claim.snapshot["role"] == "independent_reviewer" and not seen:
-            seen.append(claim.payload["text"])
-            value = json.loads(text)
-            value["collaboration"] = {
-                "tasks": [
-                    {
-                        "key": "early",
-                        "agent_id": "product-creator",
-                        "kind": "creation",
-                        "goal": "Create before the decision",
-                    }
-                ]
-            }
-            text = json.dumps(value)
-        elif claim.snapshot["role"] == "independent_reviewer":
-            seen.append(claim.payload["text"])
-        return text, status
-
-    wid = start(factory, settings)
-    for _ in range(12):
-        step(factory, settings, respond, requests)
-        if len(seen) == 2:
-            break
-    first, second = (json.loads(item) for item in seen)
-    assert second["coordination"].pop("recovery_feedback")["error_code"] == (
-        "initial_reanalysis_only"
-    )
-    assert second["sources"] == first["sources"]
-    with factory() as s:
-        assert s.get(Workflow, wid).status == "running"
-
-
 BRIEF = {
     "goal": "A printable gauge that shows which clearance fits on this printer",
     "customer": "Makers who design mating printed parts",
@@ -551,136 +255,76 @@ DESIGN = {
 }
 
 
-def task(key, agent, kind, goal, depends_on=(), **values):
-    return {
-        "key": key,
-        "agent_id": agent,
-        "kind": kind,
-        "goal": goal,
-        "depends_on": list(depends_on),
-        **values,
-    }
-
-
 class Luna:
-    """Recorded real planning answers, then contract-complete answers in the same style."""
+    """Contract-complete answers as cautious as the real model: it never fully endorses."""
 
-    def __init__(self, first, *, proceed=True):
-        self.first, self.proceed, self.supervisions = first, proceed, 0
+    def __init__(self, **changes):
+        self.changes, self.seen = changes, []
 
     def __call__(self, claim):
         context = json.loads(claim.payload["text"])
-        phase, role = claim.snapshot["team_phase"], claim.snapshot["role"]
-        if phase == "planning":
-            return json.dumps(self.first), "completed"
-        value = json.loads(answer(claim)[0])
-        value["collaboration"] = {"tasks": [], "messages": [], "complete": False}
-        if role in {"manager", "independent_reviewer"} and not self.proceed:
-            value.update(recommendation="research_more", blockers=["No verified demand"])
-        if role == "market_research":
-            # Cite what the host has just offered, as the real answers did.
-            offered = context["market_intelligence"]["opportunities"][-1]
-            value["collaboration"]["research_plan"] = plan(
-                hypotheses=[
-                    {
-                        "key": "fit",
-                        "candidate_id": offered["id"],
-                        "statement": "Makers need a quick clearance check",
-                        "category": "utility_3d",
-                        "customer_segment": "Makers of mating parts",
-                        "evidence_ids": [context["sources"][0]["id"]],
-                        "falsification_criterion": "Free slicer tests already solve it",
-                    }
-                ],
-                questions=[question(hypothesis_key="fit", query="clearance gauge price")],
-            )
-        if phase == "supervision":
-            self.supervisions += 1
-            if self.supervisions == 1:
-                value["collaboration"]["tasks"] = [
-                    task(
-                        "gauge",
-                        "product-creator",
-                        "creation",
-                        "Prepare one small gauge",
-                        generation=PRODUCT,
-                    ),
-                    task("check", "quality", "quality", "Check the stored gauge", ["gauge"]),
-                    task(
-                        "listing",
-                        "marketing",
-                        "marketing",
-                        "Draft an unpublished listing",
-                        ["gauge", "check"],
-                    ),
-                    task(
-                        "outcomes",
-                        "performance",
-                        "performance",
-                        "Summarize observed results only",
-                        ["listing"],
-                    ),
-                    task("lessons", "learning", "learning", "Propose lessons", ["outcomes"]),
-                    task(
-                        "lesson-review",
-                        "independent-reviewer",
-                        "reconciliation",
-                        "Challenge the proposed lessons",
-                        ["lessons"],
-                    ),
-                ]
-            else:
-                value["collaboration"]["complete"] = True
+        role, stage = claim.snapshot["role"], claim.snapshot["stage"]
+        self.seen.append((stage, context))
+        value = execute(claim.snapshot, claim.payload["text"])["result"]
+        contract = response_contract(role, claim.payload["text"])
+        value = {key: item for key, item in value.items() if key in contract.model_fields}
+        if role in {"manager", "independent_reviewer"}:
+            value.update(recommendation="research_more", confidence="low", risks=DOUBTS)
+        if stage == "order":
+            value["product_order"] = PRODUCT
         if role == "product_creator":
             value["generation"] = {"design": DESIGN}
         if role == "learning":
-            targets = context["learning_analysis"]["improvement_targets"]
-            assert context["learning_analysis"]["campaign_reviews"]
-            cited = sorted(lesson_sources(context["learning_analysis"]))[0]
-            value["lessons"] = [
-                {
-                    "conclusion": "Rejected plans cost a call without new evidence",
-                    "recommendation": "Check supplied identifiers before planning",
-                    "source_job_ids": [cited],
-                    "scope": "process",
-                    "target_agents": ["manager"],
-                    "change": {
-                        "scope": "process",
-                        "target": "manager",
-                        "baseline_version": targets["process"],
-                        "settings": [{"key": "handoff_contract", "value": "List supplied ids"}],
-                        "metrics": [
-                            {
-                                "name": "cost_usd",
-                                "direction": "decrease",
-                                "target": 1,
-                                "minimum_samples": 5,
-                                "measurement": "Known cost per accepted plan",
-                            }
-                        ],
-                        "evaluation_plan": ["Compare paired planning tasks"],
-                        "rollback_plan": "Restore the previous handoff contract version",
-                    },
-                }
-            ]
-        contract = response_contract(role, claim.payload["text"])
+            value["lessons"] = [lesson(context["learning_analysis"])]
+        if stage in self.changes:
+            value.update(self.changes[stage](context))
         return contract.model_validate(value).model_dump_json(), "completed"
+
+
+def lesson(analysis):
+    return {
+        "conclusion": "Rejected answers cost a call without new evidence",
+        "recommendation": "Check supplied identifiers before answering",
+        "source_job_ids": [sorted(lesson_sources(analysis))[0]],
+        "scope": "process",
+        "target_agents": ["manager"],
+        "change": {
+            "scope": "process",
+            "target": "manager",
+            "baseline_version": analysis["improvement_targets"]["process"],
+            "settings": [{"key": "handoff_contract", "value": "List supplied ids"}],
+            "metrics": [
+                {
+                    "name": "cost_usd",
+                    "direction": "decrease",
+                    "target": 1,
+                    "minimum_samples": 5,
+                    "measurement": "Known cost per accepted answer",
+                }
+            ],
+            "evaluation_plan": ["Compare paired steps"],
+            "rollback_plan": "Restore the previous handoff contract version",
+        },
+    }
 
 
 @pytest.fixture
 def free_sources(monkeypatch):
-    """Collection is real host code; only the public network read is replaced."""
-    from app import research_engine
+    """The search is real host code; only the public network read is replaced."""
+    from app import niche_search
 
     found = []
 
     def collect(session, adapter, query):
+        found.append((adapter, query))
+        if adapter == "owner_import" or "drawer" not in query:
+            return {"status": "ok", "sources": [], "network_request": adapter != "owner_import"}
         row = SourceObservation(
             fingerprint=uuid.uuid4().hex * 2,
             niche=query,
             url=f"https://example.org/found/{len(found)}",
-            title="Clearance gauge for printed parts",
-            excerpt="A free clearance gauge exists; the fit still fails on my printer",
+            title="Drawer dividers never fit",
+            excerpt="How can I print a divider? The clearance fails on my printer",
             evidence_type="public_discussion",
             reliability="unverified",
             provenance={"adapter": adapter},
@@ -688,10 +332,9 @@ def free_sources(monkeypatch):
         )
         session.add(row)
         session.flush()
-        found.append((adapter, query))
         return {"status": "ok", "sources": [row], "network_request": True}
 
-    monkeypatch.setattr(research_engine, "collect_sources", collect)
+    monkeypatch.setattr(niche_search, "collect_sources", collect)
     return found
 
 
@@ -700,7 +343,7 @@ def run(factory, settings, wid, luna, *, ticks=120):
     for _ in range(ticks):
         claim = step(factory, settings, luna, requests, usage=(9600, 1800), strict=True)
         if claim:
-            stages.append((claim.snapshot["role"], claim.snapshot["team_phase"]))
+            stages.append(claim.snapshot["stage"])
         with factory() as s:
             if s.get(Workflow, wid).status != "running":
                 break
@@ -710,14 +353,189 @@ def run(factory, settings, wid, luna, *, ticks=120):
 
 def report(session, workflow):
     return (
+        workflow.status,
         workflow.error_code,
         workflow.brief.get("execution_blocker"),
-        [(j.agent_id, j.status, j.error_code) for j in session.scalars(select(Job))],
+        [
+            (j.execution_snapshot["stage"], j.status, j.error_code)
+            for j in session.scalars(select(Job).order_by(Job.created_at))
+        ],
     )
 
 
-@pytest.mark.parametrize("index", [0, 1])
-def test_recorded_luna_answers_lead_to_a_complete_campaign(factory, settings, free_sources, index):
+FULL = [
+    "niches",
+    "research",
+    "finance",
+    "manager",
+    "reviewer",
+    "order",
+    "product",
+    "quality",
+    "acceptance",
+]
+
+
+def test_cautious_luna_leads_from_an_objective_to_an_accepted_product(
+    factory, settings, free_sources
+):
+    settings, luna = live(settings), Luna()
+    wid = start(factory, settings)
+    requests, stages = run(factory, settings, wid, luna)
+    with factory() as s:
+        workflow = s.get(Workflow, wid)
+        assert workflow.status == "completed", report(s, workflow)
+        assert sorted(stages) == sorted(FULL) and stages[:3] == FULL[:3]
+        assert stages[-4:] == FULL[-4:]
+        # The researcher's niches were searched, never the text of the objective.
+        assert {adapter for adapter, _ in free_sources} >= {"hn", "github.repositories"}
+        assert not any("english-speaking" in query for _, query in free_sources)
+        assert workflow.brief["selected_niche"] == "drawer divider sizes"
+        compared = dict(luna.seen)["research"]["coordination"]["candidates"]
+        assert len(compared) == 4 and dict(luna.seen)["research"]["sources"]
+        jobs = {j.execution_snapshot["stage"]: j for j in s.scalars(select(Job))}
+        # Both decisions saw research and finance, one identical package and no other opinion.
+        assert jobs["manager"].payload == jobs["reviewer"].payload
+        package = json.loads(jobs["manager"].payload["text"])
+        figures = package["financial_analysis"]["calculations"]
+        assert package["research"]["selected_niche"] == "drawer divider sizes"
+        assert figures["basis"] == "agent_assumptions" and "price" in figures["assumed_fields"]
+        assert "decisions" not in package
+        # The Creator received the Manager's concrete order.
+        order = json.loads(jobs["product"].payload["text"])
+        assert order["generation"]["design_brief"]["goal"] == BRIEF["goal"]
+        assert set(order["decisions"]) == {"manager", "reviewer", "order"}
+        artifact = s.scalar(select(Artifact))
+        assert artifact.qa["passed"] and "stl" in str(artifact.manifest["generation"])
+        # Nothing was published and no decision is waiting; publication stays with the owner.
+        assert not s.scalar(select(Approval).where(Approval.status == "pending"))
+        spent = s.scalar(select(func.sum(CostEntry.amount)))
+        assert workflow.spent_usd == spent <= Decimal("0.25")
+        assert len(requests) == s.scalar(select(func.count()).select_from(CostEntry)) == 9
+        root = s.scalar(select(ResearchPortfolio))
+        assert len(root.state["candidates"]) == 4 and root.state["frontier"] == []
+        for request in requests:
+            assert request["model"] == "gpt-6-luna"
+            assert request["text"]["format"]["strict"] is True
+
+
+@pytest.mark.parametrize("stage", ["manager", "reviewer"])
+@pytest.mark.parametrize("reason", ["need", "rights", "safety", "feasibility"])
+def test_only_a_hard_blocker_stops_before_production(
+    factory, settings, free_sources, stage, reason
+):
+    settings = live(settings)
+    blocker = {"reason": reason, "explanation": "A concrete fact from the supplied package"}
+    wid = start(factory, settings)
+    _, stages = run(factory, settings, wid, Luna(**{stage: lambda _: {"hard_blockers": [blocker]}}))
+    with factory() as s:
+        workflow = s.get(Workflow, wid)
+        assert (workflow.status, workflow.error_code) == ("stopped", "blocked_" + reason)
+        assert sorted(stages) == sorted(FULL[:5])
+        assert s.scalar(select(func.count()).select_from(Artifact)) == 0
+
+
+def test_a_plain_rejection_without_a_hard_reason_is_a_recorded_risk(
+    factory, settings, free_sources
+):
+    settings = live(settings)
+    wid = start(factory, settings)
+    run(factory, settings, wid, Luna(reviewer=lambda _: {"recommendation": "reject"}))
+    with factory() as s:
+        assert s.get(Workflow, wid).status == "completed"
+        advice = s.scalar(select(AgentMessage).where(AgentMessage.recipient == "owner"))
+        assert json.loads(advice.body)["recommendation"] == "reject"
+
+
+@pytest.mark.parametrize("status", ["source_error", "backoff", "incomplete_measurement"])
+def test_broken_sources_never_hold_the_campaign(factory, settings, monkeypatch, status):
+    from app import niche_search
+
+    def collect(session, adapter, query):
+        late = (datetime.now(UTC) + timedelta(hours=1)).isoformat()
+        return {"status": status, "sources": [], "network_request": False, "resume_at": late}
+
+    monkeypatch.setattr(niche_search, "collect_sources", collect)
+    settings = live(settings)
+    luna = Luna(**{key: lambda _: {"selected_niche": None} for key in ("research", "research-2")})
+    wid = start(factory, settings)
+    _, stages = run(factory, settings, wid, luna, ticks=12)
+    with factory() as s:
+        workflow = s.get(Workflow, wid)
+        # One more set of niches is tried, then the campaign ends honestly and cheaply.
+        assert stages == ["niches", "research", "niches-2", "research-2"], report(s, workflow)
+        assert (workflow.status, workflow.error_code) == ("stopped", "no_supported_niche")
+        first, second = (
+            {item["niche"] for item in luna.seen[i][1]["coordination"]["candidates"]}
+            for i in (1, 3)
+        )
+        assert not first & second
+        assert {item["status"] for item in workflow.brief["search"]["log"]} == {status}
+
+
+def test_quality_and_manager_can_each_send_the_product_back(factory, settings, free_sources):
+    settings = live(settings)
+    issue = {"severity": "major", "description": "The scale is not explained"}
+    luna = Luna(
+        quality=lambda _: {"verdict": "fail", "issues": [issue]},
+        **{
+            "acceptance-r1": lambda _: {
+                "recommendation": "reject",
+                "reasons": ["The order asks for a readable scale"],
+            }
+        },
+    )
+    wid = start(factory, settings)
+    _, stages = run(factory, settings, wid, luna)
+    with factory() as s:
+        workflow = s.get(Workflow, wid)
+        assert workflow.status == "completed", report(s, workflow)
+        assert stages[6:] == [
+            "product",
+            "quality",
+            "product-r1",
+            "quality-r1",
+            "acceptance-r1",
+            "product-r2",
+            "quality-r2",
+            "acceptance-r2",
+        ]
+        seen = dict(luna.seen)
+        assert seen["product-r1"]["feedback"]["issues"][0] == issue
+        assert "readable scale" in json.dumps(seen["product-r2"]["feedback"]["final_acceptance"])
+        assert s.scalar(select(func.count()).select_from(Artifact)) == 3
+
+
+def test_corrections_end_at_the_limit(factory, settings, free_sources):
+    settings = live(settings)
+    issue = {"severity": "major", "description": "The scale is not explained"}
+    bad = {
+        key: lambda _: {"verdict": "fail", "issues": [issue]}
+        for key in ("quality", "quality-r1", "quality-r2")
+    }
+    wid = start(factory, settings)
+    _, stages = run(factory, settings, wid, Luna(**bad))
+    with factory() as s:
+        workflow = s.get(Workflow, wid)
+        assert (workflow.status, workflow.error_code) == ("failed", "product_revision_limit")
+        assert stages[-1] == "quality-r2"
+
+
+def test_owner_niches_and_recipe_skip_the_steps_they_replace(factory, settings, free_sources):
+    settings = live(settings)
+    wid = start(
+        factory, settings, niches=[NICHE, "drawer divider sizes"], generation={"formats": ["html"]}
+    )
+    luna = Luna(product=lambda _: {"generation": None})
+    _, stages = run(factory, settings, wid, luna)
+    with factory() as s:
+        workflow = s.get(Workflow, wid)
+        assert workflow.status == "completed", report(s, workflow)
+        assert sorted(stages) == sorted(set(FULL) - {"niches", "order"})
+        assert workflow.brief["selected_niche"] == "drawer divider sizes"
+
+
+def test_strategy_review_fits_current_limits_on_luna(factory, settings):
     settings = live(settings)
     with factory.begin() as s:
         seed(s)
@@ -733,61 +551,157 @@ def test_recorded_luna_answers_lead_to_a_complete_campaign(factory, settings, fr
             ),
             "earlier-failed",
         )
-        past.status, past.error_code = "failed", "research_candidate_not_found"
-    wid = start(factory, settings, recorded=RECORDED, earlier=1)
-    with factory() as s:
-        root = s.scalar(select(ResearchPortfolio))
-        assert root.state["candidates"] == []
-    luna = Luna(RECORDED["answers"][index])
-    requests, stages = run(factory, settings, wid, luna)
+        past.status, past.error_code = "failed", "product_revision_limit"
+    capture_terminal_campaigns(factory)
+    wid = start(factory, settings, purpose="strategy")
+    luna = Luna()
+    _, stages = run(factory, settings, wid, luna)
     with factory() as s:
         workflow = s.get(Workflow, wid)
         assert workflow.status == "completed", report(s, workflow)
-        # The first recorded plan asked for no financial analysis; every other role worked.
-        assert set(CONTRACTS) - {role for role, _ in stages} <= (
-            {"financial_analyst"} if index == 0 else set()
-        )
-        assert free_sources, "the accepted plan must reach free collection"
-        # One idea stays one candidate, although the answers renamed it twice.
-        root = s.scalar(select(ResearchPortfolio))
-        ideas = [c for c in root.state["candidates"] if c.get("previous_statements")]
-        assert [c["id"] for c in ideas] == ["613fc0c5ea7e81516dacfad2"]
-        artifact = s.scalar(select(Artifact))
-        assert artifact.qa["passed"] and "stl" in str(artifact.manifest["generation"])
-        spent = s.scalar(select(func.sum(CostEntry.amount)))
-        assert workflow.spent_usd == spent <= Decimal("0.25")
-        assert len(requests) == s.scalar(select(func.count()).select_from(CostEntry)) <= 16
-        assert not any(j.error_code for j in s.scalars(select(Job)))
+        assert stages == ["performance", "learning", "learning_review"]
 
 
-def test_recorded_answers_can_also_end_honestly_without_a_product(factory, settings, free_sources):
-    settings = live(settings)
-    wid = start(factory, settings, recorded=RECORDED)
-    run(factory, settings, wid, Luna(RECORDED["answers"][1], proceed=False))
+@pytest.mark.parametrize("fault", ["cut", "contract", "rule"])
+def test_bad_or_cut_answer_is_repaired_once_then_stops(factory, settings, free_sources, fault):
+    settings, requests, luna = live(settings), [], Luna()
+    wid = start(factory, settings, niches=[NICHE, "drawer divider sizes"])
+
+    def broken(claim):
+        text, _ = luna(claim)
+        if fault == "cut":
+            return text[:200], "incomplete"
+        value = json.loads(text)
+        if fault == "contract":
+            value["findings"][0]["confidence"] = "certain"
+        else:
+            value["selected_niche"] = "a niche nobody compared"
+        return json.dumps(value), "completed"
+
+    for _ in range(20):
+        step(factory, settings, broken, requests)
+    assert len(requests) == 2
+    feedback = json.loads(requests[1]["input"][0]["content"][0]["text"])["coordination"][
+        "recovery_feedback"
+    ]
+    if fault == "cut":
+        assert feedback["error_code"] == "openai_incomplete"
+        assert "shorter complete answer" in feedback["instruction"]
+    elif fault == "contract":
+        assert feedback["error_code"] == "invalid_structured_output"
+    else:
+        # A strict provider could not return it at all; the host still checks it.
+        assert feedback["error_code"] == "selected_niche_unknown"
+        assert "coordination.candidates" in feedback["instruction"]
+    refresh_costs(factory)
     with factory() as s:
         workflow = s.get(Workflow, wid)
-        assert workflow.status == "stopped", report(s, workflow)
-        assert s.scalar(select(func.count()).select_from(Artifact)) == 0
-        assert not any(j.error_code for j in s.scalars(select(Job)))
+        assert workflow.status == "failed"
+        # Both paid attempts count towards the campaign limit and nothing stays reserved.
+        spent = s.scalar(select(func.sum(CostEntry.amount)))
+        campaign = s.scalar(select(BudgetAccount).where(BudgetAccount.key.like("campaign:%")))
+        assert workflow.spent_usd == campaign.spent_usd == spent > 0 and campaign.held_usd == 0
+        assert campaign.limit_usd == Decimal("0.25")
+        assert s.scalar(select(func.count()).select_from(CostEntry)) == 2
+        assert not s.scalar(select(BudgetReservation).where(BudgetReservation.status == "held"))
 
 
-def test_an_unknown_candidate_is_still_rejected_with_a_concrete_hint(factory, settings):
-    settings, requests = live(settings), []
-    wid = start(factory, settings, recorded=RECORDED)
-    broken = json.loads(json.dumps(RECORDED["answers"][0]))
-    hypothesis = broken["collaboration"]["research_plan"]["hypotheses"][0]
-    hypothesis["candidate_id"] = "0" * 24
-    for _ in range(4):
-        step(factory, settings, lambda claim: (json.dumps(broken), "completed"), requests)
-    assert len(requests) == 2
-    assert violations(requests[0])(broken)  # A strict provider could not return it at all.
-    text = json.loads(requests[1]["input"][0]["content"][0]["text"])
-    assert (
-        "market_intelligence.opportunities"
-        in (text["coordination"]["recovery_feedback"]["instruction"])
-    )
+def test_a_repaired_assessment_keeps_its_frozen_evidence(factory, settings, free_sources):
+    settings, requests, luna, seen = live(settings), [], Luna(), []
+
+    def respond(claim):
+        text, status = luna(claim)
+        if claim.snapshot["stage"] == "reviewer":
+            seen.append(json.loads(claim.payload["text"]))
+            if len(seen) == 1:
+                return text[:100], "incomplete"
+        return text, status
+
+    wid = start(factory, settings)
+    for _ in range(60):
+        step(factory, settings, respond, requests)
+        if len(seen) == 2:
+            break
+    first, second = seen
+    assert second["coordination"].pop("recovery_feedback")["error_code"] == "openai_incomplete"
+    first["coordination"].pop("recovery_feedback", None)
+    assert second == first
     with factory() as s:
-        assert s.get(Workflow, wid).error_code == "research_candidate_not_found"
+        task = s.scalar(select(TeamTask).where(TeamTask.key == "reviewer"))
+        assert s.get(Workflow, wid).status == "running"
+        assert task.specification["recovery_attempts"] == 1
+
+
+def test_repair_that_does_not_fit_the_budget_is_never_sent(factory, settings):
+    settings, requests = live(settings), []
+    # Enough for the first reservation; its real cost leaves too little for a second one.
+    wid = start(factory, settings, cost="0.004")
+    for _ in range(4):
+        step(
+            factory,
+            settings,
+            lambda claim: ("{", "incomplete"),
+            requests,
+            usage=(6000, 4096),
+        )
+    assert len(requests) == 1
+    with factory() as s:
+        w = s.get(Workflow, wid)
+        assert w.status == "failed" and w.error_code == "no_affordable_route"
+        assert s.scalar(select(func.count()).select_from(Job)) == 1
+
+
+def bound(role, **coordination):
+    context = {"sources": [], "coordination": coordination}
+    return evidence_bound_schema(CONTRACTS[role].model_json_schema(), json.dumps(context))
+
+
+def test_each_step_offers_only_its_own_fields():
+    production = {"deliverables": ["stl", "xlsx"], "categories": ["utility_3d", "template"]}
+    names = bound("market_research", kind="research", step="name_candidates", production=production)
+    assert names["properties"]["selected_niche"] == {"type": "null"}
+    category = names["$defs"]["Finding"]["properties"]["category"]
+    assert category["enum"] == ["template", "utility_3d"]
+    compare = bound(
+        "market_research",
+        kind="research",
+        step="compare_candidates",
+        candidates=[{"niche": "one"}, {"niche": "two"}],
+    )
+    assert compare["properties"]["selected_niche"]["anyOf"][0]["enum"] == ["one", "two"]
+    assert compare["$defs"]["Finding"]["properties"]["niche"]["enum"] == ["one", "two"]
+    decision = bound("manager", kind="assessment", phase="initial_assessment")
+    # Doubts have one place only, and an unreachable shape costs no tokens.
+    assert decision["properties"]["blockers"]["maxItems"] == 0
+    assert "maxItems" in decision["properties"]["risks"]
+    assert "ProductSpec" not in decision["$defs"] and "HardBlocker" in decision["$defs"]
+    order = bound(
+        "manager",
+        kind="planning",
+        step="product_order",
+        production=production,
+        visual_review_available=False,
+    )
+    assert order["properties"]["product_order"] == {"$ref": "#/$defs/ProductSpec"}
+    spec = order["$defs"]["ProductSpec"]["properties"]
+    assert spec["design"] == {"type": "null"} and spec["design_brief"].keys() == {"$ref"}
+    needs = order["$defs"]["ProductRequirements"]["properties"]
+    assert needs["deliverables"]["items"]["enum"] == ["stl", "xlsx"]
+    assert "visual" not in order["$defs"]["ProductCriterion"]["properties"]["verification"]["enum"]
+    finance = bound("financial_analyst", kind="finance", owner_inputs={"currency": "EUR"})
+    assert finance["$defs"]["AssumedEconomics"]["properties"]["currency"]["enum"] == ["EUR"]
+    # Outside the process, for example in commerce, the former contract is unchanged.
+    commerce = bound("manager")
+    assert commerce["properties"]["blockers"].get("maxItems") != 0
+    assert commerce["properties"]["product_order"] == {"type": "null"}
+
+
+def test_every_repairable_error_has_a_concrete_hint():
+    from app.response_repair import HINTS, instruction
+
+    for code, hint in HINTS.items():
+        assert len(hint) > 30 and code not in hint, code
+        assert "widen scope" in instruction(code)
 
 
 @pytest.mark.parametrize("change", ["physical", "visual", "adapter"])

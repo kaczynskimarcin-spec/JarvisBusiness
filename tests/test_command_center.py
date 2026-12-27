@@ -15,6 +15,7 @@ from app.execution import enqueue_agent
 from app.main import create_app
 from app.mock_agents import execute
 from app.models import AuditEvent, Job, ModelRoute, WorkerHeartbeat, Workflow, WorkflowStage
+from app.product_engine import prepare_product
 from app.queue import claim_job, finish_job
 from app.telemetry import worker_heartbeat
 from app.workflow_schemas import WorkflowCreate
@@ -131,7 +132,15 @@ def test_real_mock_workflow_emits_transactional_handoffs_without_anchoring(facto
         claim = claim_job(factory, "telemetry-test", settings=settings)
         if claim:
             assert claim.snapshot["route"]["provider"] == "mock"
-            assert finish_job(factory, claim, execute(claim.snapshot, claim.payload["text"]))
+            assert finish_job(
+                factory,
+                claim,
+                prepare_product(
+                    execute(claim.snapshot, claim.payload["text"]),
+                    claim.snapshot,
+                    claim.payload["text"],
+                ),
+            )
     with factory() as s:
         workflow = s.get(Workflow, workflow_id)
         assert workflow.status == "completed", (
@@ -161,7 +170,8 @@ def test_real_mock_workflow_emits_transactional_handoffs_without_anchoring(facto
         assert first["manager"].payload == first["reviewer"].payload
         data = snapshot(s, settings, workflow_id)
         assert data["independent_first_inputs_equal"] is True
-        assert data["selected_workflow"]["completed_stages"] == 11
+        assert data["selected_workflow"]["completed_stages"] == 8
+        assert data["selected_workflow"]["total_stages"] == 8
         assert (
             data["campaign"]["screened"]
             == data["campaign"]["analyzed"]

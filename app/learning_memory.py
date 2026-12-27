@@ -9,6 +9,7 @@ from app.errors import DomainError
 from app.learning_contracts import Lesson
 from app.models import Approval, Job, LearningProposal, SharedExperience
 from app.registry import audit
+from app.role_contracts import endorses
 from app.team_memory import remember
 
 
@@ -177,11 +178,7 @@ def record_review(session, source_job_id, reviewer):
     ):
         raise DomainError("learning_review_cohort_mismatch", 403)
     result = reviewer.result or {}
-    verdict = (
-        "approve"
-        if result.get("recommendation") == "proceed" and not result.get("blockers")
-        else "reject"
-    )
+    verdict = "approve" if endorses(result) else "reject"
     from app.learning_changes import review_changes
 
     review_changes(session, source_job_id, reviewer, verdict)

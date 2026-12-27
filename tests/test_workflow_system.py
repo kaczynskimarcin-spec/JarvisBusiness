@@ -35,110 +35,6 @@ from app.workflow_schemas import WorkflowCreate
 from app.workflows import advance_workflows, create_workflow
 
 
-def test_adaptive_objective_allows_learning_preface_without_a_fixed_niche_or_product(factory):
-    from app.collaboration import add_tasks, build_context
-    from app.role_inputs import ManagerInput
-
-    with factory.begin() as s:
-        seed(s)
-        w = create_workflow(
-            s,
-            WorkflowCreate(
-                title="Autonomous objective fixture",
-                objective="Find unmet digital product needs",
-                start_paused=True,
-                max_steps=20,
-            ),
-            "adaptive-objective-fixture",
-        )
-        w.brief = {**w.brief, "max_products": 1}
-        s.flush()
-        learning = add_tasks(
-            s,
-            w,
-            [
-                {
-                    "key": "past-learning",
-                    "agent_id": "learning",
-                    "kind": "learning",
-                    "goal": "Analyze the previous campaign before planning",
-                }
-            ],
-            phase="initial_learning",
-        )[0]
-        review = add_tasks(
-            s,
-            w,
-            [
-                {
-                    "key": "past-review",
-                    "agent_id": "independent-reviewer",
-                    "kind": "reconciliation",
-                    "goal": "Independently review campaign lessons",
-                    "depends_on": [learning.key],
-                }
-            ],
-            phase="learning_review",
-        )[0]
-        plan = add_tasks(
-            s,
-            w,
-            [
-                {
-                    "key": "plan",
-                    "agent_id": "manager",
-                    "kind": "planning",
-                    "goal": "Choose hypotheses and delegate from actual evidence",
-                    "depends_on": [learning.key, review.key],
-                }
-            ],
-            phase="planning",
-        )[0]
-        context = build_context(s, w, plan)
-        context["learning"] = {"lessons": [], "limitations": ["Synthetic previous result"]}
-        ManagerInput.model_validate(context)
-        assert w.status == "paused" and w.brief["niches"] == []
-        assert w.brief["generation"] is None and not w.brief.get("stage_policy")
-        add_tasks(
-            s,
-            w,
-            [
-                {
-                    "key": "product-one",
-                    "agent_id": "product-creator",
-                    "kind": "creation",
-                    "goal": "Create a selected evidence based product",
-                }
-            ],
-        )
-        with pytest.raises(DomainError, match="campaign_product_limit"):
-            add_tasks(
-                s,
-                w,
-                [
-                    {
-                        "key": "product-two",
-                        "agent_id": "product-creator",
-                        "kind": "creation",
-                        "goal": "Create another unapproved product",
-                    }
-                ],
-            )
-        assert add_tasks(
-            s,
-            w,
-            [
-                {
-                    "key": "product-fix",
-                    "agent_id": "product-creator",
-                    "kind": "creation",
-                    "goal": "Correct the existing product only",
-                }
-            ],
-            phase="revision",
-        )
-
-
 @pytest.mark.parametrize(
     "model,tokens,valid",
     [
@@ -187,84 +83,6 @@ def test_experiment_route_is_pinned_before_dispatch(monkeypatch, model, tokens, 
             campaign_policy.validate_job(None, job)
 
 
-@pytest.mark.parametrize("recommendation", ["research_more", "reject"])
-@pytest.mark.parametrize("autonomous", [False, True])
-def test_p0_agreement_is_not_a_conflict_to_win(factory, settings, recommendation, autonomous):
-    from app.collaboration import add_tasks, handle_conflict
-    from app.workflow_controls import resume_guard
-
-    with factory.begin() as s:
-        seed(s)
-        workflow = create_workflow(
-            s,
-            WorkflowCreate(
-                title="P0 decision semantics",
-                niches=["isolated hypothesis"],
-                orchestration="adaptive" if autonomous else "legacy",
-                autonomous=autonomous,
-            ),
-            "p0-agreement",
-        )
-        workflow.status = "running"
-        s.flush()
-        assert workflow.brief["orchestration"] == "adaptive"
-        pair = add_tasks(
-            s,
-            workflow,
-            [
-                {
-                    "key": key,
-                    "agent_id": agent,
-                    "kind": "assessment",
-                    "goal": "Independently assess the same evidence",
-                }
-                for key, agent in (("manager", "manager"), ("reviewer", "independent-reviewer"))
-            ],
-        )
-        for task in pair:
-            job = Job(
-                idempotency_key="p0:" + task.key,
-                request_hash="0" * 64,
-                kind="agent.execute",
-                agent_id=task.agent_id,
-                payload={"text": "{}"},
-                execution_snapshot={},
-                timeout_seconds=1,
-                status="succeeded",
-                result={"recommendation": recommendation, "blockers": ["No demand evidence"]},
-            )
-            s.add(job)
-            s.flush()
-            task.job_id, task.status, task.accepted = job.id, "succeeded", False
-        handle_conflict(s, workflow, pair)
-        assert workflow.status == (
-            "paused" if recommendation == "research_more" and not autonomous else "stopped"
-        )
-        assert s.scalar(select(func.count()).select_from(Approval)) == 0
-        assert len(s.scalars(select(TeamTask)).all()) == 2
-        if recommendation == "research_more":
-            with pytest.raises(DomainError, match="new_evidence_required"):
-                resume_guard(s, workflow)
-            s.add(
-                SourceObservation(
-                    fingerprint="a" * 64,
-                    niche="isolated hypothesis",
-                    url="https://example.org/new-independent-evidence",
-                    title="New bounded evidence",
-                    excerpt="Isolated synthetic fixture",
-                    evidence_type="public_discussion",
-                    reliability="unverified",
-                    provenance={},
-                    expires_at=datetime.now(UTC) + timedelta(days=1),
-                )
-            )
-            s.flush()
-            resume_guard(s, workflow)
-            workflow.status = "running"
-            handle_conflict(s, workflow, pair)
-            assert len(s.scalars(select(TeamTask)).all()) == 3
-
-
 def test_p0_router_exposes_reason_without_payload(factory, settings):
     from app.agent_schemas import AgentJobCreate
     from app.execution import enqueue_agent
@@ -287,7 +105,7 @@ def test_p0_router_exposes_reason_without_payload(factory, settings):
 
 
 def test_disabled_api_admission_can_prepare_without_dispatching_or_approving(factory):
-    from app.collaboration import escalate
+    from app.process import finish
     from app.workflow_controls import controller_ready
 
     with factory.begin() as s:
@@ -297,14 +115,14 @@ def test_disabled_api_admission_can_prepare_without_dispatching_or_approving(fac
             WorkflowCreate(title="Admission recovery", objective="Research useful digital needs"),
             "disabled-api-admission",
         )
-        escalate(s, w, "paid_execution_disabled")
+        finish(s, w, "failed", "paid_execution_disabled")
         assert w.status == "failed" and w.gate_approval_id is None
         assert controller_ready(s, w)
         assert s.scalar(select(func.count()).select_from(Job)) == 0
         assert s.scalar(select(func.count()).select_from(Approval)) == 0
         w.status = "paused"
         assert not controller_ready(s, w)
-        w.status, w.error_code = "stopped", "team_rejected"
+        w.status, w.error_code = "stopped", "blocked_need"
         assert not controller_ready(s, w)
 
 
@@ -315,9 +133,9 @@ def test_campaign_scope_authorizes_jobs_without_per_job_approval_and_detects_tam
     from decimal import Decimal
 
     from app.campaign_policy import CampaignExecution
-    from app.collaboration import admit, create_internal
     from app.execution import validate_execution
     from app.models import Agent, BudgetAccount, ModelRoute
+    from app.process import advance
     from app.workflow_controls import resume_guard
 
     assert CampaignExecution().model_dump(mode="json") == {
@@ -355,11 +173,9 @@ def test_campaign_scope_authorizes_jobs_without_per_job_approval_and_detects_tam
         assert grant.payload["autonomy"]["max_recovery_attempts_per_task"] == 1
         decide(s, grant.id, Decision(decision="approve", reason="Isolated authorization test only"))
         w.status = "running"
-        task = create_internal(
-            s, w, "manager", "planning", "Plan authorized research", phase="planning"
-        )
-        admit(s, w, task, prepared)
-        job = s.get(Job, task.job_id)
+        advance(s, w, prepared)
+        job = s.scalar(select(Job))
+        assert job.agent_id == "market-research"
         assert job.status == "queued" and job.approval_id is None
         assert job.execution_snapshot["campaign_autonomy"]
         validate_execution(s, job, prepared)
@@ -432,7 +248,7 @@ def test_autonomy_requires_new_scope_without_extending_old_grant_or_budget(facto
 def test_autonomous_recovery_is_bounded_and_never_retries_uncertain_cost(
     factory, settings, uncertain
 ):
-    from app.collaboration import admit, create_internal
+    from app.process import advance
 
     with factory.begin() as s:
         seed(s)
@@ -446,11 +262,8 @@ def test_autonomous_recovery_is_bounded_and_never_retries_uncertain_cost(
             "autonomous-recovery-fixture",
         )
         w.status = "running"
-        task = create_internal(
-            s, w, "manager", "planning", "Plan a bounded experiment", phase="planning"
-        )
-        admit(s, w, task, settings)
-        wid, tid = w.id, task.id
+        advance(s, w, settings)
+        wid, tid = w.id, s.scalar(select(TeamTask)).id
     first = claim_job(factory, "recovery-fixture", settings=settings)
     assert first
     finish_job(
@@ -523,9 +336,16 @@ def test_quality_gate_requires_file_evidence_and_respects_blocking_issues(severi
 
 
 @pytest.mark.parametrize("autonomous", [False, True])
-def test_adaptive_nine_roles_then_commerce_performance_learning_review(
-    factory, settings, autonomous
+def test_all_nine_roles_across_campaign_commerce_and_learning(
+    factory, settings, monkeypatch, autonomous
 ):
+    from app import niche_search
+
+    monkeypatch.setattr(
+        niche_search,
+        "collect_sources",
+        lambda *_: {"status": "ok", "sources": [], "network_request": False},
+    )
     with factory.begin() as s:
         seed(s)
         # Exercise the actual default Mock input limit, including Learning context fitting.
@@ -569,26 +389,13 @@ def test_adaptive_nine_roles_then_commerce_performance_learning_review(
         observed.add(claim.snapshot["role"])
         dispatch(factory, claim, settings)
         outcome = execute(claim.snapshot, claim.payload["text"])
-        if claim.snapshot["role"] in {"manager", "independent_reviewer"}:
-            # Fixture decision only; no evidence of real demand or business viability.
-            outcome["result"].update(recommendation="proceed", blockers=[])
-        if claim.snapshot.get("team_phase") == "planning":
-            outcome["result"]["collaboration"]["tasks"].append(
-                {
-                    "key": "learning-review",
-                    "agent_id": "independent-reviewer",
-                    "kind": "reconciliation",
-                    "goal": "Challenge synthetic lessons independently",
-                    "depends_on": ["lessons"],
-                }
-            )
         assert finish_job(
             factory, claim, prepare_product(outcome, claim.snapshot, claim.payload["text"])
         )
     with factory.begin() as s:
         w = s.get(Workflow, wid)
         assert w.status == "completed", w.error_code
-        assert len(observed) == 9
+        assert len(observed) == 6
         pair = s.scalars(
             select(TeamTask).where(
                 TeamTask.workflow_id == wid, TeamTask.phase == "initial_assessment"
@@ -619,6 +426,7 @@ def test_adaptive_nine_roles_then_commerce_performance_learning_review(
         advance_commerce(factory, settings)
         claim = claim_job(factory, "commerce-offline", settings=settings)
         if claim:
+            observed.add(claim.snapshot["role"])
             dispatch(factory, claim, settings)
             assert finish_job(factory, claim, execute(claim.snapshot, claim.payload["text"]))
     with factory.begin() as s:
@@ -666,6 +474,7 @@ def test_adaptive_nine_roles_then_commerce_performance_learning_review(
         advance_feedback(factory, settings)
         claim = claim_job(factory, "feedback-offline", settings=settings)
         if claim:
+            observed.add(claim.snapshot["role"])
             dispatch(factory, claim, settings)
             assert finish_job(factory, claim, execute(claim.snapshot, claim.payload["text"]))
     with factory() as s:
@@ -673,4 +482,47 @@ def test_adaptive_nine_roles_then_commerce_performance_learning_review(
         assert row.simulation and row.content["phase"] == "reviewed", row.content.get("reason")
         assert set(row.content["jobs"]) == {"performance", "learning", "independent-reviewer"}
         assert row.content["owner_action_required"] and not row.content["causal_uplift"]
+        assert len(observed) == 9
         assert s.scalar(select(func.sum(CostEntry.amount))) == 0
+
+
+def test_a_campaign_of_the_former_engine_keeps_its_history_but_cannot_continue(
+    factory, settings, pg_engine
+):
+    from fastapi.testclient import TestClient
+    from pydantic import SecretStr
+
+    from app.main import create_app
+    from app.workflow_controls import resume_guard, state
+
+    with factory.begin() as s:
+        seed(s)
+        old = create_workflow(
+            s, WorkflowCreate(title="Former campaign", niches=["old niche"]), "former-campaign"
+        )
+        old.brief = {**old.brief, "orchestration": "adaptive"}
+        new = create_workflow(
+            s, WorkflowCreate(title="Current campaign", niches=["new niche"]), "current-campaign"
+        )
+        ids = old.id, new.id
+    advance_workflows(factory, settings)
+    with factory.begin() as s:
+        old = s.get(Workflow, ids[0])
+        assert old.status == "stopped"
+        assert old.error_code == "legacy_campaign_requires_new_workflow"
+        assert not s.scalar(select(TeamTask).where(TeamTask.workflow_id == old.id))
+        with pytest.raises(DomainError, match="legacy_campaign_requires_new_workflow"):
+            resume_guard(s, old)
+        assert [item["action"] for item in state(s, old, settings)["actions"]] == ["delete"]
+    private = settings.model_copy(update={"owner_token": SecretStr("o" * 40)})
+    headers = {
+        "Authorization": "Bearer " + settings.api_token.get_secret_value(),
+        "X-Owner-Token": "o" * 40,
+    }
+    with TestClient(create_app(private, pg_engine)) as api:
+        # The address stays, but nobody can add a step to the fixed process.
+        path = f"/v1/workflows/{ids[1]}/tasks"
+        assert api.post(path, json={"tasks": []}, headers=headers).status_code == 409
+        assert [row["key"] for row in api.get(path, headers=headers).json()["tasks"]] == [
+            "research"
+        ]

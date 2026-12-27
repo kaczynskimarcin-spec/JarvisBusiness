@@ -36,9 +36,7 @@ def fingerprint(value):
 
 
 def task_capabilities():
-    tasks = {kind: set(roles) for kind, roles in load_config("capabilities.json")["tasks"].items()}
-    tasks["communication"] = set().union(*tasks.values())
-    return tasks
+    return {kind: set(roles) for kind, roles in load_config("capabilities.json")["tasks"].items()}
 
 
 def tool_names():
@@ -86,21 +84,15 @@ def describe_agent(agent):
     }
 
 
-def select_tools(agent, choices=None, *, task_kind=None):
+def select_tools(agent, choices=None):
     available = {item["name"]: item for item in describe_agent(agent)["tools"]}
     chosen = set(choices or ())
-    if task_kind == "communication" and chosen - {"memory.read"}:
-        raise DomainError("communication_tools_are_read_only", 403)
     core = CORE_TOOLS.get(agent.role)
-    if core and task_kind != "communication":
+    if core:
         chosen.add(core)
     if choices is None and available.get("memory.read", {}).get("selectable"):
         chosen.add("memory.read")
-    if (
-        task_kind != "communication"
-        and agent.role == "market_research"
-        and available.get("research.sources", {}).get("selectable")
-    ):
+    if agent.role == "market_research" and available.get("research.sources", {}).get("selectable"):
         chosen.add("research.sources")
     if any(not available.get(name, {}).get("selectable") for name in chosen):
         raise DomainError("tool_unavailable_or_forbidden", 403)
@@ -118,7 +110,7 @@ def execution_profile(agent, choices=None, *, task_kind=None):
     return {
         "registry_version": catalog["version"],
         "registry_hash": fingerprint(catalog),
-        "selected_tools": select_tools(agent, choices, task_kind=task_kind),
+        "selected_tools": select_tools(agent, choices),
         "task_kind": task_kind,
         "competencies": catalog["roles"].get(agent.role, []),
     }

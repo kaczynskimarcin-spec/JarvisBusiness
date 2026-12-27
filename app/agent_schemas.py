@@ -62,7 +62,7 @@ def evidence_bound_schema(schema, text):
     if isinstance(context, dict):
         from app.response_binding import bind_lessons_without_sources, bind_response
 
-        bind_response(result, context, has_sources=bool(ids))
+        bind_response(result, context)
         if context.get("learning_analysis"):
             bind_lessons_without_sources(result, context["learning_analysis"])
 

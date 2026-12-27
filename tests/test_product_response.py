@@ -187,65 +187,6 @@ def test_required_physical_tests_cannot_be_waived_by_an_agent():
     assert result["product_review"]["criteria"][0]["verdict"] == "unverifiable"
 
 
-@pytest.mark.parametrize("mode", ["missing_evidence", "unchanged", "different_technology"])
-def test_revision_controller_stops_unproductive_loops_but_allows_new_technology(monkeypatch, mode):
-    import uuid
-    from types import SimpleNamespace
-
-    from app import collaboration
-
-    parent_id, child_id = uuid.uuid4(), uuid.uuid4()
-    creator = SimpleNamespace(kind="creation", specification={})
-    quality = SimpleNamespace(revision=0)
-    workflow = SimpleNamespace(brief={}, max_steps=10)
-    design = {"solid": {"nodes": [{"operation": "box"}]}}
-    parent = SimpleNamespace(
-        job_id=None, manifest={"generation": {"design": design, "formats": ["openscad"]}}
-    )
-    child = SimpleNamespace(
-        job_id=None,
-        manifest={
-            "generation": {
-                "design": design,
-                "formats": ["cadquery" if mode == "different_technology" else "openscad"],
-            },
-            "lineage": {"parent_artifact_id": str(parent_id)},
-        },
-    )
-    session = SimpleNamespace(get=lambda cls, key: {parent_id: parent, child_id: child}[key])
-    reasons = []
-    monkeypatch.setattr(collaboration, "dependencies", lambda *args: [(None, creator)])
-    monkeypatch.setattr(
-        collaboration,
-        "task_result",
-        lambda session, task: (
-            {"artifact_id": str(child_id)}
-            if task is creator
-            else {"product_review": {"evidence_required": mode == "missing_evidence"}}
-        ),
-    )
-    monkeypatch.setattr(collaboration, "tasks_for", lambda *args: [creator, quality])
-    monkeypatch.setattr(
-        collaboration, "escalate", lambda session, workflow, reason: reasons.append(reason)
-    )
-
-    def create(*args, **kwargs):
-        raise ValueError("revision_admitted")
-
-    monkeypatch.setattr(collaboration, "create_internal", create)
-    if mode == "different_technology":
-        with pytest.raises(ValueError, match="revision_admitted"):
-            collaboration.revise_product(session, workflow, quality)
-        assert not reasons
-    else:
-        collaboration.revise_product(session, workflow, quality)
-        assert reasons == [
-            "product_evidence_required"
-            if mode == "missing_evidence"
-            else "product_revision_no_progress"
-        ]
-
-
 def test_concept_selection_requires_distinct_alternatives_and_a_real_technology(monkeypatch):
     from app.product_design import ProductDesign
 

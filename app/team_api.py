@@ -7,8 +7,6 @@ from typing import Literal
 from fastapi import APIRouter, Depends, Header, Query
 from sqlalchemy import func, inspect, select
 
-from app.collaboration import add_tasks, send_message
-from app.collaboration_contracts import MessageCreate, TaskBatch
 from app.errors import DomainError
 from app.models import (
     AgentMessage,
@@ -18,6 +16,8 @@ from app.models import (
     TeamTask,
     Workflow,
 )
+from app.process import PROCESS, send_message
+from app.process_contracts import MessageCreate
 
 
 def view(row):
@@ -31,7 +31,7 @@ def workflow_for(session, workflow_id, *, mutation=False, allow_paused=False):
         raise DomainError("workflow_not_found", 404)
     allowed = {"running", "paused"} if allow_paused else {"running"}
     if mutation and (
-        workflow.brief.get("orchestration") != "adaptive" or workflow.status not in allowed
+        workflow.brief.get("orchestration") != PROCESS or workflow.status not in allowed
     ):
         raise DomainError("adaptive_workflow_not_running", 409)
     return workflow
@@ -57,10 +57,11 @@ def router(factory, owner):
             return {"tasks": [view(t) for t in rows], "dependencies": [view(e) for e in edges]}
 
     @api.post("/workflows/{workflow_id}/tasks", dependencies=[Depends(owner)])
-    def propose(workflow_id: uuid.UUID, request: TaskBatch):
-        with factory.begin() as session:
-            workflow = workflow_for(session, workflow_id, mutation=True)
-            return [view(t) for t in add_tasks(session, workflow, request.tasks)]
+    def propose(workflow_id: uuid.UUID):
+        # The address stays for old clients; the fixed process takes no extra tasks.
+        with factory() as session:
+            workflow_for(session, workflow_id)
+        raise DomainError("process_steps_are_fixed", 409)
 
     @api.get("/workflows/{workflow_id}/messages")
     def messages(workflow_id: uuid.UUID, limit: int = Query(default=50, ge=1, le=128)):

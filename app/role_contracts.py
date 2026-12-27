@@ -3,13 +3,9 @@ from typing import Literal
 from pydantic import Field
 
 from app.agent_schemas import AgentOutput, StrictModel
-from app.collaboration_contracts import CollaborationOutput
 from app.learning_contracts import CampaignReflection, Lesson
 from app.product_specs import ProductSpec
-
-
-class CollaborativeOutput(StrictModel):
-    collaboration: CollaborationOutput | None = None
+from app.research_contracts import Category
 
 
 class Finding(StrictModel):
@@ -17,29 +13,70 @@ class Finding(StrictModel):
     customer: str
     need: str
     opportunity: str
+    category: Category | None = None
     evidence_ids: list[str]
     score: float | None = Field(ge=0, le=5)
     confidence: Literal["low", "medium", "high"]
     unknowns: list[str]
 
 
-class ResearchOutput(CollaborativeOutput):
+class ResearchOutput(StrictModel):
     findings: list[Finding]
     limitations: list[str]
+    # Market Research compares the candidates and names the best supported one.
+    selected_niche: str | None = None
 
 
-class FinancialOutput(CollaborativeOutput):
+class AssumedEconomics(StrictModel):
+    """A labelled scenario for the host calculator; never an observed price or cost."""
+
+    currency: Literal["PLN", "USD", "EUR", "GBP"]
+    price: float = Field(ge=0, le=100000, allow_inf_nan=False)
+    fee_fraction: float = Field(ge=0, le=1, allow_inf_nan=False)
+    fixed_fee: float = Field(ge=0, le=100000, allow_inf_nan=False)
+    variable_cost: float = Field(ge=0, le=100000, allow_inf_nan=False)
+    marketing_per_unit: float = Field(ge=0, le=100000, allow_inf_nan=False)
+    refund_fraction: float = Field(ge=0, le=1, allow_inf_nan=False)
+    tax_per_unit: float = Field(ge=0, le=100000, allow_inf_nan=False)
+    fixed_cost: float = Field(ge=0, le=100000, allow_inf_nan=False)
+    hours: float = Field(ge=0, le=1000, allow_inf_nan=False)
+    hourly_rate: float = Field(ge=0, le=10000, allow_inf_nan=False)
+    rationale: str = Field(min_length=10, max_length=800)
+
+
+class FinancialOutput(StrictModel):
     interpretation: str
     risks: list[str]
     decision: Literal["viable", "conditional", "not_viable", "insufficient_data"]
+    assumed_economics: AssumedEconomics | None = None
 
 
-class DecisionOutput(CollaborativeOutput):
+class HardBlocker(StrictModel):
+    """The only reasons that may stop a private prototype."""
+
+    reason: Literal["need", "rights", "safety", "feasibility"]
+    explanation: str = Field(min_length=10, max_length=600)
+
+
+class DecisionOutput(StrictModel):
     recommendation: Literal["proceed", "research_more", "reject"]
     reasons: list[str]
     evidence_ids: list[str]
     confidence: Literal["low", "medium", "high"]
     blockers: list[str]
+    risks: list[str] = Field(default_factory=list, max_length=10)
+    hard_blockers: list[HardBlocker] = Field(default_factory=list, max_length=4)
+    # Only the Manager's order step fills this in; the host checks it before production.
+    product_order: ProductSpec | None = None
+
+
+def endorses(result):
+    """A full endorsement, as publication and the portfolio shortlist require it."""
+    return (
+        result.get("recommendation") == "proceed"
+        and not result.get("blockers")
+        and not result.get("hard_blockers")
+    )
 
 
 class ProductSection(StrictModel):
@@ -47,7 +84,7 @@ class ProductSection(StrictModel):
     body: str
 
 
-class ProductOutput(CollaborativeOutput):
+class ProductOutput(StrictModel):
     title: str
     description: str
     sections: list[ProductSection] = Field(min_length=2, max_length=30)
@@ -76,7 +113,7 @@ class RequirementReview(StrictModel):
     correction: str = Field(default="", max_length=400)
 
 
-class QualityOutput(CollaborativeOutput):
+class QualityOutput(StrictModel):
     verdict: Literal["pass", "fail"]
     issues: list[Issue]
     checks: list[str]
@@ -85,7 +122,7 @@ class QualityOutput(CollaborativeOutput):
     requirement_reviews: list[RequirementReview] = Field(default_factory=list, max_length=12)
 
 
-class MarketingOutput(CollaborativeOutput):
+class MarketingOutput(StrictModel):
     title: str
     description: str
     keywords: list[str]
@@ -93,7 +130,7 @@ class MarketingOutput(CollaborativeOutput):
     claims_to_verify: list[str]
 
 
-class PerformanceOutput(CollaborativeOutput):
+class PerformanceOutput(StrictModel):
     data_status: Literal["observed", "no_data"]
     interpretation: str
     next_experiments: list[str]
@@ -109,7 +146,7 @@ class Improvement(StrictModel):
     risks: list[str]
 
 
-class LearningOutput(CollaborativeOutput):
+class LearningOutput(StrictModel):
     proposals: list[Improvement] = Field(max_length=3)
     evidence_summary: str
     limitations: list[str]

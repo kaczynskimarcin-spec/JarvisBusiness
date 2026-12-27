@@ -3,60 +3,24 @@
 Hints are host-authored. They never quote the answer and never relax the rule they explain.
 """
 
-# Host rules on a well-formed proposal, checked when the controller applies it.
+# Host rules on a well-formed answer, checked when the controller applies it.
 PROPOSAL_HINTS = {
-    "agent_competency_mismatch": "Request only competencies listed for the chosen agent in "
-    "coordination.available_agents, or leave required_competencies empty.",
-    "campaign_product_limit": "Propose fewer creation tasks: brief.max_products is the limit.",
-    "communication_tools_are_read_only": "A communication task may select only memory.read; "
-    "set tool_choices to null.",
-    "delegation_depth_limit": "No further delegation is allowed here: return an empty tasks list.",
-    "duplicate_task_key": "Give every proposed task its own unique key.",
-    "initial_assessment_dependencies_differ": "Give both assessment tasks exactly the same "
-    "depends_on list.",
-    "initial_assessment_evidence_only": "The first assessment tasks may depend, also indirectly, "
-    "only on research, finance or performance tasks.",
-    "initial_assessment_pair_required": "Propose at most two first assessments: one for the "
-    "manager and one for the independent reviewer.",
-    "initial_assessment_roles_differ": "The two first assessments need different agents: the "
-    "manager and the independent reviewer.",
-    "initial_reanalysis_only": "From an initial assessment propose only research, finance or "
-    "performance tasks, or no tasks.",
-    "invalid_reply_reference": "Set reply_to to an id from coordination.messages or to null.",
-    "message_reply_forbidden": "Reply only to a message addressed to you and send the answer to "
-    "its sender; otherwise set reply_to to null.",
-    "owner_recommendation_recipient": "A message of kind owner_recommendation must have the "
-    "recipient owner.",
+    "niche_candidates_required": "Return 4 or 5 findings, each with a different niche that is "
+    "not listed in brief.rejected_niches.",
     "product_criterion_unverifiable": "A required criterion needs an available check. Do not "
     "require physical verification, nor visual verification when "
     "coordination.visual_review_available is false.",
-    "product_deliverables_not_covered": "The chosen formats do not produce every requested "
-    "deliverable. Match them or use selection auto.",
-    "product_marketing_requires_quality_dependency": "A marketing task for a product must also "
-    "depend on the quality task that checks this product.",
+    "product_order_required": "Return the complete order in product_order with requirements and "
+    "a design_brief.",
     "product_requirements_unavailable": "No available tool set covers these deliverables. "
-    "Request fewer deliverables or allow other adapters.",
+    "Request only deliverables listed in coordination.production.",
     "product_tool_unavailable": "A chosen format has no available tool. Choose another format.",
-    "quality_requires_product_dependency": "A quality task must depend on the creation task it "
-    "checks.",
     "quality_review_citation_invalid": "Review every product.review_contract criterion exactly "
     "once. A design_review pass must cite design:rationale and a file: reference; a file_check "
     "needs a file: reference and a measurement needs a measurement: reference. Keep an honest "
     "verdict; do not pass what the evidence does not show.",
-    "reconciliation_reanalysis_only": "From a reconciliation propose only research, finance or "
-    "performance tasks, or no tasks.",
-    "research_candidate_not_found": "Set candidate_id to an id from "
-    "market_intelligence.opportunities, or to null for a new hypothesis.",
-    "task_dependency_cycle": "Remove the circular dependency between tasks.",
-    "task_dependency_not_found": "In depends_on use only keys from this proposal or from "
-    "coordination.task_keys.",
-    "task_key_conflict": "This key already belongs to another task. Use a new key.",
-    "task_outside_research_scope": "This campaign allows no creation, quality or marketing tasks.",
-    "task_role_forbidden": "Choose a kind listed in task_kinds of the chosen agent.",
-    "tool_unavailable_or_forbidden": "Choose tools only from selectable_tools of the chosen "
-    "agent, or set tool_choices to null.",
-    "workflow_step_limit": "Propose fewer tasks: coordination.remaining_steps is the limit and "
-    "the host may add one independent assessment.",
+    "selected_niche_unknown": "Copy selected_niche exactly from coordination.candidates, or set "
+    "it to null.",
 }
 # Rules checked while the answer itself is being stored.
 RESULT_HINTS = {

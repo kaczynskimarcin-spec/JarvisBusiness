@@ -63,7 +63,7 @@ def scope_hash(session, scope):
     elif scope == "tools":
         base = load_config("capabilities.json")
     else:
-        from app.collaboration_contracts import POLICY
+        from app.process_contracts import POLICY
 
         base = {"policy": POLICY}
     rows = [row for row in active_changes(session) if row.content["scope"] == scope]

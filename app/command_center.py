@@ -26,6 +26,7 @@ from app.models import (
     Workflow,
     WorkflowStage,
 )
+from app.process import PROCESS, expected_steps
 
 ACTIVE = ("running", "queued", "retrying", "waiting_approval", "paused")
 
@@ -280,7 +281,7 @@ def snapshot(session, settings, workflow_id=None):
         for name in ("manager", "reviewer")
     }
     team_tasks = []
-    if selected and selected.brief.get("orchestration") == "adaptive":
+    if selected and selected.brief.get("orchestration") in {"adaptive", PROCESS}:
         team_tasks = session.scalars(
             select(TeamTask)
             .where(TeamTask.workflow_id == selected.id)
@@ -349,7 +350,9 @@ def snapshot(session, settings, workflow_id=None):
             "status": selected.status,
             "provider": selected.provider,
             "completed_stages": sum(j.status == "succeeded" for _, j in stages),
-            "total_stages": len(team_tasks)
+            "total_stages": expected_steps(selected, team_tasks)
+            if selected.brief.get("orchestration") == PROCESS
+            else len(team_tasks)
             if selected.brief.get("orchestration") == "adaptive"
             else len(selected.brief["pilot_plan"]["quote"]["steps"])
             if selected.brief.get("pilot_profile")
