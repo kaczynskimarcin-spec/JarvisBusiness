@@ -43,7 +43,7 @@ MESSAGES = {
         "Przeczytaj uzasadnienie i wybierz prostszy produkt.",
     ),
     "no_supported_niche": (
-        "Żadna porównana nisza nie ma źródła opisującego problem.",
+        "W żadnej niszy nie widać powodu, żeby ktoś zapłacił zamiast wziąć coś darmowego.",
         "Zmień cel kampanii albo podaj własne nisze lub źródła i utwórz nową kampanię.",
     ),
     "product_revision_limit": (

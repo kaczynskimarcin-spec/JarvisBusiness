@@ -10,8 +10,7 @@ Kolejność ustala host w `app/process.py`. Agenci nie dodają ani nie przestawi
 flowchart TD
  N["niches: Market Research podaje kilka nisz"] --> S["Host: bezpłatne, ograniczone wyszukiwanie źródeł"]
  S --> R["research: porównanie nisz i wybór najlepszej"]
- S -- "żadna nisza nie ma źródła na temat" --> N
- R -- "żadnej potrzeby nie opisuje źródło" --> N
+ R -- "nikt by za to nie zapłacił" --> N
  R --> F["finance: obliczenia na oznaczonych założeniach"]
  F --> M["manager: ocena"]
  F --> V["reviewer: niezależna ocena"]
@@ -69,8 +68,11 @@ odrzuca wynik, w którym słowa niszy nie występują blisko siebie (`on_topic`,
 Market Research nie dostaje pamięci swoich dawnych pomysłów, tylko wnioski zatwierdzone przez
 właściciela. Kartotekę zrobionych nisz prowadzi host (`past_niches`: wybrane nisze prawdziwych kampanii).
 Agent jej nie dostaje; podobna propozycja odpada przed wyszukiwaniem.
-Niszy bez źródła nikt nie porównuje. Dalej idą tylko źródła, które wskazał Market Research;
-nisza bez wskazanego źródła ustępuje następnym.
+Darmowe serwisy obejmują mało tematów, więc źródło wzmacnia niszę, ale jego brak jest ryzykiem.
+O wyborze decyduje `purchase`: kupujący, okazja, cena, darmowy odpowiednik i powód zapłaty.
+Host przyjmuje niszę tylko z oceną `clearly_better` wobec darmowego odpowiednika; inaczej
+zespół szuka dalej. To osąd agenta, a nie dowód sprzedaży. Manager i Reviewer sprawdzają go osobno.
+Nisz podanych przez właściciela ta zasada nie odrzuca. Dalej idą tylko wskazane źródła.
 
 ## Co blokuje, a co jest tylko ryzykiem
 
@@ -112,7 +114,10 @@ Wspólne oglądanie: gdy powstanie pierwsza wersja części 3D, Quality, Manager
 Reviewer (oczami użytkownika) oglądają jednocześnie te same zdjęcia. Ich uwagi i zdjęcia wracają
 do Twórcy, który dopracowuje **jeden** produkt; kolejne poprawki sprawdza Quality. Limit poprawek
 się nie zmienia. Obrazy włącza `config/vision_policy.json`; bez ważnej wyceny proces działa bez
-nich. Host mierzy też, czy ściany nie są za cienkie do druku (`walls_printable`).
+nich. Host mierzy też, czy ściany nie są za cienkie do druku (`walls_printable`) i czy inna bryła
+nie zasłania małego otworu na śrubę (`holes_reachable`). O wymiarach decyduje pomiar, zdjęcie
+tylko o wyglądzie. Pomysł na bryłę podaje sposób budowy (`construction`: proste bryły, krzywe
+albo rzeźba), a nie narzędzie; żaden sposób nie jest domyślny.
 
 Bryła musi być jednym połączonym kawałkiem (`one_piece`). Gdy nie jest, Product Creator dostaje
 w poprawce liczbę kawałków, ich położenie i odstępy zmierzone w pliku.
@@ -123,7 +128,7 @@ Manager i Reviewer otrzymują identyczny zamrożony pakiet i nie widzą wzajemny
 | Zakończenie | Znaczenie |
 |---|---|
 | succeeded | Końcowa akceptacja Managera; pliki czekają na decyzję właściciela |
-| `no_supported_niche` | Trzy zestawy nisz bez źródła opisującego potrzebę |
+| `no_supported_niche` | W trzech zestawach nisz nikt nie zapłaciłby zamiast wziąć coś darmowego |
 | `blocked_need`, `blocked_rights`, `blocked_safety`, `blocked_feasibility` | Jawny twardy powód |
 | `product_revision_limit` | Po wszystkich próbach nie powstał żaden plik produktu |
 | `visual_review_not_available` | Wymagana ocena obrazu nie jest dostępna |
@@ -154,6 +159,6 @@ Trasy mają prefiks `/v1` i autoryzację Bearer.
 | GET /shared-experiences | Historia z filtrami; Mock domyślnie pomijany |
 
 Pola `orchestration`, `max_conflict_rounds` i `max_delegation_depth` są przyjmowane dla
-zgodności, ale nie zmieniają procesu. Politykę procesu (`campaign-process-v10`) wersjonuje
+zgodności, ale nie zmieniają procesu. Politykę procesu (`campaign-process-v11`) wersjonuje
 `app/process_contracts.py`; jest nadrzędna wobec opisu współpracy w instrukcjach ról, których
 nie aktywowano ponownie.

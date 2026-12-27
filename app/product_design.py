@@ -311,7 +311,9 @@ class WorkflowRecord(StrictModel):
 class ProductConcept(StrictModel):
     id: Name
     approach: str = Field(min_length=10, max_length=350)
-    adapters: list[Name] = Field(min_length=1, max_length=3)
+    # How the form of a solid is made; the host picks the tool that can do it.
+    construction: Literal["plain_bodies", "curved_bodies", "sculpture"] | None = None
+    adapters: list[Name] = Field(default_factory=list, max_length=3)
     tradeoff: str = Field(min_length=10, max_length=250)
     test: str = Field(min_length=10, max_length=250)
 

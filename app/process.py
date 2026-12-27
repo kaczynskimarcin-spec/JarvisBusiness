@@ -96,11 +96,14 @@ NICHES = Stage(
     "market_research",
     "research",
     "Name 4 or 5 clearly different, narrow digital-product niches that fit the brief. Return one "
-    "finding per niche. The niche field is the search phrase a frustrated user would type: 2 to 4 "
+    "finding per niche. Start from the buyer, not from the object: a clear group of people who "
+    "already spend money on such things for themselves or as a gift. Say in customer who they are "
+    "and on what occasion they buy, and in opportunity why they would pay for this one although "
+    "many free files exist. Leave out things that anybody can download for free in the same "
+    "quality. The niche field is the phrase this buyer would type into a shop: 2 to 4 "
     "common English words, no brand names. Set category to the matching product type. No sources "
     "exist yet, so cite none and set selected_niche to null: the host now searches public "
-    "sources for every niche you name: question sites about home repair, woodworking, household "
-    "tricks, 3D printing and software. Choose everyday problems people really ask about there.",
+    "sources for every niche you name.",
 )
 RESEARCH = Stage(
     "research",
@@ -108,25 +111,33 @@ RESEARCH = Stage(
     "research",
     "Compare the niches in coordination.candidates using only the supplied sources. Return one "
     "finding per niche, best first: the need, competition, visible prices, any sign that people "
-    "pay, and what is unknown. Set selected_niche to the best supported niche for one small, "
-    "original product that coordination.production can make. In evidence_ids cite only sources "
+    "pay, and what is unknown. Fill purchase for every niche as a critical shopper: who buys it "
+    "and when, a plausible price (an assumption unless a source shows it), the best free or cheap "
+    "alternative, and what this buyer would really pay for. against_free is clearly_better only "
+    "when that buyer would still pay after seeing the free alternative; a nicer look or a better "
+    "fit counts only when this buyer cares about exactly that. Set selected_niche to the niche "
+    "with the strongest purchase case for one small, original product that "
+    "coordination.production can make. In evidence_ids cite only sources "
     "that describe this very need or an existing solution to it; the later steps see nothing "
-    "else. Leave out sources that only share a word with the niche. Weak evidence is still "
-    "comparable: choose the relatively best niche. A niche without a cited source cannot be "
-    "selected. Use null when no source describes a problem in any of these niches.",
+    "else. Leave out sources that only share a word with the niche. The searched sites cover few "
+    "subjects: a source strengthens a case, a missing one is a risk to name in unknowns and "
+    "not a reason to prefer another niche. Use null when nobody would pay in any of these niches.",
 )
 FINANCE = Stage(
     "finance",
     "financial_analyst",
     "finance",
     "Prepare one cautious financial scenario for the selected niche. When the host calculation "
-    "lacks inputs, fill assumed_economics with plausible conservative values and explain them in "
+    "lacks inputs, fill assumed_economics with plausible conservative values, starting from "
+    "purchase.price_usd in research.findings, and explain them in "
     "rationale; the host marks them as assumptions and calculates the result. This is a scenario, "
     "not a finding about the market. List what would change the conclusion in risks.",
 )
 ASSESSMENT = (
     "Independently decide whether the team may make a small private prototype for this niche. "
     "Use only the supplied package. The financial figures may be assumptions; treat them as such. "
+    "Test the purchase case in research yourself: would this buyer pay although the free "
+    "alternative exists? Put what weakens it in risks, so that the order can answer it. "
     "Record missing or weak market evidence in risks. Use hard_blockers only for a proven lack of "
     "need, rights, safety or feasibility problem."
 )
@@ -146,6 +157,9 @@ FITS = (
     "object itself, max_play_mm the allowed looseness (0.4 to 1 for a normal fit) and length_mm "
     "the length over which it is held. Kind stand is for a figure or decorative object that must "
     "stand upright: object is the flat surface and size_mm the smallest base width. "
+    "Every hole for a screw, pin or cord is such a function too, also one added in answer to a "
+    "question, because the host measures only what is in checks.fits. A hole that something must "
+    "go through is a through_hole: there the host confirms that both ends stay free. "
     "Never leave a size that decides about use to the Creator."
 )
 ORDER = Stage(
@@ -158,8 +172,9 @@ ORDER = Stage(
     "and make a criterion required only when production.checks can confirm it. Put in "
     "required_text only labels that will appear in the file itself. "
     "Reduce the risks named by both assessments where possible. Leave the design itself to the "
-    "Creator. For a solid, say in the goal why this customer would choose and pay for it instead "
-    "of the solutions named in the research, and add one criterion of dimension aesthetics, "
+    "Creator. Build the order on the purchase case in research: its buyer is the customer, and "
+    "the goal says what this buyer pays for instead of taking the free alternative. "
+    "For a solid, add one criterion of dimension aesthetics, "
     "that its form must meet; do not prescribe the form. Its verification is visual when "
     "coordination.visual_review_available is true, otherwise design_review. " + FITS,
     2,
@@ -231,7 +246,8 @@ QUALITY = Stage(
     "can point to in the evidence and the Creator can correct in the file, and say exactly what "
     "to change. Use unverifiable for anything nobody here can check, such as opening Excel, "
     "printing or customer tests; it is recorded as a risk and is never a reason for a correction. "
-    "functional_fits are the host's own measurements of the ordered functions. A size stated in "
+    "functional_fits are the host's own measurements of the ordered functions and decide about "
+    "them; pictures decide only about the look. A size stated in "
     "the description or instructions that contradicts the measurements is a fault: name both. "
     "Judge an aesthetics criterion by the attached pictures, or by the bodies in the design when "
     "none are attached, never by its rationale: a form that does not give the customer the "
@@ -250,7 +266,8 @@ ACCEPTANCE = Stage(
 )
 LAST_VERSION = (
     "All corrections are used and Quality still reports faults. Judge the last version as it is: "
-    "return proceed when it is a useful private result despite them, otherwise reject. Name every "
+    "return proceed when it is a useful private result despite them, otherwise reject. Where a "
+    "fault contradicts a host measurement in artifact_qa, the measurement is right. Name every "
     "unresolved fault in risks. The campaign ends either way; the owner decides what happens next."
 )
 PERFORMANCE = Stage(
@@ -324,7 +341,7 @@ def next_stages(brief, tasks, results):
                 raise Outcome("no_supported_niche")
             return [RESEARCH]
         named = sum(key.startswith("niches") for key in results)
-        if named and brief.get("candidates"):  # Only niches with a source on their topic remain.
+        if named and brief.get("candidates"):  # A set that nobody would pay for is emptied.
             suffix = "" if named == 1 else f"-{named}"
             return [replace(RESEARCH, key="research" + suffix, after=("niches" + suffix,))]
         if named == 0:
@@ -332,8 +349,9 @@ def next_stages(brief, tasks, results):
         if named >= NICHE_SETS:
             raise Outcome("no_supported_niche")
         goal = NICHES.goal + " The niches in brief.rejected_niches were dropped: already made or "
-        goal += "without a public source. Choose problems with quite different objects, common "
-        goal += "ones, in the words people use for them."
+        goal += (
+            "without a buyer who would pay for them. Choose clearly different buyers and objects."
+        )
         return [replace(NICHES, key=f"niches-{named + 1}", goal=goal)]
 
     research = max((key for key in results if key.startswith("research")), default="research")
@@ -679,7 +697,7 @@ def producible():
         "and one filled example row; text of documents and drawings; size, volume, "
         "watertightness and number of separate pieces of solids; every ordered function in "
         "checks.fits at its place in the solid, or that it stands upright; walls thinner than "
-        "1 mm; cuts that remove nothing. "
+        "1 mm; cuts that remove nothing; small holes covered by another body. "
         "Nobody prints, opens Excel or tests with customers",
     }
 
@@ -1355,14 +1373,10 @@ def select_niche(session, workflow, result):
     if not chosen and len(known) == 1:
         # Nothing to compare: both assessments judge the only niche on its evidence.
         chosen = next(iter(known))
-    cited = [
-        ref
-        for finding in result.get("findings", [])
-        if normalize(finding["niche"]) == chosen
-        for ref in finding.get("evidence_ids", [])
-    ]
-    if not brief["niches"] and not cited:
-        # The researcher found nothing on the topic: the next set of niches gets its chance.
+    found = [item for item in result.get("findings", []) if normalize(item["niche"]) == chosen]
+    cited = [ref for finding in found for ref in finding.get("evidence_ids", [])]
+    if not brief["niches"] and not worth_paying(found):
+        # Nobody would pay here: the next set of niches gets its chance.
         chosen = ""
     if not chosen:
         workflow.brief = {
@@ -1395,19 +1409,11 @@ def select_niche(session, workflow, result):
     publish_candidates(session, workflow)
 
 
-def drop_unsupported(workflow):
-    """After the free search a proposed niche without one source on its topic is not compared."""
-    brief = workflow.brief
-    if brief.get("niches") or brief.get("selected_niche") or "search" not in brief:
-        return
-    supported = [item for item in brief["candidates"] if item["evidence_ids"]]
-    if len(supported) < len(brief["candidates"]):
-        dropped = [item["niche"] for item in brief["candidates"] if not item["evidence_ids"]]
-        workflow.brief = {
-            **brief,
-            "candidates": supported,
-            "rejected_niches": brief.get("rejected_niches", []) + dropped,
-        }
+def worth_paying(findings):
+    """A missing proof of payment is a risk; no reason to pay at all is a wrong product."""
+    return any(
+        (item.get("purchase") or {}).get("against_free") == "clearly_better" for item in findings
+    )
 
 
 def publish_candidates(session, workflow):
@@ -1729,7 +1735,6 @@ def advance(session, workflow, settings):
     prepare_search(session, workflow)
     if niche_search.step(session, workflow):
         return
-    drop_unsupported(workflow)
     tasks = tasks_for(session, workflow)
     pending = [task for task in tasks if task.status == "pending"]
     try:

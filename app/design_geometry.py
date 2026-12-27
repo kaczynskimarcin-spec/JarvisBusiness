@@ -197,6 +197,47 @@ def idle_cuts(solid):
     return result
 
 
+def covered_holes(mesh, solid, widest=12):
+    """Small round holes whose mouth a later part covers: no screw or pin can go in there."""
+    nodes, probe, result = {node.id: node for node in solid.nodes}, Probe(mesh), []
+    tools = {
+        key for node in solid.nodes if node.operation == "difference" for key in node.inputs[1:]
+    }
+    for node in solid.nodes:
+        moved = output_matrix(nodes, solid.output, node.id)
+        shaped = node.operation == "difference" and moved
+        if not shaped or any(within(nodes, tool, node.id) for tool in tools):
+            continue
+        for cut in (nodes[key] for key in node.inputs[1:]):
+            if cut.operation != "cylinder" or cut.size_mm[0] > widest:
+                continue
+            turn = rotation(cut.rotation_deg)
+            line = cut.position_mm + np.outer(np.linspace(0, cut.size_mm[2], 101), turn[:, 2])
+            inside = np.flatnonzero(contains(nodes, node.inputs[0], line))
+            if not len(inside):
+                continue
+            # Only an end that leaves its part was meant to be open; a blind hole stays closed.
+            for last, tip, sign in ((inside[0], 0, -1), (inside[-1], 100, 1)):
+                if last == tip:
+                    continue
+                own = rotation(node.rotation_deg)
+                mouth = moved[0] @ (own @ line[last] + node.position_mm) + moved[1]
+                way = moved[0] @ own @ turn[:, 2] * sign
+                start = mouth - way * 0.5  # A body that touches the mouth must not be missed.
+                room = 0.0 if probe.solid(start) else max(0.0, probe.wall(start, way) - 0.5)
+                if room < max(3.0, cut.size_mm[0]):
+                    result.append(
+                        {
+                            "hole": cut.id,
+                            "mouth_mm": np.round(mouth, 2).tolist(),
+                            "free_space_mm": round(room, 2),
+                            "problem": "another body covers this end of the hole: move the hole "
+                            "or the body, so that a screw or pin can go in",
+                        }
+                    )
+    return result
+
+
 def output_matrix(nodes, output, key):
     """How a node's own frame is moved by the groups between it and the finished part."""
     if output == key:

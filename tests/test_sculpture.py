@@ -99,3 +99,19 @@ def test_an_exact_step_order_offers_no_sculpture():
     bind_solid(defs, design, {"category": "utility_3d", "deliverables": ["step"]})
     assert schema["properties"]["sculpture"] == {"type": "null"}
     assert "sculpture" not in json.dumps(defs["SolidNode"]["properties"]["operation"])
+
+
+@pytest.mark.parametrize("exact", [False, True])
+def test_a_concept_names_how_its_form_is_made_and_no_tool(exact):
+    from app.agent_schemas import evidence_bound_schema
+    from app.product_response import response_contract
+
+    needs = {"category": "utility_3d", "deliverables": ["step" if exact else "stl"]}
+    brief = {"goal": "A small original part", "customer": "Makers", "checks": {"fits": []}}
+    text = json.dumps({"generation": {"requirements": needs, "design_brief": brief}})
+    schema = evidence_bound_schema(
+        response_contract("product_creator", text).model_json_schema(), text
+    )
+    concept = schema["$defs"]["ProductConcept"]["properties"]
+    assert concept["adapters"]["maxItems"] == 0
+    assert ("sculpture" in concept["construction"]["enum"]) is not exact

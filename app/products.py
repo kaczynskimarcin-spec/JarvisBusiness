@@ -25,6 +25,7 @@ ORDER_CHECKS = {
     "one_piece",
     "cuts_remove_material",
     "functional_fits",
+    "holes_reachable",
     "walls_printable",
     "minimum_extents",
     "maximum_extents",

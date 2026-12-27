@@ -6,7 +6,7 @@ import pytest
 import trimesh
 from pydantic import ValidationError
 
-from app.design_geometry import fit_center, idle_cuts, measure_fits, place
+from app.design_geometry import covered_holes, fit_center, idle_cuts, measure_fits, place
 from app.product_design import FunctionalFit, ProductDesign, SolidDesign
 
 
@@ -270,3 +270,36 @@ def test_ideal_shapes_know_their_inside():
         points = low + np.random.default_rng(1).random((40000, 3)) * (high - low)
         share = contains({"shape": solid.nodes[0]}, "shape", points).mean()
         assert share * np.prod(high - low) == pytest.approx(volume, rel=0.03)
+
+
+@pytest.mark.parametrize(("gap", "covered"), [(0, True), (2, True), (30, False), (None, False)])
+def test_a_screw_hole_behind_another_body_is_reported(gap, covered):
+    """Campaign 011: a cradle 2 mm in front of the plate hid the lower screw hole."""
+    nodes = [
+        {"id": "plate", "operation": "box", "size_mm": [55, 6, 95], "center_mm": [0, 0, 0]},
+        {
+            "id": "hole",
+            "operation": "cylinder",
+            "size_mm": [4.5, 4.5, 10],
+            "center_mm": [0, 0, -22.5],
+            "rotation_deg": [90, 0, 0],
+        },
+        {"id": "drilled", "operation": "difference", "inputs": ["plate", "hole"]},
+    ]
+    mesh = trimesh.util.concatenate(
+        [block(25, 6, 95, (-15, 0, 0)), block(25, 6, 95, (15, 0, 0))]  # Open at x = 0.
+        + ([] if gap is None else [block(60, 24, 46, (0, -15 - gap, 0))])
+    )
+    found = covered_holes(mesh, SolidDesign.model_validate({"nodes": nodes, "output": "drilled"}))
+    assert [item["hole"] for item in found] == (["hole"] if covered else [])
+
+
+def test_a_blind_hole_is_not_a_covered_one():
+    nodes = [
+        {"id": "plate", "operation": "box", "size_mm": [30, 30, 10], "center_mm": [0, 0, 5]},
+        {"id": "hole", "operation": "cylinder", "size_mm": [6, 6, 8], "center_mm": [0, 0, 8]},
+        {"id": "part", "operation": "difference", "inputs": ["plate", "hole"]},
+    ]
+    mesh = trimesh.util.concatenate([ring(6, 30, 6, (0, 0, 7)), block(30, 30, 4, (0, 0, 2))])
+    solid = SolidDesign.model_validate({"nodes": nodes, "output": "part"})
+    assert covered_holes(mesh, solid) == []

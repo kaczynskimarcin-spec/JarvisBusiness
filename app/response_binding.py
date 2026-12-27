@@ -51,7 +51,9 @@ def bind_step(schema, defs, coordination):
         names = {item["niche"] for item in coordination.get("candidates", [])}
         output["selected_niche"] = optional(names if step == "compare_candidates" else ())
         finding = fields(defs, "Finding")
-        if step == "compare_candidates" and names:
+        compared = step == "compare_candidates" and names
+        finding["purchase"] = {"$ref": "#/$defs/PurchaseCase"} if compared else dict(NULL)
+        if compared:
             finding["niche"] = choice(names)
         if step == "name_candidates":
             finding["category"] = choice(coordination["production"]["categories"])
@@ -120,7 +122,10 @@ def bind_solid(defs, design, needs):
     design["concepts"]["maxItems"] = 2
     exact = "step" in (needs.get("deliverables") or [])
     if concept := fields(defs, "ProductConcept"):
-        concept["adapters"]["items"] = choice({"cadquery" if exact else "openscad"})
+        # The host picks the tool; a concept is about the form and how it is built.
+        concept["adapters"]["maxItems"] = 0
+        ways = {"plain_bodies"} if exact else {"plain_bodies", "curved_bodies", "sculpture"}
+        concept["construction"] = choice(ways)
     if exact:  # The exact exchange format has no compiler for the richer bodies.
         node = fields(defs, "SolidNode")
         node["operation"] = choice(set(node["operation"]["enum"]) - RICH)

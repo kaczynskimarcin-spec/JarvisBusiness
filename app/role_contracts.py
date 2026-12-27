@@ -8,6 +8,17 @@ from app.product_specs import ProductSpec
 from app.research_contracts import Category
 
 
+class PurchaseCase(StrictModel):
+    """Why somebody would buy this; a judgement on stated grounds, never observed demand."""
+
+    buyer: str = Field(min_length=3, max_length=200)
+    occasion: str = Field(min_length=3, max_length=200)
+    price_usd: float = Field(gt=0, le=1000, allow_inf_nan=False)
+    free_alternative: str = Field(min_length=3, max_length=250)
+    reason_to_pay: str = Field(min_length=10, max_length=350)
+    against_free: Literal["clearly_better", "slightly_better", "same_or_worse"]
+
+
 class Finding(StrictModel):
     niche: str
     customer: str
@@ -18,6 +29,8 @@ class Finding(StrictModel):
     score: float | None = Field(ge=0, le=5)
     confidence: Literal["low", "medium", "high"]
     unknowns: list[str]
+    # Filled in only when the niches are compared.
+    purchase: PurchaseCase | None = None
 
 
 class ResearchOutput(StrictModel):

@@ -438,9 +438,11 @@ def test_cautious_luna_leads_from_an_objective_to_an_accepted_product(
         assert not any("english-speaking" in query for _, query in free_sources)
         assert workflow.brief["selected_niche"] == "drawer divider sizes"
         compared = dict(luna.seen)["research"]["coordination"]["candidates"]
-        # Nobody pays to compare the three niches for which no source on their topic was found.
-        assert [item["niche"] for item in compared] == ["drawer divider sizes"]
-        assert len(workflow.brief["rejected_niches"]) == 3
+        # Niches without a source are compared too: a missing source is a risk, not a verdict.
+        assert len(compared) == 4 and not workflow.brief.get("rejected_niches")
+        assert [item["niche"] for item in compared if item["evidence_ids"]] == [
+            "drawer divider sizes"
+        ]
         assert dict(luna.seen)["research"]["sources"]
         jobs = {j.execution_snapshot["stage"]: j for j in s.scalars(select(Job))}
         # Both decisions saw research and finance, one identical package and no other opinion.
@@ -462,7 +464,7 @@ def test_cautious_luna_leads_from_an_objective_to_an_accepted_product(
         assert workflow.spent_usd == spent <= Decimal("0.25")
         assert len(requests) == s.scalar(select(func.count()).select_from(CostEntry)) == 14
         root = s.scalar(select(ResearchPortfolio))
-        assert len(root.state["candidates"]) == 1 and root.state["frontier"] == []
+        assert len(root.state["candidates"]) == 4 and root.state["frontier"] == []
         for job in s.scalars(select(Job)):
             assert job.execution_snapshot["route"]["max_output_tokens"] == LIMITS[job.agent_id][1]
         assert sorted(r["max_output_tokens"] for r in requests) == sorted(
@@ -513,19 +515,13 @@ def test_broken_sources_never_hold_the_campaign(factory, settings, monkeypatch, 
     settings = live(settings)
     luna = Luna()
     wid = start(factory, settings)
-    _, stages = run(factory, settings, wid, luna, ticks=12)
+    _, stages = run(factory, settings, wid, luna)
     with factory() as s:
         workflow = s.get(Workflow, wid)
-        # Other niches are tried without paying for a comparison of nothing, then it ends.
-        tried = ["niches", "niches-2", "niches-3"]
-        assert stages == [*tried, *LESSON], report(s, workflow)
-        assert (workflow.status, workflow.error_code) == ("stopped", "no_supported_niche")
-        first, second = (
-            {row["niche"] for row in job.result["findings"]}
-            for job in s.scalars(select(Job).order_by(Job.created_at))
-            if job.execution_snapshot["stage"] in tried[:2]
-        )
-        assert not first & second
+        # The purchase case decides; the missing sources stay visible as unknowns and risks.
+        assert workflow.status == "completed", report(s, workflow)
+        assert sorted(stages) == sorted(FULL)
+        assert dict(luna.seen)["research"]["sources"] == []
         assert {item["status"] for item in workflow.brief["search"]["log"]} == {status}
 
 
@@ -944,11 +940,14 @@ def test_a_new_campaign_does_not_repeat_an_earlier_product(
         assert dropped in brief["rejected_niches"]
 
 
-def test_a_niche_without_a_cited_source_gives_way_to_the_next_ones(factory, settings, free_sources):
+@pytest.mark.parametrize("always", [False, True])
+def test_a_niche_nobody_would_pay_for_gives_way_to_the_next_ones(
+    factory, settings, free_sources, always
+):
     settings = live(settings)
 
-    def uncited(context):
-        rows = [{**row, "evidence_ids": []} for row in findings(context)]
+    def free_is_enough(context):
+        rows = findings(context)
         return {"findings": rows, "selected_niche": rows[0]["niche"]}
 
     def findings(context):
@@ -963,16 +962,30 @@ def test_a_niche_without_a_cited_source_gives_way_to_the_next_ones(factory, sett
                 "score": None,
                 "confidence": "low",
                 "unknowns": [],
+                "purchase": {
+                    "buyer": "Makers",
+                    "occasion": "A tidy bench",
+                    "price_usd": 3,
+                    "free_alternative": "Hundreds of free files",
+                    "reason_to_pay": "Only a slightly nicer look",
+                    "against_free": "slightly_better",
+                },
             }
             for item in context["coordination"]["candidates"]
         ]
 
-    wid, luna = start(factory, settings), Luna(research=uncited)
-    _, stages = run(factory, settings, wid, luna)
+    keys = ["research", "research-2", "research-3"] if always else ["research"]
+    wid, luna = start(factory, settings), Luna(**dict.fromkeys(keys, free_is_enough))
+    _, stages = run(factory, settings, wid, luna, ticks=300)
     with factory() as s:
         workflow = s.get(Workflow, wid)
         assert stages[:3] == ["niches", "research", "niches-2"], report(s, workflow)
         assert "drawer divider sizes" in workflow.brief["rejected_niches"]
+        if always:  # No product is better than one nobody would buy.
+            assert (workflow.status, workflow.error_code) == ("stopped", "no_supported_niche")
+            assert "finance" not in stages
+        else:
+            assert workflow.status == "completed", report(s, workflow)
 
 
 @pytest.mark.parametrize(
@@ -1256,6 +1269,7 @@ def test_each_step_offers_only_its_own_fields():
     assert names["properties"]["selected_niche"] == {"type": "null"}
     category = names["$defs"]["Finding"]["properties"]["category"]
     assert category["enum"] == ["template", "utility_3d"]
+    assert names["$defs"]["Finding"]["properties"]["purchase"] == {"type": "null"}
     compare = bound(
         "market_research",
         kind="research",
@@ -1264,6 +1278,7 @@ def test_each_step_offers_only_its_own_fields():
     )
     assert compare["properties"]["selected_niche"]["anyOf"][0]["enum"] == ["one", "two"]
     assert compare["$defs"]["Finding"]["properties"]["niche"]["enum"] == ["one", "two"]
+    assert compare["$defs"]["Finding"]["properties"]["purchase"] == {"$ref": "#/$defs/PurchaseCase"}
     decision = bound("manager", kind="assessment", phase="initial_assessment")
     # Doubts have one place only, and an unreachable shape costs no tokens.
     assert decision["properties"]["blockers"]["maxItems"] == 0

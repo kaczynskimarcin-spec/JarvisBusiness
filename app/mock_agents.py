@@ -56,6 +56,15 @@ def execute(snapshot, text):
         if step == "compare_candidates":
             result["findings"].sort(key=lambda finding: -len(finding["evidence_ids"]))
             result["selected_niche"] = result["findings"][0]["niche"]
+            for finding in result["findings"]:
+                finding["purchase"] = {
+                    "buyer": "MOCK buyer",
+                    "occasion": "MOCK occasion",
+                    "price_usd": 7,
+                    "free_alternative": "MOCK: no market was observed",
+                    "reason_to_pay": "MOCK placeholder; nobody was asked",
+                    "against_free": "clearly_better",
+                }
     elif role == "financial_analyst":
         finance = context.get("finance", {})
         result = {

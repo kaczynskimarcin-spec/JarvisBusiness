@@ -140,7 +140,7 @@ def plan_production(spec):
             else None
         )
         preferred = (spec.design.preferred_adapters if spec.design else []) or (
-            selected_concept.adapters if selected_concept else spec.requirements.preferred_adapters
+            (selected_concept and selected_concept.adapters) or spec.requirements.preferred_adapters
         )
         order = policy["priorities"][category]
         ranked = []

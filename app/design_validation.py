@@ -10,7 +10,7 @@ import zipfile
 from decimal import ROUND_HALF_UP, Decimal
 from html import unescape
 
-from app.design_geometry import idle_cuts, measure_fits, thin_walls
+from app.design_geometry import covered_holes, idle_cuts, measure_fits, thin_walls
 from app.product_specs import ProductSpec
 
 
@@ -91,6 +91,10 @@ def validate_dynamic_file(name, content, raw):
                     checks["cuts_remove_material"] = not idle
                     if idle:
                         details["cuts_without_effect"] = idle
+                    covered = covered_holes(mesh, spec.design.solid)
+                    checks["holes_reachable"] = not covered
+                    if covered:
+                        details["covered_holes"] = covered
                     thin = thin_walls(mesh)
                     checks["walls_printable"] = thin is None
                     if thin:
