@@ -82,7 +82,9 @@ export function CampaignList({ workflows, request, perform, owner, busy, initial
       <button className="campaign-select" aria-pressed={id === w.id} onClick={() => setSelectedId(w.id)}>
         <strong>{displayTitle(w.brief?.title || w.title, w.provider === "mock")}</strong><small>{date(w.created_at)}</small>
       </button>
-      <span className={`cc-pill state-${w.status}`}>{label(w.status)}</span>
+      {w.status === "completed" && w.brief?.open_issues?.length
+        ? <span className="cc-pill state-failed">Produkt wadliwy</span>
+        : <span className={`cc-pill state-${w.status}`}>{label(w.status)}</span>}
       <small>{isTest(w) ? "Testowa" : "Biznesowa"}</small>
     </div>);
   return <section className="panel business-campaign-list">
