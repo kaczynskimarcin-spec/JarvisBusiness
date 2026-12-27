@@ -42,6 +42,7 @@ CASES = {
     "twist": [body("extrude", (1, 1, 30), outline=STAR, smooth=True, twist_deg=60, top_scale=0.7)],
     "flat": [body("extrude", (1, 1, 5), center=[0, 0, 0], outline=STAR)],
     "turned": [body("revolve", outline=[[9, 0], [4, 8], [4, 14], [7, 20]], smooth=True)],
+    "cup": [body("revolve", outline=[[0, 0], [9, 0], [12, 20], [10, 20], [7, 2], [0, 2]])],
     "skin": [DOT, BAR, body("hull", inputs=["dot", "bar"])],
     "ring": [DOT, body("ring", inputs=["dot"], count=6)],
     "row": [BAR, body("row", inputs=["bar"], count=3, step_mm=[3, 0, 5])],
@@ -95,16 +96,22 @@ def test_host_numbers_match_the_real_file(case):
 @pytest.mark.parametrize(
     ("nodes", "message"),
     [
-        ([body("extrude", outline=[[0, 0], [10, 10], [10, 0], [0, 10]])], "without crossing"),
-        ([body("extrude")], "outline"),
-        ([body("revolve", outline=[[5, 5], [5, 0]])], "bottom to the top"),
-        ([DOT, body("ring", inputs=["dot"], count=1)], "at least 2"),
-        ([DOT, body("row", inputs=["dot"], count=3)], "step_mm"),
+        (
+            [body("extrude", outline=[[0, 0], [10, 10], [10, 0], [0, 10]])],
+            "without crossing itself",
+        ),
+        ([body("extrude")], "needs a shape with an outline"),
+        ([body("revolve", outline=[[5, 5], [5, 5]])], "a real height"),
+        ([DOT, body("ring", inputs=["dot"])], "needs one input"),
     ],
 )
 def test_an_impossible_body_is_named_before_it_is_built(nodes, message):
-    with pytest.raises(ValidationError, match=message):
+    from app.openai_provider import validation_diagnostics
+
+    with pytest.raises(ValidationError, match=message) as failure:
         SolidDesign.model_validate({"nodes": nodes, "output": "part"})
+    # Without the rule the one paid repair would be blind.
+    assert message in validation_diagnostics(failure.value, SolidDesign)[0]["rule"]
 
 
 @pytest.mark.real_photos

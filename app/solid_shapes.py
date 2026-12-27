@@ -31,9 +31,13 @@ def outline(node):
     """The real polygon: a revolved half profile is closed to its axis by the host."""
     shape = node.shape
     points = np.array(shape.outline, dtype=float)
-    if shape.smooth:
-        points = smoothed(points, node.operation == "extrude")
+    # A side that only rises is closed to the axis; one that turns back is a hollow wall.
+    rising = node.operation == "revolve" and (np.diff(points[:, 1]) >= 0).all()
     if node.operation == "revolve":
+        points[:, 0] = np.maximum(points[:, 0], 0)
+    if shape.smooth:
+        points = smoothed(points, not rising)
+    if rising:
         points = np.vstack([[0, points[0][1]], points, [0, points[-1][1]]])
         points = points[np.insert(np.any(np.diff(points, axis=0) != 0, axis=1), 0, True)]
     return points
@@ -58,27 +62,18 @@ def crosses(points):
 
 
 def check(node):
-    """Rules a body must meet before anything is built; the texts go back to the Creator."""
-    shape, op = node.shape, node.operation
-    if op in REPEATED and (len(node.inputs) != 1 or not shape or shape.count < 2):
-        raise ValueError(f"{op} repeats exactly one input and needs shape.count of at least 2")
-    if op == "row" and not any(shape.step_mm):
-        raise ValueError("row needs shape.step_mm, the move from one copy to the next")
-    if op not in {"extrude", "revolve"}:
+    """What no host rule can repair. Plain sentences only: others never reach the model."""
+    if node.operation in REPEATED and (len(node.inputs) != 1 or not node.shape):
+        raise ValueError("Each ring or row needs one input and a shape with its count")
+    if node.operation not in {"extrude", "revolve"}:
         return
-    if not shape or len(shape.outline) < (3 if op == "extrude" else 2):
-        raise ValueError(f"{op} needs shape.outline with enough points")
-    points = np.array(shape.outline, dtype=float)
-    if op == "revolve":
-        if (points[:, 0] < 0).any() or (np.diff(points[:, 1]) < 0).any():
-            raise ValueError(
-                "A revolve outline lists [radius, height] from the bottom to the top: "
-                "no negative radius and no point lower than the one before it"
-            )
-        if points[-1][1] - points[0][1] < 0.2 or points[:, 0].max() < 0.2:
-            raise ValueError("A revolve outline needs a real height and radius")
-    elif crosses(points):
-        raise ValueError("An extrude outline must be listed around its edge without crossing")
+    if not node.shape or len(node.shape.outline) < 2:
+        raise ValueError("An extrude or revolve body needs a shape with an outline")
+    points = outline(node)
+    if (np.ptp(points, axis=0) < 0.2).any():
+        raise ValueError("An outline must have a real width and a real height")
+    if crosses(points):
+        raise ValueError("An outline must run once around its edge without crossing itself")
 
 
 def corner(node):
@@ -99,7 +94,8 @@ def body_box(node):
     points = outline(node)
     if node.operation == "revolve":
         wide = points[:, 0].max()
-        return np.array([-wide, -wide, points[0][1]]), np.array([wide, wide, points[-1][1]])
+        low, high = points[:, 1].min(), points[:, 1].max()
+        return np.array([-wide, -wide, low]), np.array([wide, wide, high])
     largest = max(1, node.shape.top_scale)
     low, high = points.min(axis=0), points.max(axis=0)
     if node.shape.twist_deg:
