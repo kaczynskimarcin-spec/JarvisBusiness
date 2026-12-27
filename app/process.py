@@ -135,10 +135,13 @@ MANAGER = Stage(
 REVIEWER = replace(MANAGER, key="reviewer", role="independent_reviewer")
 FITS = (
     "For a solid, checks.fits is required: name each real object the part must take or fit into, "
-    "with its common real size, so that the host can measure the finished file. Kinds: "
-    "through_hole, a round object passes through; blind_hole, a round object goes in from one "
-    "end; slot, a flat object or an edge goes between two walls; peg, a round end of the part goes "
-    "into an opening of this size; tab, the part has this thickness. size_mm is the size of the "
+    "with its common real size, so that the host can measure the finished file. When no source "
+    "gives a size, choose a usual one and name it as a design assumption: that is expected and is "
+    "not invented evidence, so never order a document instead of the part. Kinds: "
+    "through_hole, a round object passes through; blind_hole, a round object such as a pin or a "
+    "lid goes in from one end; slot, a flat object or an edge goes between two walls; peg, a "
+    "round end of the part goes into an opening of this size; tab, the part has this thickness. "
+    "size_mm is the size of the "
     "object itself, max_play_mm the allowed looseness (0.4 to 1 for a normal fit) and length_mm "
     "the length over which it is held. Never leave a size that decides about use to the Creator."
 )
@@ -636,6 +639,21 @@ def producible():
     }
 
 
+def niche_category(brief):
+    """The kind of product the chosen niche was compared as; the order must keep it."""
+    from app.product_engine import DEFAULT_DELIVERABLE
+
+    found = next(
+        (
+            item.get("category")
+            for item in brief.get("candidates", [])
+            if item["niche"] == brief.get("selected_niche")
+        ),
+        None,
+    )
+    return found if found in DEFAULT_DELIVERABLE else None
+
+
 def past_niches(session, workflow):
     """The host's own register of what real campaigns already chose. No agent ever receives it."""
     if workflow.provider == "mock":
@@ -686,6 +704,8 @@ def coordination(session, workflow, task):
         ]
     elif task.key in ORDERS:
         value["step"] = "product_order"
+        if category := niche_category(brief):
+            value["production"]["categories"] = [category]
     elif task.key == "questions":
         value["step"] = "review_order"
     if task.key == FINAL_ORDER.key:
@@ -1362,13 +1382,27 @@ def publish_candidates(session, workflow):
 
 
 def order_product(session, workflow, task, job, result):
-    from app.product_engine import check_ordered_functions, check_proposed_product
+    from app.product_engine import (
+        DEFAULT_DELIVERABLE,
+        check_ordered_functions,
+        check_proposed_product,
+    )
     from app.product_specs import ProductSpec
 
     if not result.get("product_order"):
         raise DomainError("product_order_required", 422)
     spec = ProductSpec.model_validate(result["product_order"])
     spec.design = None  # The Creator designs; the order only says what must be delivered.
+    if spec.design_brief and spec.requirements:
+        # The host picks the tools. One tool named for two kinds of files twice voided a good order.
+        spec.design_brief.allowed_adapters = []
+        spec.requirements.preferred_adapters, spec.requirements.max_adapters = [], 3
+        category = niche_category(workflow.brief)
+        if category and (
+            spec.requirements.category != category
+            or DEFAULT_DELIVERABLE[category] not in spec.requirements.deliverables
+        ):
+            raise DomainError("product_kind_changed", 422)
     check_proposed_product(spec, visual_review=visual_review_available(session, workflow))
     check_ordered_functions(spec)
     workflow.brief = {**workflow.brief, "product_order": spec.model_dump(mode="json")}

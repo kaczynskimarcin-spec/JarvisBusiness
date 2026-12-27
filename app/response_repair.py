@@ -12,12 +12,15 @@ PROPOSAL_HINTS = {
     "coordination.visual_review_available is false.",
     "product_functions_required": "For a solid product_order.design_brief.checks.fits must name "
     "at least one real object with its size in mm that the part takes, holds or fits into.",
+    "product_kind_changed": "Keep the kind of product this niche was chosen for: use the category "
+    "in coordination.production.categories and include its main file, for utility_3d an stl. Do "
+    "not replace a part by a document.",
     "product_order_contradictory": "An opening for an ordered object with walls on both sides does "
     "not fit into max_extents_mm. Leave max_extents_mm empty or make it clearly larger.",
     "product_order_required": "Return the complete order in product_order with requirements and "
     "a design_brief.",
     "product_requirements_unavailable": "No available tool set covers these deliverables. "
-    "Request only deliverables listed in coordination.production.",
+    "Request only deliverables listed in coordination.production and keep the product itself.",
     "product_tool_unavailable": "A chosen format has no available tool. Choose another format.",
     "quality_review_citation_invalid": "Review every product.review_contract criterion exactly "
     "once. A design_review pass must cite design:rationale and a file: reference; a file_check "

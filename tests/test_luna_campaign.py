@@ -288,6 +288,9 @@ class Luna:
         value = {key: item for key, item in value.items() if key in contract.model_fields}
         if role in {"manager", "independent_reviewer"}:
             value.update(recommendation="research_more", confidence="low", risks=DOUBTS)
+        if stage.startswith(("niches", "research")):
+            for finding in value["findings"]:
+                finding["category"] = "utility_3d"
         if stage == "order":
             value["product_order"] = PRODUCT
         if stage == "questions":
@@ -739,6 +742,63 @@ def test_a_solid_ordered_without_a_measurable_function_is_repaired(factory, sett
         assert attempts[0] is None and "checks.fits" in attempts[1]["instruction"]
 
 
+def test_the_order_keeps_the_part_and_the_host_picks_the_tools(factory, settings, free_sources):
+    """Campaign 007: a part with a leaflet was refused, so a mere document replaced it."""
+    settings, attempts = live(settings), []
+
+    def order(context):
+        attempts.append(context["coordination"])
+        kind = {"category": "document", "deliverables": ["pdf"]}
+        if len(attempts) > 1:
+            kind = {"category": "utility_3d", "deliverables": ["stl", "html"], "max_adapters": 1}
+        return {"product_order": {**PRODUCT, "requirements": kind}}
+
+    wid, requests, luna = start(factory, settings), [], Luna(order=order)
+    for _ in range(120):  # Not strict: the provider's schema would already refuse the document.
+        step(factory, settings, luna, requests)
+        with factory() as s:
+            if s.get(Workflow, wid).status != "running":
+                break
+    with factory() as s:
+        workflow = s.get(Workflow, wid)
+        assert workflow.status == "completed", report(s, workflow)
+        assert attempts[0]["production"]["categories"] == ["utility_3d"]
+        assert "not replace a part" in attempts[1]["recovery_feedback"]["instruction"]
+        assert workflow.brief["product_order"]["requirements"]["max_adapters"] == 3
+        names = {row.name for row in s.scalars(select(ArtifactFile))}
+        assert {"openscad.stl", "original-workbook.html"} <= names
+
+
+def test_a_sentence_broken_into_lines_is_still_in_the_document():
+    from app.design_validation import validate_dynamic_file
+    from app.product_recipes import _pdf
+
+    sentence = "Measure actual lid sizes and test fit and grip before specifying or using a design"
+    raw = {
+        "template": "declarative-product-v1",
+        "selection": "explicit",
+        "formats": ["pdf"],
+        "requirements": {"category": "document", "deliverables": ["pdf"]},
+        "design_brief": {
+            "goal": "Explain the measurements",
+            "customer": "Makers",
+            "checks": {"required_text": [sentence]},
+        },
+        "design": {"rationale": "Plain text is enough here"},
+    }
+    text = {"heading": "Limits", "body": "Before anything else is done, please " + sentence}
+    product = {
+        "title": "Brief",
+        "description": "About lids",
+        "sections": [text],
+        "usage_instructions": "Read it",
+        "provenance_notes": [],
+    }
+    assert validate_dynamic_file("workbook.pdf", _pdf(product), raw)["checks"]["required_text"]
+    text["body"] = "Something else"
+    assert not validate_dynamic_file("workbook.pdf", _pdf(product), raw)["checks"]["required_text"]
+
+
 def test_an_opening_larger_than_the_allowed_part_is_not_ordered():
     from app.product_engine import check_ordered_functions
     from app.product_specs import ProductSpec
@@ -794,7 +854,7 @@ def test_a_new_campaign_does_not_repeat_an_earlier_product(
                 idempotency_key="an earlier campaign",
             )
         )
-    _, stages = run(factory, settings, wid, luna, ticks=30)
+    _, stages = run(factory, settings, wid, luna, ticks=70)
     seen = dict(luna.seen)
     second = "-2" if only_repeats else ""
     assert ("niches-2" in stages) is only_repeats

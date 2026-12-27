@@ -81,6 +81,8 @@ def bind_order(output, defs, coordination):
     spec["requirements"] = {"$ref": "#/$defs/ProductRequirements"}
     spec["selection"] = choice({"auto"})
     spec["template"] = choice({"declarative-product-v1"})
+    fields(defs, "DesignBrief")["allowed_adapters"]["maxItems"] = 0  # The host picks the tools.
+    needs["preferred_adapters"]["maxItems"] = 0
     production = coordination.get("production") or {}
     if production.get("deliverables"):
         known = set(needs["deliverables"]["items"]["enum"])

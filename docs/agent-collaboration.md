@@ -94,7 +94,8 @@ Zmierzona wartość i powód wracają do Twórcy automatycznie. To ogólna zasad
 konkretnych produktów. Twórca podaje środek części (`center_mm`) albo relację (`attach`);
 współrzędne liczy host. Otwór powstaje jako wycięcie w bloku, a poprawka podaje, o ile milimetrów
 zmienić wymiar i gdzie naprawdę leżą części. Limit wymiarów nie zależy od obrócenia bryły.
-Zlecenie, w którym otwór nie mieści się w limicie, wraca do Managera.
+Zlecenie, w którym otwór nie mieści się w limicie, wraca do Managera. Zlecenie musi zachować rodzaj
+produktu wybranej niszy (część 3D nie zmieni się w dokument), a narzędzia dobiera host.
 
 Bryła musi być jednym połączonym kawałkiem (`one_piece`). Gdy nie jest, Product Creator dostaje
 w poprawce liczbę kawałków, ich położenie i odstępy zmierzone w pliku.
