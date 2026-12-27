@@ -137,10 +137,9 @@ samo uruchomienie kontenera nie autoryzuje wywołania.
 
 ## Struktura i dokumentacja
 
-Rozszerzenie współpracy agentów i migracja `0005` są wdrożone w DEV po kopii bazy
-i ograniczonych sprawdzeniach; pełna regresja jest odroczona. Nowe kampanie używają
-`adaptive`, wcześniejsze zachowują `legacy`. [Protokół](docs/agent-collaboration.md)
-opisuje ograniczenia.
+Nowe kampanie przechodzą stały proces: nisze → źródła → porównanie → finanse → oceny →
+zlecenie → produkt → jakość → akceptacja. [Opis procesu](docs/agent-collaboration.md)
+podaje warunki zatrzymania. Wcześniejsze kampanie pozostają do odczytu.
 
 `app/` — API, registry, router, budżety, approval, role, workflow, providerzy i narzędzia.
 
@@ -153,7 +152,7 @@ opisuje ograniczenia.
 - [Silnik i bezpieczeństwo](docs/stage2-engine.md)
 - [MASTERMIND: wizja, decyzje, stan i roadmapa](docs/MASTERMIND.md)
 - [Struktura projektu](docs/PROJECT_STRUCTURE.md)
-- [Adaptacyjne zadania i komunikacja](docs/agent-collaboration.md)
+- [Przebieg kampanii i współpraca agentów](docs/agent-collaboration.md)
 - [Zespół i kontrakty współpracy](docs/team-workflow.md)
 - [Status integracji](docs/integrations.md)
 - [Gotowość pierwszego rzeczywistego cyklu](docs/first-real-cycle.md)

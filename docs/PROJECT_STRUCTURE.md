@@ -7,9 +7,11 @@ app/
   agent_api.py                 API rejestrów i zespołu; istniejąca autoryzacja
   agent_schemas.py             Kontrakty silnika, konfiguracji i akceptacji
   role_inputs.py              Wejścia dziewięciu ról
-  role_contracts.py           Wyniki ról i opcjonalna współpraca
-  collaboration_contracts.py  Typy zadań, wiadomości, limity pakietów, polityka
-  collaboration.py            Graf, delegowanie, nadzór, konflikty i poprawki
+  role_contracts.py           Wyniki ról
+  process.py                  Stały proces kampanii: etapy, zlecenie, kontrola, poprawki, akceptacja
+  process_contracts.py        Wiadomości i polityka procesu
+  niche_search.py             Ograniczone, bezpłatne wyszukiwanie źródeł dla nisz
+  context_fitting.py          Skracanie opcjonalnego kontekstu do limitu trasy
   team_api.py                 Zadania, komunikacja, konflikty i doświadczenia
   team_memory.py              Trwała wspólna pamięć i odczyt PostgreSQL full-text
   learning_analysis.py        Agregaty doświadczeń, błędów, konfliktów i strategii
@@ -18,9 +20,8 @@ app/
   learning_outcomes.py        Obserwacje właściciela w istniejącym rejestrze źródeł
   learning_api.py             Raporty, akceptacje, obserwacje i rollback
   evaluations.py             Pary baseline/candidate i automatyczny scorer workera
-  mock_coordination.py        Jawny, bezpłatny fixture planowania
   workflow_schemas.py         Parametry kampanii i ograniczenia współpracy
-  workflows.py                Jeden scheduler adaptive; szablony zgodności dla zapisanych kampanii
+  workflows.py                Tworzenie kampanii, zgody i wspólny scheduler
   workflow_controls.py        Akcje dashboardu, retry/odzyskiwanie, kosz i kontrola rozliczeń
   research_engine.py          Trwały portfel hipotez i handoffy 100 → 10 → 3
   research_contracts.py       Ograniczone wejścia kampanii i sygnały rynkowe
@@ -90,9 +91,9 @@ tests/, scripts/, n8n/         Istniejąca walidacja i obsługa środowiska
 ```
 
 Granica wykonania pozostaje w `execution.py` i `queue.py`: propozycja modelu nie uruchamia
-narzędzia ani nie udziela uprawnień. `collaboration.py` działa transakcyjnie na istniejącej
+narzędzia ani nie udziela uprawnień. `process.py` działa transakcyjnie na istniejącej
 kolejce. Pełny protokół, kompatybilność i stan wdrożenia opisuje
-[adaptacyjna współpraca](agent-collaboration.md).
+[przebieg kampanii](agent-collaboration.md).
 Wizja, decyzje, stan wdrożenia i roadmapa: [MASTERMIND](MASTERMIND.md).
 
 ### Research i Learning — istniejące moduły

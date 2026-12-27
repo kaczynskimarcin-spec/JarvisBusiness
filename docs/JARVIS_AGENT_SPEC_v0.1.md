@@ -4,18 +4,18 @@
 
 Dokument przeznaczony dla zespołu projektowego i agentów AI. Opisuje cele biznesowe, odpowiedzialności, narzędzia, kontrakty danych i granice autonomii. Stanowi źródło wersjonowanych instrukcji. Silnik i dziewięć ról są wdrożone i sprawdzone z Mock Provider; aktualny zakres i ograniczenia opisuje [raport wdrożenia](acceptance-stage2-and-team.md). Akceptacja strategii nie jest akceptacją płatnego API ani dowodem wyników biznesowych. Nazwa pliku pozostaje niezmieniona dla zgodności istniejących odnośników; wersję dokumentu określa nagłówek.
 
-### Rozszerzenie współpracy w wersji 0.3
+### Stały proces kampanii (2026-12-27, gałąź `nowy-proces`)
 
-Nowe kampanie mają adaptacyjny graf typowanych zadań i zależności, dwukierunkowe
-wiadomości oraz wspólną pamięć PostgreSQL. Manager planuje, deleguje i nadzoruje;
-Reviewer zachowuje niezależne pierwsze oceny, weto, reanalizy i bezpośrednie rekomendacje
-dla właściciela. Konflikty mają najwyżej 3 rundy, a poprawki Creator ↔ Quality domyślnie
-2, najwyżej 3. Wszystkie kroki korzystają z istniejącej kolejki, limitów i akceptacji.
-Nie jest wymagana stała kolejność ról ani hierarchia komunikacji. Dotychczasowe kampanie
-zachowują tryb legacy. Publikacja, płatne wykonanie i aktywacja instrukcji nadal wymagają
-osobnych zgód; tekst zadania ani pamięć ich nie zastępują.
+Market Research sam podaje i porównuje kilka nisz i wybiera najlepszą. Financial Analyst
+liczy na oznaczonych założeniach. Manager i Reviewer oceniają niezależnie dopiero po tych
+wynikach. Manager wydaje konkretne zlecenie, Product Creator tworzy pliki, Quality je
+sprawdza i odsyła do poprawy albo przepuszcza, a Manager dokonuje końcowej akceptacji.
+Brak dowodu ceny lub płatności jest ryzykiem i nie blokuje prywatnego prototypu (decyzja
+właściciela, może się zmienić). Blokuje tylko brak potrzeby, prawa, bezpieczeństwo lub
+niewykonalność. Poprawki: domyślnie 2, najwyżej 3. Publikacja, płatne wykonanie i aktywacja
+instrukcji nadal wymagają osobnych zgód właściciela.
 
-Szczegóły: [protokół współpracy](agent-collaboration.md) i
+Szczegóły: [przebieg kampanii](agent-collaboration.md) i
 [struktura projektu](PROJECT_STRUCTURE.md). Migracja `0005` została zastosowana po kopii
 DEV i weryfikacji na izolowanej bazie. Kod wdrożono po buildzie oraz ograniczonych
 sprawdzeniach Ruff, Mock i HTTP. Pełna regresja jest odroczona; historyczne wyniki testów
@@ -222,10 +222,6 @@ Pełne kontrakty, API, testy i granice opisuje [PRODUCT_STUDIO.md](PRODUCT_STUDI
   i wycenach oczekujących zadań. Nie dzieli limitu kampanii przez liczbę kroków.
   Kwotę rezerwacji nadal wylicza router, a istniejący mechanizm blokad pilnuje limitów.
   Nowa propozycja autonomii wymaga zgody właściciela; zapisane zgody nie są rozszerzane.
-- Po maksymalnie trzech rundach sporu powstaje końcowe zadanie Managera, obejmujące
-  zastrzeżenia Reviewera. Jego wyniki pozostają niezależne i zachowane. Odrzucenie
-  lub potrzeba nowych dowodów kończy pracę jako decyzja biznesowa, bez błędu limitu
-  konfliktu. Końcowe zadanie nadal podlega limitom kroków, kosztów i czasu.
 - Nowo przygotowany pilot i brief produktu dopuszczają maksymalnie trzy rundy
   poprawek. Nie oznacza to dodatkowych wywołań poza zatwierdzonym planem pilotażu.
 

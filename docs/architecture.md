@@ -25,12 +25,12 @@ obsługuje autoryzowane harmonogramy. PostgreSQL nie ma portu hosta. Bazowy
 Compose działa w Mock; jawny override LIVE dodaje workerowi dostęp sieciowy.
 Konfiguracja runtime nie zastępuje zgody właściciela na koszt.
 
-## Jeden graf, jedna kolejka
+## Jeden proces, jedna kolejka
 
-`workflows.create_workflow` zapisuje nowe kampanie jako adaptive. Manager
-proponuje zadania, zależności, pytania i plany researchu, ale nie otrzymuje
-uprawnień do bezpośredniego wywołania providera lub shella. `collaboration`
-waliduje delegowanie i admission; `execution` tworzy niezmienny snapshot
+`process` prowadzi każdą nową kampanię przez stałą kolejność etapów opisaną w
+[przebiegu kampanii](agent-collaboration.md). Agenci oddają wyniki, ale nie dodają
+kroków ani nie wywołują bezpośrednio providera lub shella. `process` sprawdza
+warunki dopuszczenia kroku; `execution` tworzy niezmienny snapshot
 instrukcji, schematu, modelu, narzędzi, limitów i pochodzenia kampanii.
 
 `queue` atomowo claimuje zadanie z dzierżawą i fencing tokenem próby.
@@ -40,12 +40,12 @@ Awaria lokalnego narzędzia nie usuwa naliczonych tokenów providera.
 
 `controller_runtime` izoluje awarie workflow, Commerce, ewaluacji, feedbacku,
 raportowania Learning i recovery. To kontrolery nad wspólną kolejką,
-nie osobne silniki wykonania. Szablony legacy tworzą propozycje dla tego samego
-grafu. Pozostają potrzebne zapisanym kampaniom, pilotom i ich zgodom.
+nie osobne silniki wykonania. Kampanie
+starego silnika pozostają do odczytu; nie można ich wznowić.
 
 ## Kontrakty, modele i instrukcje
 
-- `role_inputs`, `role_contracts`, `collaboration_contracts`: typowane wejścia,
+- `role_inputs`, `role_contracts`, `process_contracts`: typowane wejścia,
   wyniki, wiadomości i ograniczenia dziewięciu ról.
 - `registry`, `prompt_bundle`, `prompts/`: wersjonowane instrukcje oraz oddzielne
   stałe kontraktu hosta. Przeniesienie stałej nie aktywuje promptu w bazie.
@@ -54,8 +54,8 @@ grafu. Pozostają potrzebne zapisanym kampaniom, pilotom i ich zgodom.
 - `openai_provider`, `mock_agents`: jedyne adaptery modeli, o jawnych granicach.
 
 Pierwsze biznesowe oceny Managera i Reviewera mają identyczne zamrożone dane,
-bez podglądu wzajemnych decyzji. Ograniczenia zadań, czasu, konfliktów, produktów
-i poprawek są sprawdzane przez hosta. Nowa analiza wymaga nowych dowodów.
+bez podglądu wzajemnych decyzji. Ograniczenia kroków, czasu, produktów
+i poprawek są sprawdzane przez hosta.
 
 ## Moduły biznesowe
 
@@ -97,7 +97,7 @@ kosztu nie zwalniamy i nie ponawiamy automatycznie. SDK nie wykonuje retry.
 Znany, rozliczony błąd odpowiedzi może otrzymać jedną naprawczą próbę zadania,
 wyłącznie jeśli zatwierdzony zakres autonomii to dopuszcza. Używa istniejącego
 retry/admission i tych samych limitów. Błędy API i timeout nie kwalifikują się.
-Nierozwiązywalny konflikt lub brak nowych dowodów kończy autonomiczny przebieg
+Jawna twarda przeszkoda lub brak potwierdzonej niszy kończy autonomiczny przebieg
 z raportem ograniczeń; nie tworzy decyzji właściciela potwierdzającej zatrzymanie.
 
 `workflow_controls` oblicza dostępne akcje i stosuje te same zabezpieczenia

@@ -1,10 +1,7 @@
 # Zespół i współpraca
 
-Aktualizacja źródeł 2026-12-22: nowe kampanie korzystają domyślnie z adaptacyjnego grafu
-zadań. [Protokół współpracy](agent-collaboration.md) opisuje komunikację, niezależne
-oceny, konflikty i poprawki. Migracja `0005` oraz kod są wdrożone w DEV po weryfikacji
-kopii i ograniczonym smoke; pełna regresja jest odroczona. Starsze kampanie zachowują
-kontroler legacy. Aktualny stan: [MASTERMIND](MASTERMIND.md).
+Aktualizacja 2026-12-27: kampanie mają stałą kolejność etapów. Opisuje ją
+[przebieg kampanii](agent-collaboration.md). Aktualny stan: [MASTERMIND](MASTERMIND.md).
 
 ## Zaakceptowana strategia
 
@@ -61,8 +58,8 @@ brak zmian budżetów, tras OpenAI i uprawnień. Stos DEV nie był przebudowywan
 
 Role instalowane są z `config/team.json`, wspólnej polityki `prompts/common.md`
 i osobnej szczegółowej instrukcji. Pydantic w `app/role_contracts.py` definiuje schematy
-wyników, a `agent_memories` utrwala wynik, workflow i wersję. W trybie adaptive modele
-proponują typowane zadania i wiadomości; host waliduje je przed dodaniem do kolejki.
+wyników, a `agent_memories` utrwala wynik, workflow i wersję. Kolejność
+kroków ustala host.
 W wersji MOCK nie udajemy biznesowych wyników.
 
 Każda rola ma osobny walidowany kontrakt wejścia w `app/role_inputs.py`.
@@ -85,38 +82,15 @@ historię jawnie w dedykowanym pakiecie. Ewaluacje nie zasilają kontekstu kolej
 | Performance | rzeczywiste importy i KPI; brak danych nie jest zerową sprzedażą |
 | Learning | hipoteza, pełny kandydat instrukcji, minimum 20 przypadków, ryzyka i plan oceny |
 
-## Poprzedni DAG (tryb legacy)
+## Niezależne oceny i zatrzymanie
 
-```mermaid
-flowchart TD
- R[Ekstrakcja źródeł] --> A[Analiza nisz]
- A --> F[Deterministyczna ekonomika + analityk]
- F --> M[Manager: pierwsza ocena]
- F --> V[Reviewer: niezależna pierwsza ocena]
- M --> O[Decyzja właściciela o prototypie]
- V --> O
- O --> P[Creator + oryginalny plik]
- P --> Q[QA: plik + niezależny raport]
- Q --> K[Szkic marketingu]
- K --> S[Własne wyniki i KPI]
- S --> L[Learning: kandydaci]
- L --> LV[Niezależny review propozycji]
- LV --> E[Ewaluacja baseline/candidate]
- E --> OA[Osobna decyzja o aktywacji / rollback]
-```
+Manager i Reviewer mają identyczne pakiety źródeł, researchu i obliczeń; Reviewer nie
+otrzymuje rekomendacji Managera. Etapy mają unikalność `(workflow_id, stage)`, zadania są
+idempotentne, a liczba etapów i deadline ograniczone. Pauza blokuje nowe claimy; aktualny
+krok może się zakończyć. Stop blokuje kolejne efekty, ale nie cofa zapytania już przyjętego
+przez zewnętrzne API. Usterka lub niezaliczony test pliku uniemożliwia akceptację produktu.
 
-Manager i Reviewer mają identyczne bajtowo pakiety źródeł, researchu i obliczeń.
-Pierwszy Reviewer nie otrzymuje rekomendacji Managera. W trybie legacy wyjście modelu nie dodaje
-nowych węzłów DAG. Etapy mają unikalność `(workflow_id, stage)`, zadania są idempotentne,
-liczba etapów i deadline są ograniczone. Pauza blokuje nowe claimy workflow; aktualny
-ograniczony krok może się zakończyć. Stop żąda zakończenia procesu i blokuje kolejne
-efekty; nie cofa zapytania już przyjętego przez zewnętrzne API.
-
-Brak akceptacji nie tworzy produktu. Krytyczna usterka lub niezaliczony test pliku
-blokuje marketing. Marketing pozostaje szkicem nawet po pass. Wyniki mock są jawnie
-oznaczone w pamięci, artefakcie i odpowiedzi. Performance bez importów zwraca no_data.
-
-Codzienny/cotygodniowy cel `research` kończy się po pięciu etapach i nie tworzy produktu.
+Codzienny/cotygodniowy cel `research` kończy się po ocenach i nie tworzy produktu.
 Miesięczny cel `strategy` analizuje performance, historię wykonań i propozycje, z osobnym
 Reviewerem. Oba szablony są nieaktywne i wymagają autoryzacji oraz budżetu.
 
