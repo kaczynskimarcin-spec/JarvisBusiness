@@ -192,6 +192,12 @@ def check_ordered_functions(spec):
     solid = needs and (needs.category == "utility_3d" or SOLID_FILES & set(needs.deliverables))
     if solid and spec.design_brief and not spec.design_brief.checks.fits:
         raise DomainError("product_functions_required", 422)
+    checks = spec.design_brief.checks if spec.design_brief else None
+    if solid and checks and checks.max_extents_mm:
+        for fit in checks.fits:
+            walls = 0 if fit.kind in {"peg", "tab"} else 2.4  # The thinnest two printable walls.
+            if fit.size_mm + walls > max(checks.max_extents_mm):
+                raise DomainError("product_order_contradictory", 422)
 
 
 def check_proposed_product(spec, *, visual_review):

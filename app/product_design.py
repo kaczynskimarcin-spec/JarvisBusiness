@@ -121,6 +121,8 @@ class SolidNode(StrictModel):
         default_factory=lambda: [0, 0, 0], min_length=3, max_length=3
     )
     attach: Attachment | None = None
+    # The middle of the body; the compilers' own position_mm is then calculated by the host.
+    center_mm: list[Number] | None = Field(default=None, min_length=3, max_length=3)
 
 
 class SolidDesign(StrictModel):
@@ -144,7 +146,7 @@ class SolidDesign(StrictModel):
                 raise ValueError("Solid expression depth exceeded")
         if self.output not in depths:
             raise ValueError("Missing solid output")
-        if any(node.attach for node in self.nodes):
+        if any(node.attach or node.center_mm is not None for node in self.nodes):
             from app.design_geometry import place
 
             place(self.nodes)

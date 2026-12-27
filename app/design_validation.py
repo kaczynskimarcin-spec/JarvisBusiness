@@ -65,13 +65,16 @@ def validate_dynamic_file(name, content, raw):
                 checks.update(
                     watertight=bool(mesh.is_watertight), winding=bool(mesh.is_winding_consistent)
                 )
+            # An order limits the size of the part, not the way the Creator turns it.
             if acceptance.min_extents_mm:
                 checks["minimum_extents"] = all(
-                    a + 0.1 >= b for a, b in zip(extents, acceptance.min_extents_mm, strict=True)
+                    a + 0.1 >= b
+                    for a, b in zip(sorted(extents), sorted(acceptance.min_extents_mm), strict=True)
                 )
             if acceptance.max_extents_mm:
                 checks["maximum_extents"] = all(
-                    a <= b + 0.1 for a, b in zip(extents, acceptance.max_extents_mm, strict=True)
+                    a <= b + 0.1
+                    for a, b in zip(sorted(extents), sorted(acceptance.max_extents_mm), strict=True)
                 )
             details = {
                 "dimensions_mm": extents,

@@ -57,6 +57,11 @@ def place(nodes):
             low = lows.max(axis=0) if inner else lows.min(axis=0)
             high = highs.min(axis=0) if inner else highs.max(axis=0)
             high = np.maximum(low, high)
+        if node.center_mm is not None and not node.attach:
+            middle = np.zeros(3)
+            if node.operation in PRIMITIVES:  # A group only joins parts that are already placed.
+                middle = node.center_mm - rotation(node.rotation_deg) @ ((low + high) / 2)
+            node.position_mm = [round(float(value), 4) + 0.0 for value in middle]
         if node.attach:
             node.position_mm = [0.0, 0.0, 0.0]
             own = moved_box(low, high, node)
@@ -97,6 +102,21 @@ def contains(nodes, key, points):
         else:
             result = result & (inside if node.operation == "intersection" else ~inside)
     return result
+
+
+def described(design):
+    """A stored design for its next correction: real from-to ranges instead of raw positions."""
+    from app.product_design import SolidDesign
+
+    if not (design or {}).get("solid"):
+        return design
+    solid = SolidDesign.model_validate(design["solid"])
+    boxes = place(solid.nodes)
+    nodes = [
+        {**node.model_dump(exclude={"position_mm"}), "real_range": bounds(boxes[node.id])}
+        for node in solid.nodes
+    ]
+    return {**design, "solid": {**design["solid"], "nodes": nodes}}
 
 
 def bounds(box):
@@ -145,6 +165,15 @@ def output_matrix(nodes, output, key):
             turn = rotation(node.rotation_deg)
             return turn @ found[0], turn @ found[1] + node.position_mm
     return None
+
+
+def fit_centers(solid, location):
+    """The stated place, then its usual misreadings; only the file decides whether one is right."""
+    result = [fit_center(solid, location)]
+    if location.node and any(location.center_mm):
+        for other in ({"center_mm": [0, 0, 0]}, {"node": None}):
+            result.append(fit_center(solid, location.model_copy(update=other)))
+    return result
 
 
 def fit_center(solid, location):
@@ -215,6 +244,13 @@ def number(value):
     return round(float(value), 2) if math.isfinite(value) else None
 
 
+def change(real, wanted, what):
+    if not math.isfinite(real):
+        return ""
+    word = "larger" if wanted > real else "smaller"
+    return f": it is {real:.1f} mm, so make {what} {abs(wanted - real):.1f} mm {word}"
+
+
 def measure_round(probe, center, axis, fit, inside):
     """A round object passes or sits inside (hole), or the part itself is round (peg)."""
     along, (u, v) = np.eye(3)[axis], across(axis)
@@ -263,7 +299,9 @@ def measure_round(probe, center, axis, fit, inside):
     sized = [low <= width <= high for width in widths]
     gripped = [share >= (0.45 if inside else 0.95) for share in held]
     if not sized[middle]:
-        return measured, f"the diameter must be {low:.1f} to {high:.1f} mm"
+        return measured, f"the diameter must be {low:.1f} to {high:.1f} mm" + change(
+            widths[middle], (low + high) / 2, "the round opening or end"
+        )
     if not gripped[middle]:
         return measured, "the walls surround too little of the object to hold it"
     if not all(sized) or not all(gripped):
@@ -311,7 +349,9 @@ def measure_flat(probe, center, axis, fit, inside):
     if not math.isfinite(middle):
         return measured, "there is no wall on both sides of this place"
     if not low <= middle <= high:
-        return measured, f"{name[:-3]} must be {low:.1f} to {high:.1f} mm"
+        return measured, f"{name[:-3]} must be {low:.1f} to {high:.1f} mm" + change(
+            middle, (low + high) / 2, "the free gap" if inside else "the material"
+        )
     if max(fitting) < STATIONS:
         return measured, f"the right {name[:-3]} is shorter than {fit.length_mm:g} mm"
     if inside and not entries:
@@ -334,13 +374,19 @@ def measure_fits(mesh, design, fits):
         if not location:
             problem = "design.fit_locations does not say where this function is"
         else:
-            measure = measure_round if fit.kind in {"through_hole", "blind_hole", "peg"} else None
-            row["measured"], problem = (measure or measure_flat)(
-                probe,
-                fit_center(design.solid, location),
-                AXES[location.axis],
-                fit,
-                fit.kind in {"through_hole", "blind_hole", "slot"},
+            measure = (
+                measure_round if fit.kind in {"through_hole", "blind_hole", "peg"} else measure_flat
             )
+            found = [
+                measure(
+                    probe,
+                    center,
+                    AXES[location.axis],
+                    fit,
+                    fit.kind in {"through_hole", "blind_hole", "slot"},
+                )
+                for center in fit_centers(design.solid, location)
+            ]
+            row["measured"], problem = next((item for item in found if not item[1]), found[0])
         rows.append({**row, "passed": problem is None, **({"problem": problem} if problem else {})})
     return rows

@@ -180,6 +180,50 @@ def test_sides_are_calculated_from_the_real_boxes(side, expected):
     assert solid.nodes[1].position_mm == expected
 
 
+def measured_design(nodes, fits, places):
+    """The ideal union of campaign parts as one mesh is enough to measure a gap between boxes."""
+    solid = SolidDesign.model_validate({"nodes": nodes, "output": nodes[-1]["id"]})
+    meshes = [
+        block(
+            *item.size_mm, [(a + b) / 2 for a, b in zip(*place(solid.nodes)[item.id], strict=True)]
+        )
+        for item in solid.nodes
+        if item.operation == "box"
+    ]
+    value = ProductDesign(rationale="Measured parts of a clip", solid=solid, fit_locations=places)
+    return measure_fits(trimesh.util.concatenate(meshes), value, fits)[0]
+
+
+def test_the_gap_of_campaign_006_says_exactly_what_to_change():
+    """Three corrections kept forgetting the thickness of the arms."""
+    nodes = [
+        node("upper", size=(30, 18, 4), center_mm=[0, 0, 12.7]),
+        node("lower", size=(30, 18, 4), center_mm=[0, 0, -12.7]),
+        node("web", size=(30, 4, 25), center_mm=[0, 7, 0]),
+        group("clip", "union", "upper", "lower", "web"),
+    ]
+    edge = fit("slot", 25, length=18, play=0.8)
+    # The place was given twice, once as a node and once in final coordinates.
+    where = [{"fit": "use", "node": "clip", "center_mm": [0, -3, 0], "axis": "z"}]
+    result = measured_design(nodes, [edge], where)
+    assert result["measured"]["gap_mm"] == 21.4
+    assert "make the free gap 4.0 mm larger" in result["problem"]
+    nodes[0]["center_mm"][2], nodes[1]["center_mm"][2] = 14.7, -14.7
+    assert measured_design(nodes, [edge], where)["passed"]
+
+
+@pytest.mark.parametrize("turn", [(0, 0, 0), (90, 0, 0), (0, 90, 0), (30, 40, 50)])
+@pytest.mark.parametrize("shape", ["box", "cylinder", "cone", "sphere"])
+def test_a_body_stands_where_its_middle_was_ordered(shape, turn):
+    size = (8, 8, 8) if shape != "box" else (4, 6, 8)
+    nodes = [node("part", shape, size, turn=turn, center_mm=[3, -2, 11])]
+    solid = SolidDesign.model_validate({"nodes": nodes, "output": "part"})
+    if shape != "cone" or turn != (30, 40, 50):  # A tilted cone's box is not symmetric.
+        low, high = place(solid.nodes)["part"]
+        assert (low + high) / 2 == pytest.approx([3, -2, 11], abs=1e-3)
+    assert SolidDesign.model_validate(solid.model_dump()) == solid
+
+
 def test_a_place_named_by_its_node_follows_the_groups_around_it():
     """The cut reaches out of the plate; its function is only inside the plate."""
     nodes = [

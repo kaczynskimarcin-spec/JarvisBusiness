@@ -90,6 +90,10 @@ def bind_order(output, defs, coordination):
 
 def bind_fit_locations(defs, order):
     """The Creator names one place for every ordered function, and only for those."""
+    if node := fields(defs, "SolidNode"):
+        node.pop("position_mm", None)  # Calculated by the host from attach or center_mm.
+        required = defs["SolidNode"].get("required", [])
+        defs["SolidNode"]["required"] = [key for key in required if key != "position_mm"]
     design, place = fields(defs, "ProductDesign"), fields(defs, "FitLocation")
     if not design or not place:
         return
