@@ -191,7 +191,7 @@ UX/UI i pełna regresja pozostają na końcu.
 
 Endpoint performance zachowuje listowy wynik jobów i dodaje feedback_id. Learning
 uruchamia się po Performance, a osobny Reviewer po Learning. Trace raportu obejmuje
-decyzje/wersje produktu/QA/koszty; commerce_source_id pozwala użyć tej samej obserwacji
-w eksperymencie Learning bez drugiego importu metryk. Brak danych nie daje potwierdzonego
+decyzje/wersje produktu/QA/koszty; commerce_source_id wskazuje zapisaną obserwację
+sprzedaży. Brak danych nie daje potwierdzonego
 zysku ani poprawy strategii. Zgody na wydatki i publikację pozostają obowiązkowe.
-Nie uruchomiono tej ścieżki, testów, buildów ani API. [Szczegóły](LEARNING_LOOP.md).
+Nie uruchomiono tej ścieżki, testów, buildów ani API.

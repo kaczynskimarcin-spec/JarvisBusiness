@@ -15,19 +15,16 @@ app/
   team_api.py                 Zadania, komunikacja, konflikty i doświadczenia
   team_memory.py              Trwała wspólna pamięć i odczyt PostgreSQL full-text
   learning_analysis.py        Agregaty doświadczeń, błędów, konfliktów i strategii
-  learning_contracts.py       Wnioski, mierzalne kryteria i obserwacje biznesowe
-  learning_memory.py          Indeksy wniosków, niezależny review, zgody i wycofanie
-  learning_outcomes.py        Obserwacje właściciela w istniejącym rejestrze źródeł
-  learning_api.py             Raporty, akceptacje, obserwacje i rollback
-  evaluations.py             Pary baseline/candidate i automatyczny scorer workera
+  learning_contracts.py       Wnioski i ocena zakończonej kampanii
+  learning_memory.py          Zapis wniosków, niezależna kontrola, zgoda i wycofanie
+  learning_api.py             Raport zespołu i decyzje o wnioskach
   workflow_schemas.py         Parametry kampanii i ograniczenia współpracy
   workflows.py                Tworzenie kampanii, zgody i wspólny scheduler
   workflow_controls.py        Akcje dashboardu, retry/odzyskiwanie, kosz i kontrola rozliczeń
-  research_engine.py          Trwały portfel hipotez i handoffy 100 → 10 → 3
+  research_engine.py          Zakres kampanii i kontekst źródeł dla agentów
   research_contracts.py       Ograniczone wejścia kampanii i sygnały rynkowe
   research_sources.py         Rejestr adapterów, cache i backoff PostgreSQL
   market_intelligence.py      Triage dowodów, analiza konkurencji/trendów i ranking
-  research_api.py             Autoryzowane operacje portfela i kontynuacja harmonogramu
   commerce_contracts.py       Oferty, opłaty, zgody i kanoniczne raporty sprzedaży
   commerce_adapters.py        Lokalne buildery Etsy/Gumroad/Payhip; bez aktywnych kont
   commerce_pricing.py         Ceny i marże przez istniejący kalkulator finansowy
@@ -86,8 +83,9 @@ frontend/                     Istniejący React/TypeScript, interfejs Command OS
   src/BusinessViews.tsx       Kampanie, research i decyzje
   src/command-os.css          Wzorzec Command OS; style tylko zalogowanej aplikacji
   src/login.css               Osobny ekran logowania, bez zmian
-docs/                         Specyfikacja, architektura i historyczne odbiory
-tests/, scripts/, n8n/         Istniejąca walidacja i obsługa środowiska
+docs/                         Specyfikacja, architektura i obsługa
+tests/, scripts/              Testy i obsługa środowiska
+requirements/, docker/        Zależności i start bazy
 ```
 
 Granica wykonania pozostaje w `execution.py` i `queue.py`: propozycja modelu nie uruchamia
@@ -105,12 +103,4 @@ Wizja, decyzje, stan wdrożenia i roadmapa: [MASTERMIND](MASTERMIND.md).
   repozytoria i porównywalne miary uwagi; wspólny cache i backoff PostgreSQL.
 - app/market_intelligence.py — kotwice zapytań, aktualność, wieloźródłowa weryfikacja,
   oddzielenie wzmianki cenowej od oferty/sprzedaży.
-- docs/RESEARCH_EVIDENCE.md — kontrakty i ograniczenia dowodów.
-
-
 - app/commerce_feedback.py — zależny przebieg Performance/Learning/Reviewer i trace decyzji.
-- app/learning_changes.py — wersje konfiguracji w istniejącej pamięci, ograniczone pilotaże,
-  hostowe pomiary, aktywacja i rollback przez istniejące zgody.
-- app/learning_review.py — finalne niezależne review dowodów dla promptów i konfiguracji.
-- app/learning_outcomes.py — przypisanie kanonicznego raportu Commerce do eksperymentu.
-- docs/LEARNING_LOOP.md — zakres wykonawczy, endpointy i ograniczenia.

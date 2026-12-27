@@ -12,7 +12,7 @@ RUN sed -i 's|http://deb.debian.org|https://deb.debian.org|g' /etc/apt/sources.l
     && apt-get update && apt-get install -y --no-install-recommends \
     blender openscad libgl1 libglib2.0-0 \
     && rm -rf /var/lib/apt/lists/*
-COPY requirements.txt ./
+COPY requirements/requirements.txt ./
 RUN pip install --no-cache-dir --require-hashes -r requirements.txt \
     && groupadd --gid 10001 jarvis && useradd --uid 10001 --gid jarvis --no-create-home jarvis
 RUN apt-get update && apt-get install -y --no-install-recommends python3-numpy \
@@ -28,7 +28,7 @@ CMD ["uvicorn", "app.main:create_app", "--factory", "--host", "0.0.0.0", "--port
 
 FROM base AS test
 USER root
-COPY requirements-dev.txt ./
+COPY requirements/requirements-dev.txt ./
 RUN pip install --no-cache-dir --require-hashes -r requirements-dev.txt
 COPY tests ./tests
 COPY scripts ./scripts

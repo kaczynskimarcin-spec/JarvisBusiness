@@ -1,8 +1,6 @@
 # Przebieg kampanii i współpraca agentów
 
 Stan: 2026-12-27, wdrożony w DEV na 8100. Schemat bazy bez zmian: `0009`.
-Poprzedni, adaptacyjny graf z delegowaniem i rundami konfliktów opisuje
-[wersja historyczna](history/agent-collaboration_2026-12-26.md); jego kod usunięto.
 
 ## Stały proces
 
@@ -50,7 +48,7 @@ Learning, a potem Reviewera. Dopiero wtedy kampania dostaje swój końcowy statu
 - Oba kroki zużywają ten sam limit kosztu i kroków. Pełna kampania z trzema poprawkami
   i Learningiem to 17–19 kroków; formularz proponuje 20.
 - Wnioski trafiają do agentów następnych kampanii dopiero po pozytywnej kontroli Reviewera
-  i zatwierdzeniu przez właściciela. Bez sprzedaży dotyczą tylko przebiegu pracy.
+  i zatwierdzeniu przez właściciela (Konfiguracja → Wnioski i rozwój). Bez sprzedaży dotyczą tylko przebiegu pracy.
 
 ## Wyszukiwanie źródeł
 

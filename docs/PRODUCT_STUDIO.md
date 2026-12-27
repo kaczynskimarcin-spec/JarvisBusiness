@@ -2,7 +2,6 @@
 
 Naprawa natywnej produkcji 2026-12-25: wyłączone audio Blendera, systemowy NumPy
 dla jego interpretera, eksport i techniczna walidacja GLB obok STL/BLEND/PNG.
-Aktualny odbiór i ograniczenia: [Natywna produkcja](NATIVE_PRODUCTION.md).
 
 ## Dynamiczny Product Engine
 
@@ -11,8 +10,7 @@ kompozycję brył, kolumn/formuł i grafiki oraz niezależną walidację zależn
 Poprawki korzystają z istniejącego workflow i budżetów. Przygotowano multimodalne QA
 z obrazami zapisanych artefaktów, lecz vision_policy pozostaje wyłączony bez owner quote.
 Kontrole formatów nie potwierdzają jakości biznesowej lub fizycznej przydatności.
-Poniższy opis receptury legacy nie ogranicza ścieżki deklaratywnej. [Kontrakt i granice](DYNAMIC_PRODUCTS.md),
-[aktualny plan](MASTERMIND.md).
+Poniższy opis receptury legacy nie ogranicza ścieżki deklaratywnej. [Aktualny plan](MASTERMIND.md).
 
 ## Zakres
 
@@ -133,11 +131,6 @@ Testy wymagają rzeczywistych Blender/OpenSCAD/CadQuery w obrazie; nie pomijają
 testów geometrii. Zestaw obejmuje generowanie, walidację, uszkodzone pliki, uprawnienia,
 idempotencję, fencing, autoryzację, wygasanie/odrzucanie akceptacji i integralność downloadów.
 
-`python scripts/test_n8n_product.py` wykonuje eksportowany, bezpieczny workflow w nowym
-kontenerze n8n 3.6.8 z `--network none`. Nie łączy się z bazą ani instancją DEV n8n,
-nie aktywuje workflow i nie wykonuje wywołań API. Test CLI nie oznacza aktywacji harmonogramu.
-W CI `--host-generator` tworzy ten sam JSON przed budową obrazu aplikacji; po teście
-usuwa się wyłącznie obraz n8n z tymczasowego runnera, aby zmieścić zależności CAD na dysku.
 Testy Playwright `products.spec.ts` sprawdzają proces w desktopie i telefonie na izolowanym
 backendzie Mock, w tym rzeczywiste pobieranie PNG/ZIP, podglądy, QA i decyzję właściciela.
 
