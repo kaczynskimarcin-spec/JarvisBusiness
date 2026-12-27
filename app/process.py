@@ -113,9 +113,10 @@ RESEARCH = Stage(
     "finding per niche, best first: the need, competition, visible prices, any sign that people "
     "pay, and what is unknown. Fill purchase for every niche as a critical shopper: who buys it "
     "and when, a plausible price (an assumption unless a source shows it), the best free or cheap "
-    "alternative, and what this buyer would really pay for. against_free is clearly_better only "
-    "when that buyer would still pay after seeing the free alternative; a nicer look or a better "
-    "fit counts only when this buyer cares about exactly that. Set selected_niche to the niche "
+    "alternative, and what this buyer would really pay for. against_free compares the product "
+    "itself with that alternative through the eyes of this buyer; missing proof belongs in "
+    "unknowns and does not lower it. Use same_or_worse when the free one does the same job and "
+    "looks as good to this buyer. Set selected_niche to the niche "
     "with the strongest purchase case for one small, original product that "
     "coordination.production can make. In evidence_ids cite only sources "
     "that describe this very need or an existing solution to it; the later steps see nothing "
@@ -1410,10 +1411,12 @@ def select_niche(session, workflow, result):
 
 
 def worth_paying(findings):
-    """A missing proof of payment is a risk; no reason to pay at all is a wrong product."""
-    return any(
-        (item.get("purchase") or {}).get("against_free") == "clearly_better" for item in findings
-    )
+    """A missing proof of payment is a risk; no reason to pay at all is a wrong product.
+
+    Campaign 012 ended without a product because a cautious model never says clearly_better.
+    """
+    better = {"clearly_better", "slightly_better"}
+    return any((item.get("purchase") or {}).get("against_free") in better for item in findings)
 
 
 def publish_candidates(session, workflow):

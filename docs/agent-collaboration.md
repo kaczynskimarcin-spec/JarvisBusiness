@@ -70,8 +70,7 @@ właściciela. Kartotekę zrobionych nisz prowadzi host (`past_niches`: wybrane 
 Agent jej nie dostaje; podobna propozycja odpada przed wyszukiwaniem.
 Darmowe serwisy obejmują mało tematów, więc źródło wzmacnia niszę, ale jego brak jest ryzykiem.
 O wyborze decyduje `purchase`: kupujący, okazja, cena, darmowy odpowiednik i powód zapłaty.
-Host przyjmuje niszę tylko z oceną `clearly_better` wobec darmowego odpowiednika; inaczej
-zespół szuka dalej. To osąd agenta, a nie dowód sprzedaży. Manager i Reviewer sprawdzają go osobno.
+Host odrzuca niszę z oceną `same_or_worse` wobec darmowego odpowiednika i zespół szuka dalej. To osąd agenta, a nie dowód sprzedaży. Manager i Reviewer sprawdzają go osobno.
 Nisz podanych przez właściciela ta zasada nie odrzuca. Dalej idą tylko wskazane źródła.
 
 ## Co blokuje, a co jest tylko ryzykiem

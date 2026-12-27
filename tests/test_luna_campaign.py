@@ -985,6 +985,8 @@ def test_a_new_campaign_does_not_repeat_an_earlier_product(
 def test_a_niche_nobody_would_pay_for_gives_way_to_the_next_ones(
     factory, settings, free_sources, always
 ):
+    from app.process import worth_paying
+
     settings = live(settings)
 
     def free_is_enough(context):
@@ -1009,7 +1011,7 @@ def test_a_niche_nobody_would_pay_for_gives_way_to_the_next_ones(
                     "price_usd": 3,
                     "free_alternative": "Hundreds of free files",
                     "reason_to_pay": "Only a slightly nicer look",
-                    "against_free": "slightly_better",
+                    "against_free": "same_or_worse",
                 },
             }
             for item in context["coordination"]["candidates"]
@@ -1022,6 +1024,7 @@ def test_a_niche_nobody_would_pay_for_gives_way_to_the_next_ones(
         workflow = s.get(Workflow, wid)
         assert stages[:3] == ["niches", "research", "niches-2"], report(s, workflow)
         assert "drawer divider sizes" in workflow.brief["rejected_niches"]
+        assert worth_paying([{"purchase": {"against_free": "slightly_better"}}])
         if always:  # No product is better than one nobody would buy.
             assert (workflow.status, workflow.error_code) == ("stopped", "no_supported_niche")
             assert "finance" not in stages
