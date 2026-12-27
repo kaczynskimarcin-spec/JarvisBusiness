@@ -67,8 +67,6 @@ def test_snapshot_auth_empty_truth_and_no_secret_settings(factory, pg_engine, se
         assert data["metrics"]["jobs"] == 0
         assert data["metrics"]["average_duration_seconds"] is None
         assert data["infrastructure"]["worker"] == "unknown"
-        assert data["infrastructure"]["n8n"] == "not_monitored"
-        assert data["campaign"]["screened"] == data["campaign"]["products"] == 0
         assert "never-expose-this-fixture" not in result.text
         assert client.get("/v1/command-center/agents/missing", headers=headers).status_code == 404
         detail = client.get("/v1/command-center/agents/manager", headers=headers).json()

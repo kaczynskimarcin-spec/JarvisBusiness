@@ -1,5 +1,4 @@
 import json
-from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import httpx2
@@ -10,10 +9,6 @@ from pydantic import SecretStr
 from app.agent_schemas import AgentJobCreate
 from app.bootstrap import seed
 from app.budget import usage_cost
-from app.campaign import (
-    load_campaign,
-    review_sources,
-)
 from app.errors import DomainError
 from app.execution import enqueue_agent
 from app.main import create_app
@@ -168,30 +163,6 @@ def test_public_source_hosts_and_backoff_are_enforced():
         provider.stackexchange("test", "arbitrary-host")
 
 
-def test_campaign_rejects_ambiguous_search_noise_without_claiming_relevance():
-    _, candidates = load_campaign()
-    candidate = next(c for c in candidates if c["query"] == "raw")
-    rows = [
-        {
-            "id": "noise",
-            "niche": candidate["niche"],
-            "title": "NSA shares raw intelligence",
-            "url": "https://news.ycombinator.com/item?id=1",
-            "evidence_type": "public_discussion",
-        },
-        {
-            "id": "context",
-            "niche": candidate["niche"],
-            "title": "RAW camera image workflow",
-            "url": "https://news.ycombinator.com/item?id=2",
-            "evidence_type": "public_discussion",
-        },
-    ]
-    eligible, excluded = review_sources(candidates, rows)
-    assert [r["id"] for r in eligible] == ["context"]
-    assert excluded == [{"id": "noise", "reason": "title_or_domain_context_mismatch"}]
-
-
 @pytest.mark.integration
 def test_paid_research_excludes_simulated_and_untagged_memory(factory, settings):
     paid = settings.model_copy(update={"mode": "APPROVAL_REQUIRED", "api_budget": Decimal(2)})
@@ -233,52 +204,6 @@ def test_paid_research_excludes_simulated_and_untagged_memory(factory, settings)
         memory = json.loads(job.payload["text"])["agent_memory"]
         assert len(memory) == 1
         assert json.loads(memory[0]["result_excerpt"])["marker"] == "observed"
-
-
-@pytest.mark.integration
-def test_campaign_dashboard_pairs_only_the_latest_openai_attempt(factory, pg_engine, settings):
-    campaign, _ = load_campaign()
-    paid = settings.model_copy(update={"mode": "APPROVAL_REQUIRED", "api_budget": Decimal(2)})
-    expected_ids = []
-    with factory.begin() as s:
-        seed(s)
-        for role in ("manager", "independent-reviewer"):
-            s.get(Agent, role).task_limit_usd = Decimal(2)
-            s.get(ModelRoute, role + ".test.openai.3").enabled = True
-        for index, (attempt, agent_id, phase, provider) in enumerate(
-            [
-                ("old", "manager", "manager", "openai"),
-                ("new", "manager", "manager", "openai"),
-                ("new", "independent-reviewer", "reviewer", "openai"),
-                ("mock", "manager", "manager", "mock"),
-            ]
-        ):
-            job, _ = enqueue_agent(
-                s,
-                AgentJobCreate(
-                    agent_id=agent_id,
-                    provider=provider,
-                    complexity=3,
-                    text="{}",
-                    max_cost_usd=Decimal(2),
-                    stage=f"{campaign['id']}:{phase}:0",
-                ),
-                f"campaign:{attempt}:{phase}:0",
-                paid,
-            )
-            job.created_at = datetime(2026, 12, 21, tzinfo=UTC) + timedelta(seconds=index)
-            if attempt == "new":
-                expected_ids.append(str(job.id))
-    with TestClient(create_app(paid, pg_engine)) as client:
-        response = client.get(
-            "/v1/research/campaign",
-            headers={"Authorization": "Bearer " + settings.api_token.get_secret_value()},
-        )
-    assert response.status_code == 200
-    result = response.json()
-    assert [j["id"] for j in result["jobs"]] == expected_ids
-    assert result["independent_first_inputs_equal"] is True
-    assert result["manager"] is None and result["reviewer"] is None
 
 
 @pytest.mark.integration

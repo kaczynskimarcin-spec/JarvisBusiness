@@ -1,6 +1,5 @@
 """Deterministic evidence triage. Priority scores are hypotheses, never sales estimates."""
 
-import hashlib
 import json
 import re
 from collections import defaultdict
@@ -62,40 +61,6 @@ def hypothesis_terms(niche):
     return list(
         dict.fromkeys(term for term in re.findall(r"[a-z0-9]{3,}", niche) if term not in STOP_WORDS)
     )[:6]
-
-
-def relevant_to(candidate, source):
-    terms = set(hypothesis_terms(candidate["niche"]))
-    text = normalize(source.title + " " + source.excerpt)
-    return bool(terms) and sum(
-        term in set(re.findall(r"[a-z0-9]+", text)) for term in terms
-    ) >= min(3, max(1, (len(terms) + 1) // 2))
-
-
-def niche_key(title):
-    # Lexical clustering is transparent; it does not claim semantic equivalence.
-    text = normalize(re.sub(r"\[(?:closed|duplicate)\]", "", title, flags=re.I))
-    text = re.sub(r"[^\w\s]", " ", text)
-    return " ".join(text.split())[:128]
-
-
-def candidate_from_source(source, category, *, exploration=False):
-    has_need = any(
-        signal["kind"] in {"need", "willingness_to_pay"} for signal in signals_for(source)
-    )
-    if not has_need and not exploration:
-        return None
-    key = niche_key(source.title)
-    if len(key) < 3:
-        return None
-    return {
-        "id": hashlib.sha256(key.encode()).hexdigest()[:24],
-        "niche": key,
-        "category": category,
-        "evidence_ids": [str(source.id)],
-        "state": "hypothesis" if has_need else "unqualified_observation",
-        "customer_segment": "not_established",
-    }
 
 
 def unique_evidence(rows):

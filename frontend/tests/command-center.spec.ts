@@ -45,10 +45,8 @@ test("command center: all nine agents, tabs, navigation and no historical animat
   await page
     .getByRole("button", { name: "＋ Nowa kampania", exact: true })
     .click();
-  await expect(
-    page.getByRole("dialog", { name: "Nowa kampania Mock" }),
-  ).toBeVisible();
-  await page.getByRole("button", { name: "Anuluj", exact: true }).click();
+  await expect(page.locator("header h1")).toHaveText("Kampanie");
+  await openSection(page, "Centrum operacyjne");
   expect(
     await page.evaluate(
       () => document.documentElement.scrollWidth <= innerWidth + 1,
@@ -97,18 +95,22 @@ test("command center: a campaign without evidence starts on request and waits fo
 }) => {
   test.skip(!token || !owner, "Requires isolated Mock caller and owner tokens");
   test.setTimeout(120000);
-  await login(page, true);
   const title = `Przebieg ${test.info().project.name} ${Date.now()}`;
-  await page
-    .getByRole("button", { name: "＋ Nowa kampania", exact: true })
-    .click();
-  await page.getByLabel("Nazwa kampanii Mock").fill(title);
-  await page
-    .getByRole("dialog", { name: "Nowa kampania Mock" })
-    .getByRole("button", { name: "Utwórz wersję roboczą" })
-    .click();
-  const panel = page.locator(".process-panel");
-  await panel.getByText("Proces i niezależne oceny").click();
+  const draft = await (
+    await page.request.post("/v1/workflows", {
+      headers: { ...headers, "Idempotency-Key": crypto.randomUUID() },
+      data: {
+        title,
+        niches: ["utility 3d accessories", "creator templates"],
+        provider: "mock",
+        start_paused: true,
+        max_cost_usd: "0",
+        research_mode: "cached",
+      },
+    })
+  ).json();
+  await login(page, true);
+  const panel = await openProcess(page, draft.id);
   await expect(
     panel.getByRole("heading", { name: title, exact: true }),
   ).toBeVisible();

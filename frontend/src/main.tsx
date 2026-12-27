@@ -21,9 +21,7 @@ type Data = {
   approvals: Row[];
   routes: Row[];
   research: Row[];
-  campaign: Row;
   learning: Row[];
-  schedules: Row[];
   audit: Row[];
   artifacts: Row[];
 };
@@ -38,13 +36,12 @@ const pages = [
   ["routes", "Modele i routing", "⌘"],
   ["prompts", "Instrukcje i wersje", "≡"],
   ["learning", "Wnioski i rozwój", "↗"],
-  ["schedules", "Harmonogramy", "▦"],
   ["audit", "Dziennik zdarzeń", "☷"],
   ["settings", "Konfiguracja", "⚙"],
   ["system", "Infrastruktura", "◷"],
 ];
 const primaryNavigation = ["overview", "workflows", "products", "approvals", "settings"];
-const configurationNavigation = ["research", "agents", "routes", "prompts", "budgets", "learning", "schedules", "audit", "system"];
+const configurationNavigation = ["research", "agents", "routes", "prompts", "budgets", "learning", "audit", "system"];
 const empty: Data = {
   system: {},
   agents: [],
@@ -54,9 +51,7 @@ const empty: Data = {
   approvals: [],
   routes: [],
   research: [],
-  campaign: {},
   learning: [],
-  schedules: [],
   audit: [],
   artifacts: [],
 };
@@ -144,16 +139,12 @@ function App() {
       "approvals",
       "routes",
       "research",
-      "campaign",
       "learning",
-      "schedules",
       "audit",
       "artifacts",
     ];
     const values = await Promise.all(
-      keys.map((key) =>
-        request(key === "campaign" ? "research/campaign" : key),
-      ),
+      keys.map((key) => request(key)),
     );
     const refreshed = Object.fromEntries(
       keys.map((key, i) => [key, values[i]]),
@@ -405,7 +396,6 @@ function App() {
               prompts: "Wersje instrukcji, aktywacja i rollback",
               budgets: "Koszty, rezerwacje i limity",
               learning: "Wnioski i propozycje ulepszeń",
-              schedules: "Cykliczny research i strategia",
               audit: "Historia operacji i decyzji",
               system: "Tryb pracy i konfiguracja usług",
             };
@@ -428,7 +418,7 @@ function App() {
             request={request}
             owner={!!owner}
             approvals={data.approvals}
-            context={{ agents: data.agents, jobs: data.jobs, workflows: data.workflows, artifacts: data.artifacts, schedules: data.schedules, learning: data.learning }}
+            context={{ agents: data.agents, jobs: data.jobs, workflows: data.workflows, artifacts: data.artifacts, learning: data.learning }}
             onChanged={refresh}
             navigate={(target, id) => {
               if (id) setAgentId(id);
@@ -541,13 +531,13 @@ function App() {
         )}
         {page === "workflows" && (
           <div className="business-workflows">
-            <CampaignCreate request={request} owner={!!owner} busy={busy} perform={action} template={campaignTemplate} onCreated={(id) => { setLinkedCampaignId(id); setCampaignTemplate(null); }} />
+            <CampaignCreate request={request} mock={data.system.mode === "MOCK"} owner={!!owner} busy={busy} perform={action} template={campaignTemplate} onCreated={(id) => { setLinkedCampaignId(id); setCampaignTemplate(null); }} />
             <CampaignList workflows={data.workflows} initialCampaignId={linkedCampaignId} onOpenProduct={(id) => { setLinkedProductId(id); setPage("products"); }} onDecisions={() => setPage("approvals")} onNewFrom={setCampaignTemplate} request={request} perform={action} owner={!!owner} busy={busy} />
           </div>
         )}
         {page === "research" && (
           <div className="business-research">
-            <ResearchRanking request={request} campaign={data.campaign} sources={data.research} />
+            <ResearchRanking request={request} sources={data.research} />
             <details className="panel business-source-tools">
               <summary>Źródła i narzędzia researchu ({data.research.length})</summary>
             <section className="panel">
@@ -653,7 +643,7 @@ function App() {
           </div>
         )}
         {page === "approvals" && (
-          <ApprovalsView approvals={data.approvals} context={{ agents: data.agents, jobs: data.jobs, workflows: data.workflows, artifacts: data.artifacts, schedules: data.schedules, learning: data.learning }} owner={!!owner} busy={busy} perform={action} request={request} />
+          <ApprovalsView approvals={data.approvals} context={{ agents: data.agents, jobs: data.jobs, workflows: data.workflows, artifacts: data.artifacts, learning: data.learning }} owner={!!owner} busy={busy} perform={action} request={request} />
         )}
         {page === "budgets" && (
           <div className="business-finances">
@@ -924,46 +914,6 @@ function App() {
                 </article>
               ))
             )}
-          </section>
-        )}
-        {page === "schedules" && (
-          <section className="panel">
-            <h2>Badania w stałym rytmie</h2>
-            <p className="subtle">
-              Harmonogramy n8n są przygotowane jako nieaktywne. Aktywacja wymaga
-              zatwierdzonego budżetu i ważnej autoryzacji.
-            </p>
-            {data.schedules.map((s) => (
-              <article key={s.id} className="approval-card">
-                <div className="section-title">
-                  <h3>{s.name}</h3>
-                  <Badge value={s.enabled ? "authorized" : "disabled"} />
-                </div>
-                <p>
-                  <code>{s.cron}</code> · Europe/Warsaw
-                </p>
-                <small>
-                  Stan publikacji w n8n wymaga synchronizacji. Odbiorca API
-                  odrzuca nieautoryzowane wywołania.
-                </small>
-                <details>
-                  <summary>Parametry i zakres</summary>
-                  <Json value={s.template} />
-                </details>
-                <button
-                  disabled={busy || s.enabled}
-                  onClick={() =>
-                    action(() =>
-                      request("schedules/" + s.id + "/activation", {
-                        expires_in_seconds: 86400,
-                      }),
-                    )
-                  }
-                >
-                  Wniosek o aktywację
-                </button>
-              </article>
-            ))}
           </section>
         )}
         {page === "audit" && (

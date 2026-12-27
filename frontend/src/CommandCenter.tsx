@@ -100,7 +100,6 @@ export function Icon({ id, size = 22 }: { id: string; size?: number }) {
     workflows: <><rect x="3" y="3" width="6" height="6" rx="1" /><rect x="15" y="15" width="6" height="6" rx="1" /><path d="M9 6h9v9M6 9v9h9" /></>,
     settings: <><path d="m10 3-1 3-3 1-3 3v4l3 3 3 1 1 3h4l1-3 3-1 3-3v-4l-3-3-3-1-1-3z" /><circle cx="12" cy="12" r="3" /></>,
     prompts: <><path d="M5 3h10l4 4v14H5zM9 8h4M9 12h6M9 16h6" /></>,
-    schedules: <><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></>,
     audit: <><path d="M4 5h16M4 10h16M4 15h10M4 20h10m3-4 4 3-4 3" /></>,
     "market-research": (
       <>
@@ -545,8 +544,6 @@ export default function CommandCenter({
   const [filter, setFilter] = useState("all"),
     [busy, setBusy] = useState(false),
     [notice, setNotice] = useState("");
-  const [newProcess, setNewProcess] = useState(false),
-    [title, setTitle] = useState("Kampania produktów cyfrowych");
   const [mapView, setMapView] = useState("map");
   const [agentQuery, setAgentQuery] = useState("");
   const [agentFilter, setAgentFilter] = useState("all");
@@ -554,7 +551,6 @@ export default function CommandCenter({
   const seen = useRef(new Set<string>()),
     warmed = useRef(false),
     disconnected = useRef(false);
-  const createDialog = useRef<HTMLDialogElement>(null);
   const mapRef = useRef<HTMLDivElement>(null);
   const [geometry, setGeometry] = useState<{ cards: Record<string, MapRect>; core?: MapRect }>({ cards: {} });
   const hasData = Boolean(data);
@@ -655,9 +651,6 @@ export default function CommandCenter({
       disposed = true;
     };
   }, [selectedAgent, detailSignature]);
-  useEffect(() => {
-    if (newProcess) createDialog.current?.showModal();
-  }, [newProcess]);
   async function perform(fn: () => Promise<unknown>) {
     setBusy(true);
     setNotice("");
@@ -686,8 +679,7 @@ export default function CommandCenter({
     );
   const m = data.metrics,
     infra = data.infrastructure,
-    w = data.selected_workflow,
-    campaign = data.campaign;
+    w = data.selected_workflow;
   const displayedEvents = (feedPaused ? frozenEvents : data.events).filter(
     (e: Row) =>
       filter === "all" ||
@@ -723,7 +715,7 @@ export default function CommandCenter({
             : "Aktualne dane"}
           <small>Odczyt {time(data.observed_at)}</small>
         </div>
-        <button className="primary" onClick={() => setNewProcess(true)}>
+        <button className="primary" onClick={() => navigate("workflows")}>
           ＋ Nowa kampania
         </button>
       </div>
@@ -914,35 +906,6 @@ export default function CommandCenter({
             </span>
           </div>
         </section>
-<section className="panel campaign-strip">
-        <div>
-          <h2>Research → produkty</h2>
-          <p>
-            {campaign.evidence_coverage} hipotez z obserwacjami
-          </p>
-        </div>
-        <div className="campaign-stages">
-          {[
-            ["Research", campaign.screened, campaign.targets?.[0] ?? 100],
-            ["Analiza", campaign.analyzed, campaign.targets?.[1] ?? 10],
-            ["Produkty z QA", campaign.products, campaign.targets?.[2] ?? 3],
-          ].map(([label, value, target]) => (
-            <button key={label as string} onClick={() => navigate(label === "Produkty z QA" ? "products" : "research")}>
-              <span>{label}</span>
-              <strong>
-                {value}
-                <small> / {target}</small>
-              </strong>
-              <progress
-                value={value as number}
-                max={target as number}
-                aria-label={label as string}
-              />
-            </button>
-          ))}
-        </div>
-        <details className="os-campaign-reference"><summary>Szczegóły kampanii</summary><small>Postęp obejmuje wyłącznie wyniki rzeczywiste, bez danych testowych.</small><code>{campaign.id}</code></details>
-      </section>
 <details className="panel process-panel os-process-details"><summary>Proces i niezależne oceny</summary>
           <div className="section-title">
             <div>
@@ -1115,7 +1078,6 @@ export default function CommandCenter({
               ["Backend API", stale ? "offline" : infra.api],
               ["PostgreSQL", stale ? "unknown" : infra.database],
               ["Worker", stale ? "unknown" : infra.worker],
-              ["n8n", infra.n8n],
             ].map(([label, state]) => (
               <div className="infra-row" key={label}>
                 <span>{label}</span>
@@ -1164,59 +1126,6 @@ export default function CommandCenter({
           navigate={navigate}
           request={request}
         />
-      )}
-      {newProcess && (
-        <dialog
-          ref={createDialog}
-          className="create-dialog"
-          aria-label="Nowa kampania Mock"
-          onCancel={() => setNewProcess(false)}
-        >
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              await perform(async () => {
-                const flow = await request("workflows", {
-                  title,
-                  niches: ["utility 3d accessories", "creator templates"],
-                  provider: "mock",
-                  start_paused: true,
-                  max_cost_usd: "0",
-                  research_mode: "cached",
-                });
-                setWorkflowId(flow.id);
-                setNewProcess(false);
-              });
-            }}
-          >
-            <h2>Nowa kampania</h2>
-            <p>
-              Kampania testowa z rzeczywistymi plikami. Bez wydatków i publikacji.
-            </p>
-            <label>
-              Nazwa kampanii
-              <input
-                aria-label="Nazwa kampanii Mock"
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                required
-                minLength={3}
-                maxLength={128}
-              />
-            </label>
-            <div className="actions">
-              <button type="button" onClick={() => setNewProcess(false)}>
-                Anuluj
-              </button>
-              <button
-                className="primary"
-                disabled={busy || title.trim().length < 3}
-              >
-                Utwórz wersję roboczą
-              </button>
-            </div>
-          </form>
-        </dialog>
       )}
     </div>
   );

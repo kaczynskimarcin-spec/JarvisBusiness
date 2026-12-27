@@ -10,7 +10,6 @@ from pydantic import Field, model_validator
 from app.agent_schemas import StrictModel
 from app.campaign_policy import CampaignExecution
 from app.finance_contracts import ResearchEconomics
-from app.product_specs import ProductSpec
 
 Category = Literal["utility_3d", "template", "document", "graphic", "automation", "photography"]
 
@@ -75,16 +74,6 @@ class PortfolioCreate(StrictModel):
         if any(not re.fullmatch(r"[0-9a-f]{24}", key) for key in self.economics):
             raise ValueError("Economic profiles must be keyed by candidate_id")
         return self
-
-
-class PortfolioAdvance(StrictModel):
-    max_requests: int = Field(default=1, ge=1, le=3)
-
-
-class ResearchProductRequest(StrictModel):
-    candidate_id: str = Field(pattern=r"^[0-9a-f]{24}$")
-    generation: ProductSpec
-    recipe_fit_confirmed: Literal[True]
 
 
 class MarketSignal(StrictModel):

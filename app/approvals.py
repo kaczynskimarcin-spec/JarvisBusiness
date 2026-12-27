@@ -96,7 +96,6 @@ def decide(session, approval_id, decision):
         apply_lesson_activation(session, approval)
     elif approval.kind in {
         "workflow_product",
-        "schedule_activation",
         "collaboration_resolution",
     }:
         from app.workflows import apply_approval
@@ -134,7 +133,6 @@ def expire_pending(session):
                     apply_activation(session, approval)
                 elif approval.kind in {
                     "workflow_product",
-                    "schedule_activation",
                     "collaboration_resolution",
                 }:
                     from app.workflows import apply_approval

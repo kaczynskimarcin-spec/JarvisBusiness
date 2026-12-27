@@ -364,7 +364,7 @@ def test_learning_history_exposes_measured_baseline_without_claiming_causality(f
 def test_evidence_research_objective_and_metrics_do_not_invent_niches_or_prices(factory):
     from app.models import SourceObservation
     from app.research_contracts import PortfolioCreate
-    from app.research_engine import create_portfolio, ranking
+    from app.research_engine import create_portfolio
 
     with factory.begin() as s:
         root = create_portfolio(
@@ -380,32 +380,7 @@ def test_evidence_research_objective_and_metrics_do_not_invent_niches_or_prices(
         )
         assert root.state["candidates"] == []
         assert root.state["frontier"][0]["query"].startswith("find unmet")
-        assert ranking(s, root) == []
         assert s.scalar(select(func.count()).select_from(SourceObservation)) == 0
-
-
-def test_research_objective_can_start_exploration_before_a_niche_is_established(factory):
-    from app.research_contracts import PortfolioCreate
-    from app.research_engine import create_portfolio, start_analysis
-
-    with factory.begin() as s:
-        seed(s)
-        root = create_portfolio(
-            s,
-            PortfolioCreate(
-                title="Research without predefined niches",
-                objective="Find unmet workflow needs",
-                adapters=["owner_import"],
-                categories=["utility_3d"],
-                max_requests=5,
-            ),
-            "research-no-seed",
-        )
-        root.status = "insufficient_evidence"
-        start_analysis(s, root)
-        flow = s.get(Workflow, uuid.UUID(root.state["analysis_workflows"][0]["workflow_id"]))
-        assert flow.brief["scope_kind"] == "research_objective_not_niche"
-        assert root.state["candidates"] == []
 
 
 def test_source_cache_and_dedup_never_label_discussion_as_sales(factory):

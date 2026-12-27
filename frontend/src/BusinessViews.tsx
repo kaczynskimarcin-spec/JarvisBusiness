@@ -114,7 +114,7 @@ export function CampaignList({ workflows, request, perform, owner, busy, initial
   </section>;
 }
 
-export function ResearchRanking({ request, campaign, sources }: { request: Request; campaign: Row; sources: Row[] }) {
+export function ResearchRanking({ request, sources }: { request: Request; sources: Row[] }) {
   const api = useRef(request);
   api.current = request;
   const [rows, setRows] = useState<Row[]>([]);
@@ -143,9 +143,6 @@ export function ResearchRanking({ request, campaign, sources }: { request: Reque
         <span className="opportunity-position">{r.score == null ? "—" : i + 1}</span><div><div className="business-row-heading"><h3>{r.niche}</h3><span className="opportunity-score">{r.score == null ? "Bez oceny" : `${r.score}/5`}</span></div><p>{r.opportunity}</p><small>{r.customer} · {r.evidence_ids?.length || 0} źródeł</small>
           <details><summary>Dowody i założenia</summary><p>{r.need}</p><p>Pewność: {({ low: "niska", medium: "średnia", high: "wysoka" } as Record<string, string>)[r.confidence] || r.confidence}</p>{r.evidence_ids?.map((evidenceId: string) => { const s = sources.find((source) => source.id === evidenceId); return s && s.url.startsWith("https://") ? <a className="evidence-link" key={evidenceId} href={s.url} target="_blank" rel="noreferrer">{s.title} ↗</a> : <small className="evidence-link" key={evidenceId}>Źródło {evidenceId} · szczegóły w danych oceny</small>; })}{r.unknowns?.length > 0 && <ul>{r.unknowns.map((v: string, index: number) => <li key={index}>{v}</li>)}</ul>}<RawDetails value={r} title="Dane oceny" /></details>
         </div></article>)}
-    </section>
-    <section className="panel"><h2>Oceny kampanii · niezależne decyzje</h2><DecisionComparison manager={campaign.manager} reviewer={campaign.reviewer} />
-      <details><summary>Szczegóły kampanii 100 → 10 → 3</summary><p>Zgodność wejść pierwszych ocen: {campaign.independent_first_inputs_equal === true ? "potwierdzona" : campaign.independent_first_inputs_equal === false ? "niezgodna" : "brak obu ocen"}.</p><RawDetails value={campaign.jobs || []} title="Zadania i wyniki" /></details>
     </section>
   </>;
 }

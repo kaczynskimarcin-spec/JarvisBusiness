@@ -60,18 +60,6 @@ const profiles: Record<string, Profile> = {
     caution:
       "Zmiana może wpłynąć na jakość i zachowanie agenta w kolejnych zadaniach.",
   },
-  schedule_activation: {
-    title: "Aktywacja harmonogramu",
-    goal: "Włącz cykliczne uruchamianie przygotowanych działań.",
-    scope:
-      "Uruchamianie szablonu kampanii zgodnie z harmonogramem i istniejącymi limitami.",
-    limits: [
-      "Wymagany zatwierdzony budżet.",
-      "Każde wykonanie nadal podlega bramkom bezpieczeństwa.",
-    ],
-    caution:
-      "Cykliczne zadania mogą kumulować koszty; limit jednego przebiegu nie określa kosztu miesiąca.",
-  },
   collaboration_resolution: {
     title: "Rozstrzygnięcie zespołu",
     goal: "Rozstrzygnij eskalację lub spór między agentami.",
@@ -167,7 +155,6 @@ const reasons: Record<string, string> = {
   workflow_product: "Zespół dotarł do bramki produkcji i oczekuje zgody na stworzenie prywatnego produktu.",
   product_acceptance: "Przygotowana wersja produktu oczekuje końcowej akceptacji właściciela.",
   prompt_activation: "Przygotowano wersję instrukcji, która wymaga zatwierdzenia przed użyciem.",
-  schedule_activation: "Cykliczne działania wymagają świadomej zgody na harmonogram i jego limity.",
   collaboration_resolution: "Zespół przekazał właścicielowi decyzję, której nie rozstrzygnął samodzielnie.",
   commerce_publication: "Działanie na platformie sprzedażowej wymaga zgody właściciela.",
   learning_change_pilot: "Proponowane ulepszenie wymaga ograniczonej ewaluacji przed ewentualną aktywacją.",
@@ -181,7 +168,6 @@ const effects: Record<string, [string, string]> = {
   workflow_product: ["Odblokowuje przygotowanie produktu i jego kontrolę jakości w istniejących limitach.", "Produkcja pozostaje zablokowana dla tej zgody. Dotychczasowe analizy są zachowane."],
   product_acceptance: ["Oznacza akceptację wskazanej wersji prywatnego produktu. Nie publikuje produktu.", "Produkt nie otrzyma tej akceptacji; jego pliki i raporty pozostają dostępne."],
   prompt_activation: ["Aktywuje wskazaną wersję instrukcji dla nowych zadań.", "Wskazana wersja nie zostanie aktywowana. Obecne instrukcje pozostają w użyciu."],
-  schedule_activation: ["Odblokowuje harmonogram zgodnie z konfiguracją; kolejne wykonania podlegają swoim limitom i zgodom.", "Nie autoryzuje włączenia tego harmonogramu."],
   collaboration_resolution: ["Pozwala kontrolerowi zastosować dokładnie opisane rozstrzygnięcie.", "Nie autoryzuje proponowanego rozstrzygnięcia ani dalszych działań w jego zakresie."],
   commerce_publication: ["Autoryzuje wskazane działanie właściciela na platformie. Sama zgoda nie wykonuje automatycznej publikacji ani płatności.", "Wskazane działanie na platformie nie otrzyma autoryzacji. Oferta pozostaje zapisana."],
   learning_change_pilot: ["Autoryzuje ograniczony test porównawczy w zapisanym budżecie; nie aktywuje ulepszenia na stałe.", "Test nie otrzyma autoryzacji. Aktualna konfiguracja pozostaje w użyciu."],
@@ -276,7 +262,6 @@ export function describeApproval(approval: Row, context: ApprovalContext) {
   const lesson = find("lessons", p.lesson_id);
   const offer = find("offers", p.offer_id);
   const product = find("products", p.artifact_id);
-  const schedule = find("schedules", p.schedule_id);
   const agentId = p.agent_id || change?.target || job?.agent_id;
   const agent = find("agents", agentId);
   const readable = (value: string) => value.replace(uuidPattern, (id) => {
@@ -308,7 +293,6 @@ export function describeApproval(approval: Row, context: ApprovalContext) {
     );
   add("Oferta", offer?.snapshot?.facts?.title);
   add("Platforma", offer?.platform);
-  add("Harmonogram", schedule?.name);
   const stages = workflow?.stages || [];
   if (p.task_ids?.length || p.creation_tasks?.length) {
     const tasks = p.task_ids || p.creation_tasks;
@@ -325,14 +309,7 @@ export function describeApproval(approval: Row, context: ApprovalContext) {
         ? "Pozytywna · kontrola techniczna"
         : "Nie potwierdzono poprawności",
     );
-  if (schedule?.template?.max_cost_usd != null)
-    add(
-      "Limit jednego przebiegu",
-      money(number(schedule.template.max_cost_usd), "USD"),
-    );
   if (p.rounds != null) add("Zakończone rundy uzgodnień", p.rounds);
-  if (schedule?.min_interval_seconds)
-    add("Minimalny odstęp", `${schedule.min_interval_seconds / 3600} godz.`);
   const limits = [...profile.limits];
   if (p.resume) {
     if (p.resume.retry_stage === "quality") {

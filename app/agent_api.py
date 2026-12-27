@@ -38,7 +38,6 @@ from app.models import (
     ModelRoute,
     PromptVersion,
     Run,
-    Schedule,
     SourceObservation,
     Workflow,
     WorkflowStage,
@@ -68,9 +67,7 @@ def router(factory, settings, authorize, owner):
     from app.learning_api import router as learning_router
 
     api.include_router(learning_router(factory, owner))
-    from app.research_api import router as research_router
 
-    api.include_router(research_router(factory, owner))
     from app.commerce_api import router as commerce_router
 
     api.include_router(commerce_router(factory, settings, owner))
@@ -409,60 +406,6 @@ def router(factory, settings, authorize, owner):
                 )
             ]
 
-    @api.get("/research/campaign")
-    def research_campaign():
-        from app.campaign import load_campaign
-
-        campaign, candidates = load_campaign()
-        with factory() as s:
-            query = select(Job).where(
-                Job.execution_snapshot["stage"].as_string().startswith(campaign["id"] + ":"),
-                Job.execution_snapshot["route"]["provider"].as_string() == "openai",
-                Job.idempotency_key.startswith("campaign:"),
-            )
-            latest = s.scalar(query.order_by(Job.created_at.desc(), Job.id.desc()).limit(1))
-            jobs = []
-            if latest:
-                prefix = latest.idempotency_key.rsplit(":", 2)[0]
-                jobs = s.scalars(
-                    query.where(Job.idempotency_key.startswith(prefix + ":"))
-                    .order_by(Job.created_at, Job.id)
-                    .limit(23)
-                ).all()
-            decisions = {
-                role: next(
-                    (
-                        j
-                        for j in jobs
-                        if j.execution_snapshot["stage"] == f"{campaign['id']}:{role}:0"
-                    ),
-                    None,
-                )
-                for role in ("manager", "reviewer")
-            }
-            return {
-                "id": campaign["id"],
-                "scope": campaign["scope"],
-                "hypotheses": len(candidates),
-                "jobs": [
-                    {
-                        "id": j.id,
-                        "stage": j.execution_snapshot["stage"],
-                        "agent_id": j.agent_id,
-                        "status": j.status,
-                        "result": j.result,
-                        "error_code": j.error_code,
-                    }
-                    for j in jobs
-                ],
-                "independent_first_inputs_equal": (
-                    decisions["manager"].payload == decisions["reviewer"].payload
-                    if all(decisions.values())
-                    else None
-                ),
-                **{role: job.result if job else None for role, job in decisions.items()},
-            }
-
     @api.post("/research/collect", dependencies=owner_only)
     def collect(request: ResearchRequest):
         with factory.begin() as s:
@@ -710,69 +653,5 @@ def router(factory, settings, authorize, owner):
 
         with factory.begin() as s:
             return view(grade(s, proposal_id, request))
-
-    @api.get("/schedules")
-    def schedules():
-        with factory() as s:
-            return [view(row) for row in s.scalars(select(Schedule).order_by(Schedule.id))]
-
-    @api.post("/schedules/{schedule_id}/activation")
-    def activate_schedule(schedule_id: str, request: ActivationRequest):
-        with factory.begin() as s:
-            if s.get(Schedule, schedule_id) is None:
-                raise DomainError("schedule_not_found", 404)
-            approval = Approval(
-                id=uuid.uuid4(),
-                kind="schedule_activation",
-                payload={"schedule_id": schedule_id},
-                expires_at=s.scalar(select(func.now()))
-                + timedelta(seconds=request.expires_in_seconds),
-            )
-            s.add(approval)
-            s.flush()
-            return view(approval)
-
-    @api.post("/schedules/{schedule_id}/tick")
-    def tick(schedule_id: str):
-        with factory.begin() as s:
-            schedule = s.scalar(
-                select(Schedule).where(Schedule.id == schedule_id).with_for_update()
-            )
-            now = s.scalar(select(func.now()))
-            approval = (
-                s.get(Approval, schedule.approval_id) if schedule and schedule.approval_id else None
-            )
-            if (
-                not schedule
-                or not schedule.enabled
-                or not approval
-                or approval.status != "approved"
-                or approval.kind != "schedule_activation"
-                or approval.payload.get("schedule_id") != schedule_id
-                or approval.expires_at <= now
-            ):
-                raise DomainError("schedule_not_authorized", 403)
-            if (
-                schedule.last_tick
-                and (now - schedule.last_tick).total_seconds() < schedule.min_interval_seconds
-            ):
-                raise DomainError("schedule_interval_not_elapsed")
-            if schedule.template.get("kind") == "market_research":
-                from app.research_engine import scheduled_tick
-
-                result = scheduled_tick(s, schedule, now)
-                schedule.last_tick = now
-                return result
-            workflow = create_workflow(
-                s,
-                WorkflowCreate.model_validate(schedule.template),
-                f"schedule:{schedule.id}:{now.date()}",
-            )
-            if schedule.template.get("research_mode") == "public_hn":
-                for niche in schedule.template["niches"]:
-                    collect_hn(s, niche)
-            schedule.last_tick = now
-            s.flush()
-            return view(workflow)
 
     return api

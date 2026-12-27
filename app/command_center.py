@@ -7,12 +7,10 @@ from decimal import Decimal
 from fastapi import APIRouter
 from sqlalchemy import func, select
 
-from app.campaign import load_campaign, review_sources
 from app.errors import DomainError
 from app.models import (
     Agent,
     Approval,
-    Artifact,
     AuditEvent,
     BudgetAccount,
     CostEntry,
@@ -20,7 +18,6 @@ from app.models import (
     ModelRoute,
     PromptVersion,
     Run,
-    SourceObservation,
     TeamTask,
     WorkerHeartbeat,
     Workflow,
@@ -73,65 +70,6 @@ def usage_by_agent(session):
             "uncertain_runs": uncertain,
         }
     return grouped
-
-
-def campaign_progress(session):
-    campaign, candidates = load_campaign()
-    sources = session.scalars(
-        select(SourceObservation).where(
-            SourceObservation.niche.in_([c["niche"] for c in candidates]),
-            SourceObservation.evidence_type == "public_discussion",
-        )
-    ).all()
-    # One observation per niche/URL for coverage, even after repeated imports.
-    unique = {
-        (s.niche, s.url): {
-            "id": str(s.id),
-            "niche": s.niche,
-            "url": s.url,
-            "title": s.title,
-            "evidence_type": s.evidence_type,
-        }
-        for s in sources
-    }
-    eligible, _ = review_sources(candidates, list(unique.values()))
-    jobs = session.scalars(
-        select(Job)
-        .where(
-            Job.execution_snapshot["stage"].as_string().startswith(campaign["id"] + ":"),
-            Job.execution_snapshot["route"]["provider"].as_string() == "openai",
-            Job.idempotency_key.startswith("campaign:"),
-        )
-        .order_by(Job.created_at.desc(), Job.id.desc())
-    ).all()
-    if jobs:
-        prefix = jobs[0].idempotency_key.rsplit(":", 2)[0] + ":"
-        jobs = [j for j in jobs if j.idempotency_key.startswith(prefix)]
-    succeeded = [j for j in jobs if j.status == "succeeded"]
-    screened = sum(10 for j in succeeded if ":screen:" in j.execution_snapshot["stage"])
-    deep = sum(1 for j in succeeded if ":deep:" in j.execution_snapshot["stage"])
-    products = session.scalar(
-        select(func.count())
-        .select_from(Artifact)
-        .join(Job)
-        .where(
-            Job.execution_snapshot["stage"].as_string().startswith(campaign["id"] + ":"),
-            Artifact.manifest["simulation"].as_boolean().is_(False),
-            Artifact.qa["passed"].as_boolean().is_(True),
-        )
-    )
-    return {
-        "id": campaign["id"],
-        "seed_hypotheses": len(candidates),
-        "evidence_coverage": len({s["niche"] for s in eligible}),
-        "screened": min(screened, 100),
-        "analyzed": min(deep, 10),
-        "products": products,
-        "targets": [100, 10, 3],
-        "scope": campaign["scope"],
-        "status": "not_started" if not jobs else "started",
-        "simulation": False,
-    }
 
 
 def snapshot(session, settings, workflow_id=None):
@@ -319,14 +257,12 @@ def snapshot(session, settings, workflow_id=None):
         "mode": settings.mode,
         "paid_calls_enabled": settings.paid_calls_enabled,
         "agents": agents,
-        "campaign": campaign_progress(session),
         "infrastructure": {
             "api": "online",
             "database": "online",
             "worker": "online" if live_workers else "offline" if workers else "unknown",
             "worker_count": len(live_workers),
             "last_heartbeat": workers[0].seen_at if workers else None,
-            "n8n": "not_monitored",
         },
         "metrics": {
             "jobs": sum(sum(c.values()) for c in counts.values()),

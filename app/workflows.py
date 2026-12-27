@@ -5,7 +5,7 @@ from datetime import timedelta
 from sqlalchemy import String, cast, func, select
 
 from app.errors import DomainError
-from app.models import Job, Schedule, Workflow
+from app.models import Job, Workflow
 from app.process import PROCESS
 from app.registry import audit
 from app.research import normalize
@@ -208,18 +208,6 @@ def apply_approval(session, approval):
         if workflow is None or workflow.status != "waiting_approval":
             raise DomainError("workflow_not_awaiting_approval")
         workflow.status = "running" if approval.status == "approved" else "stopped"
-    else:
-        schedule = session.get(Schedule, approval.payload["schedule_id"])
-        if schedule is None:
-            raise DomainError("schedule_not_found", 404)
-        if approval.status == "approved":
-            from app.models import BudgetAccount
-
-            account = session.get(BudgetAccount, "system")
-            if not account or account.blocked or account.limit_usd <= 0:
-                raise DomainError("schedule_requires_approved_budget")
-        schedule.enabled = approval.status == "approved"
-        schedule.approval_id = approval.id
 
 
 def advance_workflows(factory, settings):
