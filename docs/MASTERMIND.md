@@ -33,7 +33,9 @@ automatyzacje, zasoby fotograficzne. Konfiguracja: `config/business_strategy.jso
 - Learning po każdej kampanii zapisuje wnioski. Trafiają do agentów po pozytywnej recenzji
   i zatwierdzeniu przez właściciela; można je wycofać. Zatwierdzony wniosek pozostaje hipotezą.
 - Zgoda na kampanię dotyczy jej zakresu i limitu. Niepewny koszt blokuje i nie jest ponawiany.
-- Wszystkie role używają jednego modelu (profil `test` w `config/routing_policy.json`).
+- Wspólnym modelem jest Luna (profil `test` w `config/routing_policy.json`). Test mocniejszych
+  modeli: Twórca na Sol, Badacz i Quality na Terra (`role_models`). Działają tylko przy włączonych
+  trasach `<agent>.strong`; po ich wyłączeniu, albo gdy brakuje na nie pieniędzy, pracuje Luna.
 - Tryb testowy (Mock) istnieje tylko do bezpłatnych testów programu. Na działającym systemie panel
   tworzy wyłącznie prawdziwe kampanie.
 

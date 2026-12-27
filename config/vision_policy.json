@@ -1,8 +1,22 @@
 {
-  "version": 2,
+  "version": 3,
   "enabled": true,
   "models": {
     "gpt-6-luna": {
+      "detail": "low",
+      "image_tokens_upper_bound": 2048,
+      "verified_at": "2026-12-27T00:00:00+00:00",
+      "valid_until": "2027-01-10T00:00:00+00:00",
+      "source": "https://developers.openai.com/api/docs/guides/images-vision"
+    },
+    "gpt-6.1-terra": {
+      "detail": "low",
+      "image_tokens_upper_bound": 2048,
+      "verified_at": "2026-12-27T00:00:00+00:00",
+      "valid_until": "2027-01-10T00:00:00+00:00",
+      "source": "https://developers.openai.com/api/docs/guides/images-vision"
+    },
+    "gpt-6.2-sol": {
       "detail": "low",
       "image_tokens_upper_bound": 2048,
       "verified_at": "2026-12-27T00:00:00+00:00",

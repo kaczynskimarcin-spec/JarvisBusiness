@@ -30,7 +30,7 @@ def choose_route(session, agent, request, prompt, output_schema, *, visual=None,
     catalog = load_config("models.json")
     validate_competencies(agent, request.required_competencies)
     complexity = max(request.complexity, policy["role_min_complexity"].get(agent.role, 1))
-    from app.routing_baseline import profile_order
+    from app.routing_baseline import profile_order, reasoning_effort
 
     phase = task_phase or "standalone"  # Host-owned TeamTask, never model/source text.
     profiles, preferred = profile_order(policy, agent.role, complexity, phase)
@@ -264,10 +264,8 @@ def choose_route(session, agent, request, prompt, output_schema, *, visual=None,
         "max_output_tokens": output_limit,
         "price_valid_until": route.price_valid_until.isoformat(),
         "reservation_usd": str(estimate),
-        "reasoning_effort": policy.get("role_reasoning_effort", {}).get(agent.role)
-        or policy.get("baseline", {})
-        .get("reasoning_effort", {})
-        .get(decision["selected_profile"], metadata.get("reasoning_effort")),
+        "reasoning_effort": reasoning_effort(policy, agent.role, decision["selected_profile"])
+        or metadata.get("reasoning_effort"),
         "vision": vision,
         "vision_quote_verified": vision is not None,
     }

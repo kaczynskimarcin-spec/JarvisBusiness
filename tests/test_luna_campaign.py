@@ -422,6 +422,47 @@ FULL = [
 ]
 
 
+def test_the_owners_routes_give_three_roles_a_stronger_model(factory, settings, free_sources):
+    """Switching the routes off is the whole way back: every other test here runs without them."""
+    settings = live(settings, "3")
+    wid = start(factory, settings, cost="1.5")
+    strong = {"product-creator": "analysis", "market-research": "visual", "quality": "visual"}
+    with factory.begin() as s:
+        for account in s.scalars(select(BudgetAccount)):
+            account.limit_usd = Decimal(3)
+        for name, alias in strong.items():
+            agent, model = s.get(Agent, name), load_config("models.json")["models"][alias]
+            agent.task_limit_usd = Decimal("0.6")
+            s.add(
+                ModelRoute(
+                    id=f"{name}.strong",
+                    role=agent.role,
+                    provider="openai",
+                    model=model["id"],
+                    complexity=3,
+                    input_per_million=Decimal(model["input"]),
+                    cached_input_per_million=Decimal(model["cached"]),
+                    output_per_million=Decimal(model["output"]),
+                    max_input_tokens=65536,
+                    max_output_tokens=20480 if name == "product-creator" else 4096,
+                    enabled=True,
+                    price_valid_until=datetime.now(UTC) + timedelta(days=1),
+                )
+            )
+    run(factory, settings, wid, Luna())
+    with factory() as s:
+        workflow = s.get(Workflow, wid)
+        assert workflow.status == "completed", report(s, workflow)
+        used = {
+            (job.agent_id, job.execution_snapshot["route"]["model"])
+            for job in s.scalars(select(Job))
+        }
+        for name, model in used:
+            alias = strong.get(name, "economy")
+            assert model == load_config("models.json")["models"][alias]["id"], name
+        assert set(strong) < {name for name, _ in used}
+
+
 def test_cautious_luna_leads_from_an_objective_to_an_accepted_product(
     factory, settings, free_sources
 ):

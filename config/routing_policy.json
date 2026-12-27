@@ -5,7 +5,12 @@
     "model_profile": "economy",
     "purpose": "temporary_integration_tests_not_verified_business_quality",
     "allow_escalation": false,
-    "role_reasoning_effort": {"product_creator": "high"}
+    "role_reasoning_effort": {"product_creator": "high"},
+    "role_models": {
+      "product_creator": {"model": "analysis", "reasoning_effort": "medium"},
+      "market_research": {"model": "visual", "reasoning_effort": "none"},
+      "quality": {"model": "visual", "reasoning_effort": "none"}
+    }
   },
   "baseline": {
     "version": "v1",

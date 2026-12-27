@@ -512,7 +512,7 @@ def validate_execution(session, job, settings, *, paid_dispatch=False):
     route = snapshot["route"]
     from app.routing_baseline import enforce_routing_model
 
-    enforce_routing_model(route)
+    enforce_routing_model(route, snapshot["role"])
     from app.product_response import response_contract
 
     current_schema = fingerprint(

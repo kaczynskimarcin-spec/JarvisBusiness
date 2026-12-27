@@ -124,7 +124,7 @@ def snapshot(session, settings, workflow_id=None):
         if route.provider != "mock" and route.price_valid_until <= now:
             continue
         try:
-            enforce_routing_model({"provider": route.provider, "model": route.model})
+            enforce_routing_model({"provider": route.provider, "model": route.model}, route.role)
         except DomainError:
             continue
         routes.append(route)
