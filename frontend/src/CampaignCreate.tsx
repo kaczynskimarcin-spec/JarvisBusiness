@@ -12,7 +12,7 @@ export default function CampaignCreate({ request, owner, busy, perform, template
   const [budget, setBudget] = useState("0.43");
   const [purpose, setPurpose] = useState("experiment");
   const [hours, setHours] = useState(24);
-  const [steps, setSteps] = useState(18);
+  const [steps, setSteps] = useState(20);
   const [message, setMessage] = useState("");
   const [advanced, setAdvanced] = useState("");
   const [open, setOpen] = useState(false);
