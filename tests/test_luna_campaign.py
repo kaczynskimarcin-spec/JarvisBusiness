@@ -515,6 +515,16 @@ def test_quality_and_manager_can_each_send_the_product_back(factory, settings, f
         assert seen["product-r1"]["feedback"]["issues"][0] == issue
         assert "readable scale" in json.dumps(seen["product-r2"]["feedback"]["final_acceptance"])
         assert s.scalar(select(func.count()).select_from(Artifact)) == 3
+        # A real correction outgrew the input limit: it repeated the market material and the
+        # same design three times. The order is settled, so only what must change is sent.
+        for key in ("product-r1", "product-r2"):
+            assert not {"sources", "research", "market_intelligence"} & set(seen[key])
+            assert seen[key]["generation"]["design_brief"]["goal"] == BRIEF["goal"]
+            assert seen[key]["previous_product"]["design"]["solid"]["output"] == "gauge"
+            assert not {"observed_product", "product_review"} & set(seen[key]["feedback"])
+        assert not {"sources", "research", "file_checks"} & set(seen["acceptance-r2"])
+        assert seen["acceptance-r2"]["quality"]["verdict"] == "pass"
+        assert seen["acceptance-r2"]["artifact_qa"]["passed"]
 
 
 def test_corrections_end_at_the_limit(factory, settings, free_sources):

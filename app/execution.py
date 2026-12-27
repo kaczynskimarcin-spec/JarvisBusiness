@@ -189,16 +189,18 @@ def enqueue_agent(
                     product_parent = parent_snapshot(
                         session, context["parent_artifact_id"], request.provider == "mock"
                     )
-                    from app.products import quality_context
+                    # A campaign step already carries its previous version and what failed.
+                    if team_task is None:
+                        from app.products import quality_context
 
-                    previous, report = quality_context(
-                        session, uuid.UUID(context["parent_artifact_id"])
-                    )
-                    context["feedback"] = {
-                        **context.get("feedback", {}),
-                        "observed_product": previous,
-                        "observed_validation": report,
-                    }
+                        previous, report = quality_context(
+                            session, uuid.UUID(context["parent_artifact_id"])
+                        )
+                        context["feedback"] = {
+                            **context.get("feedback", {}),
+                            "observed_product": previous,
+                            "observed_validation": report,
+                        }
                 except ValueError:
                     raise DomainError("invalid_parent_artifact_id", 422) from None
         if agent.role == "quality" and context.get("artifact_id"):

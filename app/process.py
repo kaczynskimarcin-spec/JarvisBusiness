@@ -66,6 +66,13 @@ INTERNAL_BRIEF = {
     "research_evidence_ids",
     "search",
 }
+MARKET_MATERIAL = (
+    "sources",
+    "research",
+    "finance",
+    "financial_analysis",
+    "market_intelligence",
+)
 
 
 @dataclass(frozen=True)
@@ -669,9 +676,16 @@ def build_context(session, workflow, task):
             context["product"], context["artifact_qa"] = quality_context(
                 session, uuid.UUID(artifact_id)
             )
-            context["quality"] = next(
+            report = next(
                 (task_result(session, row) for row in before.values() if row.kind == "quality"), {}
             )
+            # File checks and the order are already in artifact_qa and product.
+            context["quality"] = {
+                key: report.get(key)
+                for key in ("verdict", "issues", "requirement_reviews", "limitations")
+            }
+            for key in MARKET_MATERIAL:
+                context.pop(key, None)
     return fitting(session, task, context)
 
 
@@ -684,11 +698,33 @@ def selected_research(brief, results):
     return {**result, "findings": findings or result["findings"][:1]}
 
 
+def corrections(quality):
+    """What Quality wants changed; its full report stays with its own job and the files."""
+    files = (quality.get("file_checks") or {}).get("files", {})
+    return {
+        "verdict": quality.get("verdict"),
+        "issues": quality.get("issues"),
+        "requirements": [
+            {key: item.get(key) for key in ("criterion_id", "verdict", "explanation", "correction")}
+            for item in quality.get("requirement_reviews") or []
+            if item.get("verdict") != "pass"
+        ],
+        "failed_file_checks": {
+            name: failed
+            for name, item in files.items()
+            if (failed := [key for key, passed in item["checks"].items() if not passed])
+        },
+    }
+
+
 def add_production(session, workflow, task, context, before):
     context["generation"] = workflow.brief.get("generation") or workflow.brief.get("product_order")
     if not task.revision:
         return
     context["version_note"] = task.goal[:400]
+    # The order is settled: a correction needs the order, the last version and what failed.
+    for key in (*MARKET_MATERIAL, "decisions"):
+        context.pop(key, None)
     product = next(row for row in before.values() if row.kind == "creation")
     if task.specification.get("design_failure_of"):
         run = session.scalar(
@@ -701,11 +737,26 @@ def add_production(session, workflow, task, context, before):
             "do not weaken the order.",
         }
         return
-    context["previous_product"] = task_result(session, product)
-    context["parent_artifact_id"] = context["previous_product"].get("artifact_id")
+    previous = task_result(session, product)
+    context["parent_artifact_id"] = previous.get("artifact_id")
+    context["previous_product"] = {
+        **{
+            key: previous[key]
+            for key in (
+                "title",
+                "description",
+                "sections",
+                "usage_instructions",
+                "provenance_notes",
+                "file_names",
+            )
+            if key in previous
+        },
+        "design": (previous.get("generation") or {}).get("design"),
+    }
     for row in before.values():
         if row.kind == "quality":
-            context["feedback"] = task_result(session, row)
+            context["feedback"] = corrections(task_result(session, row))
     for row in before.values():
         if row.phase == "acceptance":
             rejected = task_result(session, row)
