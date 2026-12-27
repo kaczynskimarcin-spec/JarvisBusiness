@@ -32,5 +32,5 @@
   ochronę przed starą próbą (fencing) i klucze idempotencji.
 - Testy używają tylko bazy `jarvis_test`. Nie czyść bazy DEV ani wolumenów.
 - Przed commitem: Ruff i testy. Po zmianie panelu lub Compose także testy przeglądarkowe.
-- Compose: `jarvisbusiness`, porty 8100 i 5688. Nie ruszaj ResolveAI ani innych projektów.
+- Compose: `jarvisbusiness`, port 8100. Nie ruszaj ResolveAI ani innych projektów.
 - Struktura kodu: `docs/PROJECT_STRUCTURE.md`. Decyzje i plan: `docs/MASTERMIND.md`.

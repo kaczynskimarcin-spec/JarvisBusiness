@@ -13,7 +13,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Docker Compose is unavailable.' }
     & (Join-Path $PSScriptRoot 'init-env.ps1')
     $existing = docker compose ps --format json | Out-String
-    foreach ($port in @(8100, 5688)) {
+    foreach ($port in @(8100)) {
         $listener = Get-NetTCPConnection -State Listen -LocalPort $port -ErrorAction SilentlyContinue
         if ($listener -and $existing -notmatch "\b$port\b") { throw "Port $port is already in use." }
     }
@@ -24,5 +24,5 @@ try {
     if ($Test) {
         & (Join-Path $PSScriptRoot 'test.ps1')
     }
-    Write-Output 'API http://localhost:8100/docs | n8n http://localhost:5688'
+    Write-Output 'API http://localhost:8100/docs'
 } finally { Pop-Location }

@@ -72,12 +72,6 @@ jobs:
         run: |
           python scripts/init_env.py
           docker compose config --quiet
-          docker compose -f compose.yaml -f compose.prepare.yaml config --quiet
-      - name: Offline n8n product compatibility
-        run: |
-          python -m scripts.test_n8n_product --host-generator
-          docker image rm docker.n8n.io/n8nio/n8n:3.6.8
-          df -h /
       - name: Build runtime image
         run: docker build --target runtime -t jarvisbusiness-app:ci -t jarvisbusiness-app:dev .
       - name: Real isolated backup and restore
@@ -95,6 +89,4 @@ jobs:
             artifacts/dashboard-*.png
             artifacts/command-*.png
             artifacts/products-*.png
-            artifacts/product-compat/report.json
-            artifacts/readiness-*.png
           retention-days: 7

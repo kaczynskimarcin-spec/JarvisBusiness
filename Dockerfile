@@ -33,7 +33,6 @@ RUN pip install --no-cache-dir --require-hashes -r requirements-dev.txt
 COPY tests ./tests
 COPY scripts ./scripts
 COPY compose.yaml ./
-COPY n8n/workflows ./n8n/workflows
 USER 10001:10001
 CMD ["pytest", "-q", "-p", "no:cacheprovider"]
 

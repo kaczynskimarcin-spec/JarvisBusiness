@@ -78,7 +78,6 @@
       "paid_execution_under_existing_policy"
     ],
     "grant_new_tool_permissions": false,
-    "activate_schedules": false,
     "authorize_spending": false
   },
   "learning": {

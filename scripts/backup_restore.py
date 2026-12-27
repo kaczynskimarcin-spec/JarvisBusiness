@@ -94,7 +94,7 @@ def main():
             "restored_database": restored,
             "before": before,
             "after": after,
-            "scope": "synthetic data on test-db; DEV and n8n untouched",
+            "scope": "synthetic data on test-db; DEV untouched",
         }
         target = ROOT / "artifacts/backup-restore.json"
         target.parent.mkdir(exist_ok=True)
