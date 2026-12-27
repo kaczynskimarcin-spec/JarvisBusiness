@@ -31,7 +31,10 @@ flowchart TD
 
 - Nisze podane przez właściciela pomijają `niches`; gotowe zlecenie generowania pomija `order`.
 - Poprawki mają etapy `product-rN`, `quality-rN`, `acceptance-rN`. Limit
-  `max_revision_rounds`: domyślnie **2**, najwyżej **3**.
+  `max_revision_rounds`: domyślnie i najwyżej **3**. Potem Manager ocenia ostatnią wersję taką,
+  jaka jest, i kampania się kończy. Zaległe uwagi są w `brief.open_issues` i w panelu;
+  taki produkt nie przejdzie do akceptacji publikacji.
+- Poprawki to wersje jednego produktu. Lista produktów pokazuje tylko najnowszą.
 - Cel `research` kończy się po ocenach. Cel `strategy` ma etapy performance → learning →
   learning_review. Marketing i pomiar sprzedaży należą do modułu Commerce, nie do kampanii.
 
@@ -44,8 +47,8 @@ Learning, a potem Reviewera. Dopiero wtedy kampania dostaje swój końcowy statu
 - Błąd, brak budżetu, kroków albo trasy dla Learningu nie zmienia wyniku kampanii ani produktu.
 - Learning nie rusza po ręcznym zatrzymaniu, po terminie, po niepewnym lub przekroczonym
   koszcie i bez autonomicznej zgody. Raport czeka wtedy na kampanię `strategy`.
-- Oba kroki zużywają ten sam limit kosztu i kroków. Pełna kampania z dwiema poprawkami
-  i Learningiem to 16 kroków; formularz proponuje 18.
+- Oba kroki zużywają ten sam limit kosztu i kroków. Pełna kampania z trzema poprawkami
+  i Learningiem to 17–19 kroków; formularz proponuje 20.
 - Wnioski trafiają do agentów następnych kampanii dopiero po pozytywnej kontroli Reviewera
   i zatwierdzeniu przez właściciela. Bez sprzedaży dotyczą tylko przebiegu pracy.
 
@@ -64,6 +67,14 @@ Brak dowodu ceny lub płatności, niska pewność i rekomendacja `research_more`
 bez takiego powodu są zapisywane jako ryzyko. Pozwalają na prywatny prototyp, ale nie są
 zgodą na publikację. Finanse oznaczają założenia agenta jako `agent_assumptions`.
 
+## Kontrola jakości
+
+Host czyta zapisane pliki i pokazuje Quality ich treść (`app/quality_evidence.py`): arkusze,
+nagłówki, formuły z przykładem pustego i wypełnionego wiersza, tekst dokumentów, źródło bryły.
+Do poprawki odsyła tylko niezaliczony test pliku, wada krytyczna albo wymagane kryterium
+z oceną `fail`. `unverifiable`, np. brak wydruku lub otwarcia w Excelu, to zapisane ryzyko.
+Manager zamawia tylko to, co opisuje `coordination.production`.
+
 Manager i Reviewer otrzymują identyczny zamrożony pakiet i nie widzą wzajemnych ocen.
 
 | Zakończenie | Znaczenie |
@@ -71,7 +82,7 @@ Manager i Reviewer otrzymują identyczny zamrożony pakiet i nie widzą wzajemny
 | succeeded | Końcowa akceptacja Managera; pliki czekają na decyzję właściciela |
 | `no_supported_niche` | Dwie próby nie potwierdziły potrzeby żadnej niszy |
 | `blocked_need`, `blocked_rights`, `blocked_safety`, `blocked_feasibility` | Jawny twardy powód |
-| `product_revision_limit` | Wykorzystano poprawki |
+| `product_revision_limit` | Po wszystkich próbach nie powstał żaden plik produktu |
 | `visual_review_not_available` | Wymagana ocena obrazu nie jest dostępna |
 
 ## Bezpieczeństwo
