@@ -418,6 +418,11 @@ def test_cautious_luna_leads_from_an_objective_to_an_accepted_product(
         assert len(requests) == s.scalar(select(func.count()).select_from(CostEntry)) == 11
         root = s.scalar(select(ResearchPortfolio))
         assert len(root.state["candidates"]) == 4 and root.state["frontier"] == []
+        for job in s.scalars(select(Job)):
+            assert job.execution_snapshot["route"]["max_output_tokens"] == LIMITS[job.agent_id][1]
+        assert sorted(r["max_output_tokens"] for r in requests) == sorted(
+            LIMITS[job.agent_id][1] for job in s.scalars(select(Job))
+        )
         for request in requests:
             assert request["model"] == "gpt-6-luna"
             assert request["text"]["format"]["strict"] is True
