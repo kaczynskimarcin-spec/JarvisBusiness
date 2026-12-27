@@ -204,7 +204,11 @@ def validate_dynamic_file(name, content, raw):
         else:
             raise ValueError("Unsupported dynamic output")
         if suffix in {"pdf", "html", "xlsx", "svg"}:
-            checks["required_text"] = all(value in text for value in acceptance.required_text)
+            # A page breaks a sentence into lines; the words are what was ordered.
+            words = " ".join(text.split())
+            checks["required_text"] = all(
+                " ".join(value.split()) in words for value in acceptance.required_text
+            )
         checks["parse"] = True
     except Exception:
         checks["parse"] = False
