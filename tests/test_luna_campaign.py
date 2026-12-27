@@ -626,6 +626,55 @@ def test_quality_sees_the_stored_workbook_and_its_calculated_rows():
     assert file_contents(broken, {}) == {"workbook.xlsx": {"unreadable": True}}
 
 
+def test_a_solid_in_separate_pieces_goes_back_with_the_measured_gap(
+    factory, settings, free_sources
+):
+    """Campaign 004 delivered a clip whose cable seat floated above the rest."""
+    floating = {
+        "rationale": "The upper pad was meant to rest on the plate",
+        "solid": {
+            "nodes": [
+                {"id": "plate", "operation": "box", "size_mm": [40, 20, 6]},
+                {
+                    "id": "pad",
+                    "operation": "box",
+                    "size_mm": [10, 10, 4],
+                    "position_mm": [0, 0, 13],
+                },
+                {"id": "clip", "operation": "union", "inputs": ["plate", "pad"]},
+            ],
+            "output": "clip",
+        },
+    }
+    settings, wid = live(settings), start(factory, settings)
+    luna = Luna(product=lambda _: {"generation": {"design": floating}})
+    _, stages = run(factory, settings, wid, luna)
+    with factory() as s:
+        workflow = s.get(Workflow, wid)
+        assert workflow.status == "completed", report(s, workflow)
+        assert "quality-r1" in stages and "product-r2" not in stages
+        feedback = dict(luna.seen)["product-r1"]["feedback"]
+        (name,) = feedback["failed_file_checks"]
+        assert feedback["failed_file_checks"][name] == ["one_piece"]
+        measured = feedback["measured_in_failed_files"][name]
+        assert measured["piece_count"] == 2
+        assert [piece["gap_to_nearest_mm"] for piece in measured["separate_pieces"]] == [
+            [0, 0, 7]
+        ] * 2
+        assert "open_issues" not in workflow.brief
+
+
+def test_a_closed_cavity_is_not_a_second_piece():
+    import trimesh
+
+    from app.design_validation import solid_pieces
+
+    cavity = trimesh.creation.box((4, 4, 4))
+    cavity.invert()
+    hollow = trimesh.util.concatenate([trimesh.creation.box((10, 10, 10)), cavity])
+    assert solid_pieces(hollow)[0] == 1
+
+
 @pytest.mark.parametrize("decision", ["proceed", "reject"])
 def test_after_three_corrections_the_campaign_ends_with_the_last_version(
     factory, settings, free_sources, decision

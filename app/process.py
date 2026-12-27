@@ -577,15 +577,17 @@ def producible():
     return {
         "deliverables": outputs,
         "categories": [key for key, value in DEFAULT_DELIVERABLE.items() if value in outputs],
-        "limits": "Bounded solids, spreadsheets, simple drawings, text documents and inactive "
-        "n8n drafts; no photography, custom code or external services. A spreadsheet is exactly "
-        "one sheet: up to 12 labelled columns and equal rows, where a calculated column adds, "
+        "limits": "Bounded solids of one connected piece, spreadsheets, simple drawings, "
+        "text documents and inactive n8n drafts; no photography, custom code or "
+        "external services. A spreadsheet is exactly one sheet: up to 12 labelled "
+        "columns and equal rows, where a calculated column adds, "
         "subtracts, multiplies or divides two earlier columns of the same row. It has no totals, "
         "second sheet, instructions text, dropdowns or conditional formats. A solid and its "
         "source carry no text or labels; notes belong in the product description",
         "checks": "The host reads the stored files: sheet names, headers, formulas and one blank "
-        "and one filled example row; text of documents and drawings; size, volume and "
-        "watertightness of solids. Nobody prints, opens Excel or tests with customers",
+        "and one filled example row; text of documents and drawings; size, volume, "
+        "watertightness and number of separate pieces of solids. "
+        "Nobody prints, opens Excel or tests with customers",
     }
 
 
@@ -757,6 +759,9 @@ def corrections(quality):
             name: failed
             for name, item in files.items()
             if (failed := [key for key, passed in item["checks"].items() if not passed])
+        },
+        "measured_in_failed_files": {
+            name: item.get("details", {}) for name, item in files.items() if not item.get("passed")
         },
     }
 

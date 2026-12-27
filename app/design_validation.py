@@ -13,6 +13,24 @@ from html import unescape
 from app.product_specs import ProductSpec
 
 
+def solid_pieces(mesh):
+    """Bounds of every separate piece; the nearest gap tells the Creator what to move."""
+    # An enclosed cavity is a shell with negative volume, not another piece.
+    parts = [part for part in mesh.split(only_watertight=False) if part.volume > 0]
+    boxes = [[[round(float(v), 2) for v in corner] for corner in part.bounds] for part in parts]
+    pieces = []
+    if len(boxes) == 1:
+        return 1, pieces
+    for index, (low, high) in enumerate(boxes[:8]):
+        gaps = [
+            [round(max(0.0, a - d, c - b), 2) for a, b, c, d in zip(low, high, *other, strict=True)]
+            for position, other in enumerate(boxes)
+            if position != index
+        ]
+        pieces.append({"from_mm": low, "to_mm": high, "gap_to_nearest_mm": min(gaps, key=sum)})
+    return len(boxes), pieces
+
+
 def validate_dynamic_file(name, content, raw):
     checks = {"nonempty": bool(content), "bounded": len(content) <= 8_000_000}
     details, text = {}, ""
@@ -59,6 +77,11 @@ def validate_dynamic_file(name, content, raw):
                 "volume_mm3": float(mesh.volume),
                 "triangles": len(mesh.faces),
             }
+            if checks["complexity"]:
+                count, pieces = solid_pieces(mesh)
+                checks["one_piece"] = count == 1
+                if count != 1:
+                    details.update(piece_count=count, separate_pieces=pieces)
         elif suffix == "xlsx":
             from openpyxl import load_workbook
 

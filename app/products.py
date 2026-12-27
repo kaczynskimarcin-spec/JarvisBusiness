@@ -517,7 +517,11 @@ def router(factory, settings, owner):
             from app.product_validation import validate_file
 
             validation = validate_file(f.name, f.content, artifact.manifest["generation"])
-            if not validation["passed"] or hashlib.sha256(f.content).hexdigest() != f.sha256:
+            # A solid in several pieces is a faulty product, but safe and useful to look at.
+            unsafe = [
+                key for key, ok in validation["checks"].items() if not ok and key != "one_piece"
+            ]
+            if unsafe or hashlib.sha256(f.content).hexdigest() != f.sha256:
                 raise DomainError("product_preview_validation_failed", 409)
             if f.name.endswith(".stl"):
                 import trimesh
