@@ -10,6 +10,7 @@ import zipfile
 from decimal import ROUND_HALF_UP, Decimal
 from html import unescape
 
+from app.design_geometry import idle_cuts, measure_fits
 from app.product_specs import ProductSpec
 
 
@@ -82,6 +83,15 @@ def validate_dynamic_file(name, content, raw):
                 checks["one_piece"] = count == 1
                 if count != 1:
                     details.update(piece_count=count, separate_pieces=pieces)
+                if spec.design and spec.design.solid:
+                    idle = idle_cuts(spec.design.solid)
+                    checks["cuts_remove_material"] = not idle
+                    if idle:
+                        details["cuts_without_effect"] = idle
+                    if acceptance.fits:
+                        measured = measure_fits(mesh, spec.design, acceptance.fits)
+                        checks["functional_fits"] = all(item["passed"] for item in measured)
+                        details["functional_fits"] = measured
         elif suffix == "xlsx":
             from openpyxl import load_workbook
 

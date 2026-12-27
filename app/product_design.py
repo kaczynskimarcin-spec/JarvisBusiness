@@ -30,12 +30,24 @@ class SheetReferenceCase(StrictModel):
         return self
 
 
+class FunctionalFit(StrictModel):
+    """What the part must do, as one real object it takes; the host measures it in the file."""
+
+    id: Name
+    object: str = Field(min_length=3, max_length=120)
+    kind: Literal["through_hole", "blind_hole", "slot", "peg", "tab"]
+    size_mm: Size
+    length_mm: Size
+    max_play_mm: float = Field(ge=0.1, le=20, allow_inf_nan=False)
+
+
 class AcceptanceChecks(StrictModel):
     sheet_reference_cases: list[SheetReferenceCase] = Field(default_factory=list, max_length=8)
     min_extents_mm: list[Size] = Field(default_factory=list, max_length=3)
     max_extents_mm: list[Size] = Field(default_factory=list, max_length=3)
     min_volume_mm3: float = Field(default=0, ge=0, le=125000000, allow_inf_nan=False)
     watertight: bool = True
+    fits: list[FunctionalFit] = Field(default_factory=list, max_length=4)
     required_text: list[str] = Field(default_factory=list, max_length=12)
     visual_criteria: list[str] = Field(default_factory=list, max_length=8)
     visual_targets: list[
@@ -60,6 +72,8 @@ class AcceptanceChecks(StrictModel):
             not value or len(value) > 250 for value in self.required_text + self.visual_criteria
         ):
             raise ValueError("Acceptance checks must be bounded and nonempty")
+        if len({item.id for item in self.fits}) != len(self.fits):
+            raise ValueError("Duplicate functional fit")
         return self
 
 
@@ -89,6 +103,14 @@ class DesignBrief(StrictModel):
         return self
 
 
+class Attachment(StrictModel):
+    """Position relative to an earlier node; the host calculates the coordinates."""
+
+    to: Name
+    side: Literal["center", "top", "bottom", "left", "right", "front", "back"]
+    offset_mm: list[Number] = Field(default_factory=lambda: [0, 0, 0], min_length=3, max_length=3)
+
+
 class SolidNode(StrictModel):
     id: Name
     operation: Literal["box", "cylinder", "cone", "sphere", "union", "difference", "intersection"]
@@ -98,6 +120,7 @@ class SolidNode(StrictModel):
     rotation_deg: list[Number] = Field(
         default_factory=lambda: [0, 0, 0], min_length=3, max_length=3
     )
+    attach: Attachment | None = None
 
 
 class SolidDesign(StrictModel):
@@ -113,13 +136,30 @@ class SolidDesign(StrictModel):
             primitive = node.operation in {"box", "cylinder", "cone", "sphere"}
             if (primitive and node.inputs) or (not primitive and len(node.inputs) < 2):
                 raise ValueError("Invalid operand count")
+            if node.attach and (node.attach.to not in depths or node.attach.to in node.inputs):
+                raise ValueError("Attach a node only to an earlier separate node")
             depths[node.id] = 1 + max((depths[key] for key in node.inputs), default=0)
             work[node.id] = 1 + sum(work[key] for key in node.inputs)
             if depths[node.id] > 10 or work[node.id] > 128:
                 raise ValueError("Solid expression depth exceeded")
         if self.output not in depths:
             raise ValueError("Missing solid output")
+        if any(node.attach for node in self.nodes):
+            from app.design_geometry import place
+
+            place(self.nodes)
+            if any(abs(value) > 500 for node in self.nodes for value in node.position_mm):
+                raise ValueError("Attached node leaves the build volume")
         return self
+
+
+class FitLocation(StrictModel):
+    """Where in the finished part the object of one ordered fit goes."""
+
+    fit: Name
+    node: Name | None = None
+    center_mm: list[Number] = Field(default_factory=lambda: [0, 0, 0], min_length=3, max_length=3)
+    axis: Literal["x", "y", "z"]
 
 
 class SheetColumn(StrictModel):
@@ -195,6 +235,7 @@ class ProductDesign(StrictModel):
     revision_notes: list[str] = Field(default_factory=list, max_length=8)
     preferred_adapters: list[Name] = Field(default_factory=list, max_length=8)
     solid: SolidDesign | None = None
+    fit_locations: list[FitLocation] = Field(default_factory=list, max_length=4)
     sheet: SheetDesign | None = None
     drawing: list[DrawingElement] = Field(default_factory=list, max_length=64)
     # Each stage is a bounded literal record, not n8n expressions or remote operations.
@@ -211,6 +252,11 @@ class ProductDesign(StrictModel):
             raise ValueError("Compare at least two unique concepts and select one")
         if any(not item or len(item) > 400 for item in self.revision_notes):
             raise ValueError("Revision notes must be bounded")
+        nodes = {item.id for item in self.solid.nodes} if self.solid else set()
+        if len({item.fit for item in self.fit_locations}) != len(self.fit_locations) or any(
+            item.node and item.node not in nodes for item in self.fit_locations
+        ):
+            raise ValueError("Fit locations must name each fit once and an existing node")
         for stage in self.workflow_stages:
             if len({item.name for item in stage.fields}) != len(stage.fields) or any(
                 any(token in item.value for token in ("{{", "}}", "=", "sk-proj-"))

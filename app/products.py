@@ -161,6 +161,7 @@ def quality_context(session, artifact_id):
                         "units",
                         "source_units",
                         "source_up_axis",
+                        "functional_fits",
                         "reference_cases_checked",
                         "numeric_verification",
                         "formula_engine",
