@@ -66,10 +66,6 @@ MESSAGES = {
         "Poprawka nie zmieniła projektu produktu.",
         "Przejrzyj raport QA i wybierz inną koncepcję lub technologię w zatwierdzonym zakresie.",
     ),
-    "research_price_evidence_required": (
-        "Brakuje aktualnych, porównywalnych danych cenowych.",
-        "Uzupełnij źródła z cenami alternatyw i jawną walutą. Oferta nie otrzyma domyślnej ceny.",
-    ),
     "new_evidence_required": (
         "Agenci wskazali brak nowych dowodów.",
         "Uzupełnij źródła w Research. Kolejna ocena wymaga zmiany pakietu dowodowego.",
@@ -110,10 +106,6 @@ MESSAGES = {
         "Upłynął termin kampanii.",
         "Utwórz nową kampanię z zapisanych założeń. Zgody i budżet nie są przedłużane.",
     ),
-    "owner_budget_approval_required": (
-        "Brakuje zgody na budżet i zakres.",
-        "Otwórz Decyzje, zatwierdź aktualny zakres, a następnie uruchom kampanię.",
-    ),
     "pilot_quality_failed": (
         "Kontrola jakości była negatywna.",
         "Przygotuj ponowną ocenę, jeśli pozwala plan. Stary raport pozostanie w historii.",
@@ -125,10 +117,6 @@ MESSAGES = {
     "pilot_more_research_required": (
         "Analizy nie uzasadniły produkcji.",
         "Przejrzyj wyniki, uzupełnij źródła w Research i przygotuj nową kampanię.",
-    ),
-    "pilot_insufficient_evidence": (
-        "Zebrano zbyt mało dowodów.",
-        "Uzupełnij źródła w Research, a następnie przygotuj nową kampanię.",
     ),
     "no_affordable_route": (
         "Wejście, model lub koszt nie mieści się w zatwierdzonych limitach.",
@@ -153,30 +141,6 @@ MESSAGES = {
     "pilot_retired": (
         "To zakończony pilot, dostępny tylko do odczytu.",
         "Wyniki i koszty pozostają w historii. Utwórz nową kampanię, aby kontynuować.",
-    ),
-    "runtime_fx_expired": (
-        "Wygasł kurs użyty do wyceny.",
-        "Zaktualizuj zatwierdzoną konfigurację finansową i przygotuj aktualną wycenę.",
-    ),
-    "model_routes_disabled": (
-        "Trasy modeli są wyłączone.",
-        "Sprawdź konfigurację modeli. Aktywacja nie zastępuje zgody na wydatki.",
-    ),
-    "model_configuration_requires_review": (
-        "Konfiguracja modeli nie odpowiada wycenie.",
-        "Sprawdź modele, limity i ważność cen w konfiguracji.",
-    ),
-    "live_worker_not_ready": (
-        "Worker nie zgłasza gotowości do kampanii API.",
-        "Sprawdź stan infrastruktury w konfiguracji. Nie uruchamiamy zastępczych modeli.",
-    ),
-    "openai_key_not_loaded": (
-        "Brak klucza API w środowisku.",
-        "Uzupełnij lokalny sekret w konfiguracji; nie wpisuj go w opis kampanii.",
-    ),
-    "paid_runtime_disabled": (
-        "Środowisko blokuje płatne wywołania.",
-        "Możesz uruchomić test. Kampania API wymaga gotowego środowiska i osobnej zgody.",
     ),
     "retry_budget_unsettled": (
         "Nie uzgodniono kosztów poprzedniej próby.",
