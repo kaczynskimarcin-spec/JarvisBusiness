@@ -86,12 +86,32 @@ def on_topic(source, niche):
     )
 
 
+SAME_THING = {
+    word: group[0]
+    for group in (
+        ("cable", "cord", "wire", "charger", "lead", "plug"),
+        ("holder", "clip", "organizer", "organiser", "stand", "rack", "mount", "hook", "keeper"),
+        ("holder", "storage", "tidy", "dock", "guide", "hanger", "caddy", "management"),
+        ("opener", "remover", "gripper"),
+        ("phone", "smartphone", "cellphone"),
+        ("jar", "lid", "bottle", "cap"),
+        ("drawer", "divider", "tray"),
+    )
+    for word in group
+}
+
+
+def meaning(niche):
+    """Different words for one thing count as one; the English singular is enough here."""
+    words = (term.removesuffix("s") for term in hypothesis_terms(niche))
+    return {SAME_THING.get(word, word) for word in words}
+
+
 def repeats(niche, past):
     """The same thing again: two shared words, or one that several campaigns already used."""
-    words = [{term.removesuffix("s") for term in hypothesis_terms(item)} for item in past]
-    own = {term.removesuffix("s") for term in hypothesis_terms(niche)}
+    words, own = [meaning(item) for item in past], meaning(niche)
     return any(len(own & item) >= min(2, len(own)) for item in words) or any(
-        sum(term in item for item in words) >= 2 for term in own
+        sum(term in item for item in words) >= 2 for term in own - {"holder"}
     )
 
 

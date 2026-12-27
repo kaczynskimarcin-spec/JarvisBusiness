@@ -8,10 +8,11 @@ import math
 
 import numpy as np
 
+from app.solid_shapes import PRIMITIVES, REPEATED, SOFT, body_box, body_contains, moves
+
 SIDES = {"right": (0, 1), "left": (0, -1), "back": (1, 1), "front": (1, -1)}
 SIDES |= {"top": (2, 1), "bottom": (2, -1)}
 AXES = {"x": 0, "y": 1, "z": 2}
-PRIMITIVES = {"box", "cylinder", "cone", "sphere"}
 STATIONS = 5
 RAYS = 24
 
@@ -26,6 +27,8 @@ def rotation(degrees):
 
 
 def primitive_box(node):
+    if node.operation in SOFT:
+        return body_box(node)
     size = np.array(node.size_mm, dtype=float)
     if node.operation == "sphere":
         half = np.full(3, size[0] / 2)
@@ -36,9 +39,13 @@ def primitive_box(node):
     return np.array([-size[0] / 2, -size[1] / 2, 0]), np.array([size[0] / 2, size[1] / 2, size[2]])
 
 
+def box_corners(low, high):
+    share = np.array([[x, y, z] for x in (0, 1) for y in (0, 1) for z in (0, 1)])
+    return low + share * (high - low)
+
+
 def moved_box(low, high, node):
-    corners = np.array([[x, y, z] for x in (0, 1) for y in (0, 1) for z in (0, 1)])
-    corners = (low + corners * (high - low)) @ rotation(node.rotation_deg).T
+    corners = box_corners(low, high) @ rotation(node.rotation_deg).T
     return corners.min(axis=0) + node.position_mm, corners.max(axis=0) + node.position_mm
 
 
@@ -48,6 +55,10 @@ def place(nodes):
     for node in nodes:
         if node.operation in PRIMITIVES:
             low, high = primitive_box(node)
+        elif node.operation in REPEATED:
+            corners = box_corners(*found[node.inputs[0]])
+            copies = np.vstack([corners @ turn.T + shift for turn, shift in moves(node)])
+            low, high = copies.min(axis=0), copies.max(axis=0)
         else:
             parts = [found[key] for key in node.inputs]
             if node.operation == "difference":
@@ -82,6 +93,15 @@ def contains(nodes, key, points):
     """Which points lie in the ideal solid of one node."""
     node = nodes[key]
     local = (points - np.array(node.position_mm)) @ rotation(node.rotation_deg)
+    if node.operation in SOFT:
+        return body_contains(node, local)
+    if node.operation in REPEATED:
+        copies = [
+            contains(nodes, node.inputs[0], (local - shift) @ turn) for turn, shift in moves(node)
+        ]
+        return np.any(copies, axis=0)
+    if node.operation == "hull":
+        return in_skin(nodes, node, local)
     if node.operation in PRIMITIVES:
         x, y, z = local.T
         size = node.size_mm
@@ -102,6 +122,29 @@ def contains(nodes, key, points):
         else:
             result = result & (inside if node.operation == "intersection" else ~inside)
     return result
+
+
+def in_skin(nodes, node, points):
+    """Inside the convex skin around the inputs, from points sampled in each of them."""
+    from scipy.spatial import ConvexHull
+
+    steps = np.linspace(0, 1, 13)
+    grid = np.stack(np.meshgrid(steps, steps, steps), axis=-1).reshape(-1, 3)
+    boxes, found = place(list(nodes.values())), []
+    for key in node.inputs:
+        low, high = boxes[key]
+        sample = low + grid * (high - low)
+        found.append(sample[contains(nodes, key, sample)])
+    found = np.vstack(found)
+    if len(found) < 4:
+        return np.zeros(len(points), dtype=bool)
+    walls = ConvexHull(found, qhull_options="QJ").equations
+    return (points @ walls[:, :3].T + walls[:, 3] <= 1e-6).all(axis=1)
+
+
+def within(nodes, key, wanted):
+    """Whether one node is, or is built from, another."""
+    return key == wanted or any(within(nodes, child, wanted) for child in nodes[key].inputs)
 
 
 def described(design):
@@ -184,7 +227,9 @@ def fit_center(solid, location):
     box = boxes[location.node]
     nodes = {node.id: node for node in solid.nodes}
     for node in solid.nodes:
-        if node.operation == "difference" and location.node in node.inputs[1:]:
+        if node.operation == "difference" and any(
+            within(nodes, key, location.node) for key in node.inputs[1:]
+        ):
             # A cut usually reaches out of its part; the function is only where both meet.
             low = np.maximum(box[0], boxes[node.inputs[0]][0])
             high = np.minimum(box[1], boxes[node.inputs[0]][1])
@@ -359,6 +404,36 @@ def measure_flat(probe, center, axis, fit, inside):
     return measured, None
 
 
+def measure_stand(mesh, fit):
+    """The finished part stands by itself: its weight lies well inside a flat, wide base."""
+    from scipy.spatial import ConvexHull
+
+    floor = float(mesh.bounds[0][2])
+    flat = (mesh.face_normals[:, 2] < -0.99) & (
+        np.abs(mesh.triangles[:, :, 2] - floor).max(axis=1) < 0.05
+    )
+    measured = {"flat_base_mm2": round(float(mesh.area_faces[flat].sum()), 1)}
+    if measured["flat_base_mm2"] < 4:
+        return measured, "there is no flat face at the lowest point: cut the bottom flat"
+    points = mesh.triangles[flat][:, :, :2].reshape(-1, 2)
+    hull = ConvexHull(points)
+    outward, offsets = hull.equations[:, :2], hull.equations[:, 2]
+    spread = points[hull.vertices] @ outward.T
+    width = float((spread.max(axis=0) - spread.min(axis=0)).min())
+    margin = float(-(outward @ mesh.center_mass[:2] + offsets).max())
+    height = float(mesh.center_mass[2]) - floor
+    tilt = math.degrees(math.atan2(margin, max(height, 0.01)))
+    measured.update(base_width_mm=round(width, 2), tips_over_at_deg=round(tilt, 1))
+    if width < fit.size_mm - 0.1:
+        return measured, "the base is too narrow" + change(width, fit.size_mm, "the base")
+    if tilt < 8:
+        return measured, (
+            f"it tips over at {tilt:.0f} degrees: widen the base or move the weight above its "
+            "middle, until it stands up to at least 8 degrees"
+        )
+    return measured, None
+
+
 def measure_fits(mesh, design, fits):
     """Every ordered function at the place the design names for it, measured in the file."""
     probe, rows = Probe(mesh), []
@@ -371,7 +446,10 @@ def measure_fits(mesh, design, fits):
             f"length {fit.length_mm:g} mm",
         }
         location = places.get(fit.id)
-        if not location:
+        if fit.kind == "stand":
+            row["ordered"] = f"stands on a flat base at least {fit.size_mm:g} mm wide"
+            row["measured"], problem = measure_stand(mesh, fit)
+        elif not location:
             problem = "design.fit_locations does not say where this function is"
         else:
             measure = (

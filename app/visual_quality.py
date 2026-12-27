@@ -71,8 +71,11 @@ def prepare_visual(session, artifact_id):
         )
         .order_by(ArtifactFile.name, ArtifactFile.id)
     ).all()
+    files.sort(key=lambda file: not file.name.startswith("photo-"))  # Photos show the most.
     images = []
     coverage = {
+        "photo-1.png": {"stl"},
+        "photo-2.png": {"stl"},
         "render.png": {"stl", "blend"},
         "openscad-preview.png": {"stl"},
         "cadquery-preview.png": {"stl", "step"},
@@ -86,6 +89,7 @@ def prepare_visual(session, artifact_id):
                 "openscad": {"stl"},
                 "blender": {"stl", "blend"},
                 "cadquery": {"stl", "step"},
+                "photos": {"stl"},
             }.get(adapter, {adapter})
     covered = set()
     for file in files[:2]:

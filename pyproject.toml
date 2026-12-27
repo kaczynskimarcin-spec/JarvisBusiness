@@ -6,7 +6,10 @@ requires-python = ">=3.12,<3.14"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-markers = ["integration: requires isolated PostgreSQL jarvis_test database"]
+markers = [
+    "integration: requires isolated PostgreSQL jarvis_test database",
+    "real_photos: renders product photos with Blender",
+]
 addopts = "-ra --strict-markers"
 pythonpath = ["."]
 

@@ -9,6 +9,7 @@ here: the owner decides about it separately.
 
 import copy
 import json
+import random
 import uuid
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
@@ -18,6 +19,7 @@ from sqlalchemy import func, select
 
 from app import niche_search
 from app.agent_schemas import AgentJobCreate
+from app.capabilities import load_config
 from app.design_geometry import described
 from app.errors import DomainError
 from app.models import (
@@ -99,7 +101,9 @@ NICHES = Stage(
     "common English words, no brand names. Set category to the matching product type. No sources "
     "exist yet, so cite none and set selected_niche to null: the host now searches public "
     "sources for every niche you name: question sites about home repair, woodworking, household "
-    "tricks, 3D printing and software. Choose everyday problems people really ask about there.",
+    "tricks, 3D printing and software. Choose everyday problems people really ask about there. "
+    "Spread the niches over different parts of life, for example desk, kitchen, plants, games, "
+    "hobbies, workshop and gifts, and prefer things people would also enjoy looking at.",
 )
 RESEARCH = Stage(
     "research",
@@ -143,7 +147,9 @@ FITS = (
     "round end of the part goes into an opening of this size; tab, the part has this thickness. "
     "size_mm is the size of the "
     "object itself, max_play_mm the allowed looseness (0.4 to 1 for a normal fit) and length_mm "
-    "the length over which it is held. Never leave a size that decides about use to the Creator."
+    "the length over which it is held. Kind stand is for a figure or decorative object that must "
+    "stand upright: object is the flat surface and size_mm the smallest base width. "
+    "Never leave a size that decides about use to the Creator."
 )
 ORDER = Stage(
     "order",
@@ -155,7 +161,11 @@ ORDER = Stage(
     "and make a criterion required only when production.checks can confirm it. Put in "
     "required_text only labels that will appear in the file itself. "
     "Reduce the risks named by both assessments where possible. Leave the design itself to the "
-    "Creator. " + FITS,
+    "Creator. For a solid, make it a product people choose for its looks as well: coordination."
+    "form_ideas lists general directions; name in the goal one distinctive form that suits this "
+    "use, taken from them, mixed or your own. It may be a figure, a faceted, twisted, rounded or "
+    "strictly minimal body. It must stay original, without known characters or brands, and must "
+    "never weaken the function. " + FITS,
     2,
     "planning",
 )
@@ -630,13 +640,21 @@ def producible():
         "columns and equal rows, where a calculated column adds, "
         "subtracts, multiplies or divides two earlier columns of the same row. It has no totals, "
         "second sheet, instructions text, dropdowns or conditional formats. A solid and its "
-        "source carry no text or labels; notes belong in the product description",
+        "source carry no text or labels; notes belong in the product description. The host adds "
+        "two pictures of the finished solid by itself",
         "checks": "The host reads the stored files: sheet names, headers, formulas and one blank "
         "and one filled example row; text of documents and drawings; size, volume, "
         "watertightness and number of separate pieces of solids; every ordered function in "
-        "checks.fits at its place in the solid; cuts that remove nothing. "
+        "checks.fits at its place in the solid, or that it stands upright; cuts that remove "
+        "nothing. "
         "Nobody prints, opens Excel or tests with customers",
     }
+
+
+def form_ideas(workflow_id):
+    """A few general directions, different for each campaign, so that parts do not look alike."""
+    ideas = load_config("form_ideas.json")["ideas"]
+    return random.Random(str(workflow_id)).sample(ideas, 6)
 
 
 def niche_category(brief):
@@ -706,6 +724,8 @@ def coordination(session, workflow, task):
         value["step"] = "product_order"
         if category := niche_category(brief):
             value["production"]["categories"] = [category]
+        if task.key == ORDER.key and "utility_3d" in value["production"]["categories"]:
+            value["form_ideas"] = form_ideas(workflow.id)
     elif task.key == "questions":
         value["step"] = "review_order"
     if task.key == FINAL_ORDER.key:
@@ -1403,6 +1423,11 @@ def order_product(session, workflow, task, job, result):
             or DEFAULT_DELIVERABLE[category] not in spec.requirements.deliverables
         ):
             raise DomainError("product_kind_changed", 422)
+        if spec.requirements.category == "utility_3d":
+            # Every part comes with its editable source and with pictures of the finished file.
+            spec.requirements.render = True
+            if not {"scad", "step"} & set(spec.requirements.deliverables):
+                spec.requirements.deliverables.append("scad")
     check_proposed_product(spec, visual_review=visual_review_available(session, workflow))
     check_ordered_functions(spec)
     workflow.brief = {**workflow.brief, "product_order": spec.model_dump(mode="json")}

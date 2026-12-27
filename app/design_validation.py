@@ -159,7 +159,8 @@ def validate_dynamic_file(name, content, raw):
             with Image.open(io.BytesIO(content)) as image:
                 image.verify()
             with Image.open(io.BytesIO(content)) as image:
-                checks["dimensions"] = image.size == (640, 480)
+                expected_size = (800, 600) if name.startswith("photo-") else (640, 480)
+                checks["dimensions"] = image.size == expected_size
                 checks["not_blank"] = (
                     len(image.convert("RGB").resize((64, 48)).getcolors(3072) or []) > 1
                 )

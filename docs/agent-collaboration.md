@@ -97,6 +97,14 @@ zmienić wymiar i gdzie naprawdę leżą części. Limit wymiarów nie zależy o
 Zlecenie, w którym otwór nie mieści się w limicie, wraca do Managera. Zlecenie musi zachować rodzaj
 produktu wybranej niszy (część 3D nie zmieni się w dokument), a narzędzia dobiera host.
 
+Kształty (`app/solid_shapes.py`): oprócz prostych brył Twórca ma do wyboru `rounded_box`,
+`ellipsoid`, `extrude` (sylwetka, skręt, zwężenie), `revolve` (profil toczony), `hull`, `ring`
+i `row`. Zaokrąglenia są opcją, nie regułą. Figurka lub ozdoba ma funkcję `stand`: host mierzy
+płaską podstawę i kąt przewrócenia. Manager dostaje sześć ogólnych pomysłów na formę z
+`config/form_ideas.json`, innych w każdej kampanii; cudzych postaci i marek nie wolno kopiować.
+Część zawsze buduje OpenSCAD (STEP: CadQuery, tylko proste bryły), a Blender dokłada dwa zdjęcia
+gotowego pliku. Przy części 3D odpowiedź bez bryły jest niemożliwa już w schemacie.
+
 Bryła musi być jednym połączonym kawałkiem (`one_piece`). Gdy nie jest, Product Creator dostaje
 w poprawce liczbę kawałków, ich położenie i odstępy zmierzone w pliku.
 Manager zamawia tylko to, co opisuje `coordination.production`.
@@ -137,6 +145,6 @@ Trasy mają prefiks `/v1` i autoryzację Bearer.
 | GET /shared-experiences | Historia z filtrami; Mock domyślnie pomijany |
 
 Pola `orchestration`, `max_conflict_rounds` i `max_delegation_depth` są przyjmowane dla
-zgodności, ale nie zmieniają procesu. Politykę procesu (`campaign-process-v8`) wersjonuje
+zgodności, ale nie zmieniają procesu. Politykę procesu (`campaign-process-v9`) wersjonuje
 `app/process_contracts.py`; jest nadrzędna wobec opisu współpracy w instrukcjach ról, których
 nie aktywowano ponownie.

@@ -6,7 +6,9 @@ from html import escape
 from pathlib import Path
 
 from app.errors import DomainError
+from app.solid_shapes import RICH, body_source
 
+PHOTOS = ("photo-1.png", "photo-2.png")
 NATIVE = Path(__file__).with_name("native_design.py").resolve()
 
 
@@ -26,6 +28,7 @@ def outputs(adapter):
                 "generate-cadquery.py",
                 "cadquery-preview.png",
             ),
+            "photos": PHOTOS,
             "blender": (
                 "blender.stl",
                 "blender.glb",
@@ -223,6 +226,8 @@ def scad(design):
             body = (
                 f"cylinder(d1={node.size_mm[0]},d2={node.size_mm[1]},h={node.size_mm[2]},$fn=32);"
             )
+        elif node.operation in RICH:
+            body = body_source(node)
         else:
             body = (
                 node.operation + "(){" + "".join("node_" + key + "();" for key in node.inputs) + "}"
@@ -284,10 +289,14 @@ def build(adapter, product, spec, sandbox):
         )
     else:
         sandbox.write("design.json", common["design.json"])
-        if adapter == "openscad":
+        if adapter != "cadquery":  # One compiler builds the part; Blender only presents it.
             source = scad(spec.design.solid)
             sandbox.write("design.scad", source)
-            sandbox.run("openscad", ["-o", "openscad.stl", "design.scad"])
+            if source not in sandbox.shared:
+                sandbox.run("openscad", ["-o", "openscad.stl", "design.scad"], timeout=100)
+                sandbox.shared[source] = sandbox.read("openscad.stl")
+            sandbox.write("openscad.stl", sandbox.shared[source])
+        if adapter == "openscad":
             produced = {"design.scad": source, "openscad.stl": sandbox.read("openscad.stl")}
         else:
             args = (
@@ -302,22 +311,23 @@ def build(adapter, product, spec, sandbox):
                     "--python",
                     str(NATIVE),
                     "--",
-                    "blender",
-                    "design.json",
+                    adapter,
+                    "openscad.stl",
                 ]
-                if adapter == "blender"
+                if adapter != "cadquery"
                 else ["-I", str(NATIVE), "cadquery", "design.json"]
             )
-            sandbox.run(adapter, args)
-            names = (
-                ("blender.stl", "blender.glb", "render.png")
-                if adapter == "blender"
-                else ("cadquery.stl", "cadquery.step")
-            )
+            sandbox.run("cadquery" if adapter == "cadquery" else "blender", args, timeout=120)
+            names = {
+                "blender": ("blender.stl", "blender.glb", "render.png"),
+                "photos": PHOTOS,
+                "cadquery": ("cadquery.stl", "cadquery.step"),
+            }[adapter]
             produced = {name: sandbox.read(name) for name in names}
             if adapter == "blender":
                 produced["product.blend"] = sandbox.read("tray.blend")
-            produced["generate-" + adapter + ".py"] = NATIVE.read_bytes()
-        if adapter != "blender":
+            if adapter != "photos":
+                produced["generate-" + adapter + ".py"] = NATIVE.read_bytes()
+        if adapter in {"openscad", "cadquery"}:
             produced[adapter + "-preview.png"] = mesh_preview(produced[adapter + ".stl"])
     return {**produced, **common}

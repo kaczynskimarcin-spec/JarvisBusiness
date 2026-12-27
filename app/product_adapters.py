@@ -242,7 +242,17 @@ for adapter in (
         lambda p, s, w: native_files("blender", s, w),
         packages=("trimesh", "Pillow"),
         executable="blender",
-        version="2",
+        version="3",
+    ),
+    # Pictures of the finished part; only for described designs, never a product by itself.
+    ProductionAdapter(
+        "photos",
+        ("png",),
+        (),
+        lambda p, s, w: {},
+        packages=("trimesh", "Pillow"),
+        executable="blender",
+        editable=False,
     ),
 ):
     from app.dynamic_products import build as build_design
@@ -255,6 +265,7 @@ for adapter in (
         "openscad": "solid",
         "cadquery": "solid",
         "blender": "solid",
+        "photos": "solid",
     }.get(adapter.id)
     adapter = replace(
         adapter,

@@ -819,7 +819,9 @@ def test_a_new_campaign_does_not_repeat_an_earlier_product(
 
     assert repeats("bench cable clip", ["desk cable clip"])
     assert repeats("cable organizer", ["desk cable clip", "bench cable clip"])
-    assert not repeats("cable organizer", ["desk cable clip"])
+    assert repeats("cord end holder", ["desk cable clip"])  # Campaign 008: other words, same thing.
+    assert not repeats("drill bit holder", ["desk cable clip", "bench cable clip"])
+    assert not repeats("cable label", ["desk cable clip"])
     assert not repeats("shelf bracket spacer", ["desk cable clip", "bench cable clip"])
     settings, luna = live(settings), Luna()
     if only_repeats:

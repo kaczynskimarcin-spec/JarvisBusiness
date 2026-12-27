@@ -11,7 +11,8 @@ PROPOSAL_HINTS = {
     "require physical verification, nor visual verification when "
     "coordination.visual_review_available is false.",
     "product_functions_required": "For a solid product_order.design_brief.checks.fits must name "
-    "at least one real object with its size in mm that the part takes, holds or fits into.",
+    "at least one real object with its size in mm that the part takes, holds or fits into, or a "
+    "stand for a decorative part that only has to stay upright.",
     "product_kind_changed": "Keep the kind of product this niche was chosen for: use the category "
     "in coordination.production.categories and include its main file, for utility_3d an stl. Do "
     "not replace a part by a document.",
@@ -35,7 +36,9 @@ RESULT_HINTS = {
     "report in learning_analysis.campaign_reviews.",
     "campaign_reflection_evidence_not_in_context": "In each campaign review cite only source "
     "jobs listed in that same report.",
-    "dynamic_design_required": "Return generation.design with a complete bounded design.",
+    "dynamic_design_required": "Return generation.design with a complete bounded design. For a "
+    "part design.solid is required; a rounded, revolved or extruded body and simple cuts can make "
+    "the ordered function.",
     "evidence_not_in_input": "Cite only ids listed in sources of this request.",
     "invalid_structured_output": "Follow the violated rule in "
     "provider_diagnostics.validation_errors at the given location.",
@@ -43,7 +46,8 @@ RESULT_HINTS = {
     "lesson_recipient_not_in_host_context": "Choose target_agents only from "
     "learning_analysis.lesson_recipients.",
     "openai_incomplete": "The previous answer was cut off at its output limit. Return a much "
-    "shorter complete answer: fewer list items and brief texts.",
+    "shorter complete answer: fewer list items and brief texts. Shorten only the texts and never "
+    "leave out the product itself.",
     "product_concept_technology_unavailable": "Choose a concept whose adapters are available in "
     "production_options and supported by the design.",
     "unverifiable_evidence_reference": "Cite only ids from sources, copied exactly.",

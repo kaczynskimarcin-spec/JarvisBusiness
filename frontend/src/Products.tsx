@@ -9,6 +9,7 @@ type Request = (path: string, body?: unknown, method?: string) => Promise<any>;
 const labels: Record<string, string> = {
   blender: "Blender · model i render",
   openscad: "OpenSCAD · STL",
+  photos: "Zdjęcia · Blender",
   cadquery: "CadQuery · STL i STEP",
   xlsx: "Excel · arkusz wydatków",
   pdf: "PDF · dokument",
@@ -153,7 +154,7 @@ function ProductThumbnail({ product, request, token }: { product: Row; request: 
   const [preview, setPreview] = useState<Row | null>(null);
   const [url, setUrl] = useState("");
   const [failed, setFailed] = useState(false);
-  const file = product.files.find((f: Row) => f.media_type === "image/png") || product.files.find((f: Row) => f.media_type === "image/svg+xml") || product.files.find((f: Row) => f.name.endsWith(".stl")) || product.files[0];
+  const file = product.files.find((f: Row) => f.name.startsWith("photo-")) || product.files.find((f: Row) => f.media_type === "image/png") || product.files.find((f: Row) => f.media_type === "image/svg+xml") || product.files.find((f: Row) => f.name.endsWith(".stl")) || product.files[0];
   useEffect(() => {
     if (!ref.current) return;
     const observer = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) { setVisible(true); observer.disconnect(); } }, { rootMargin: "120px" });

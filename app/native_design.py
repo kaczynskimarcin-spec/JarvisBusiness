@@ -46,79 +46,116 @@ def cadquery_design(design):
     cq.exporters.export(shape, "cadquery.step")
 
 
-def blender_design(design):
+def load_part(path):
+    """The finished file itself is presented, so a picture can never show another shape."""
     import bpy
-    from mathutils import Matrix, Vector
 
     bpy.ops.object.select_all(action="SELECT")
     bpy.ops.object.delete(use_global=False)
-    objects = {}
-    for node in design["nodes"]:
-        op, size = node["operation"], node["size_mm"]
-        if op == "box":
-            bpy.ops.mesh.primitive_cube_add(size=1, location=(0, 0, size[2] / 2))
-            obj = bpy.context.object
-            obj.dimensions = size
-        elif op == "sphere":
-            bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, radius=size[0] / 2)
-            obj = bpy.context.object
-        elif op in {"cylinder", "cone"}:
-            bpy.ops.mesh.primitive_cone_add(
-                vertices=32,
-                radius1=size[0] / 2,
-                radius2=size[1 if op == "cone" else 0] / 2,
-                depth=size[2],
-                location=(0, 0, size[2] / 2),
-            )
-            obj = bpy.context.object
-        else:
-            source = objects[node["inputs"][0]]
-            obj = source.copy()
-            obj.data = source.data.copy()
-            bpy.context.collection.objects.link(obj)
-            for key in node["inputs"][1:]:
-                bpy.context.view_layer.objects.active = obj
-                modifier = obj.modifiers.new("Bounded CSG", "BOOLEAN")
-                modifier.operation = {
-                    "union": "UNION",
-                    "difference": "DIFFERENCE",
-                    "intersection": "INTERSECT",
-                }[op]
-                modifier.solver = "EXACT"
-                modifier.object = objects[key]
-                bpy.ops.object.modifier_apply(modifier=modifier.name)
-        bpy.context.view_layer.objects.active = obj
-        bpy.ops.object.select_all(action="DESELECT")
-        obj.select_set(True)
-        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-        obj.rotation_euler = [math.radians(angle) for angle in node["rotation_deg"]]
-        obj.location = node["position_mm"]
-        bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
-        obj.name = node["id"]
-        objects[node["id"]] = obj
-    final = objects[design["output"]]
-    for obj in objects.values():
-        obj.hide_render = obj != final
-    bpy.ops.object.select_all(action="DESELECT")
-    final.select_set(True)
-    bpy.context.view_layer.objects.active = final
+    if bpy.app.version >= (4, 0, 0):
+        bpy.ops.wm.stl_import(filepath=str(Path(path).resolve()))
+    else:
+        bpy.ops.import_mesh.stl(filepath=str(Path(path).resolve()))
+    part = bpy.context.object
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.remove_doubles(threshold=0.0001)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    part.name = "Original product"
+    return part
+
+
+def surface(name, color, roughness):
+    import bpy
+
+    material = bpy.data.materials.new(name)
+    material.diffuse_color = (*color, 1)
+    material.use_nodes = True
+    shader = material.node_tree.nodes["Principled BSDF"]
+    shader.inputs["Base Color"].default_value = (*color, 1)
+    shader.inputs["Roughness"].default_value = roughness
+    return material
+
+
+def studio(part):
+    """A light table with three soft lamps, all scaled to the part."""
+    import bpy
+    from mathutils import Vector
+
+    points = [part.matrix_world @ Vector(corner) for corner in part.bound_box]
+    center = sum(points, Vector()) / len(points)
+    reach = max((point - center).length for point in points)
+    if not math.isfinite(reach) or reach <= 0 or reach > 2000:
+        raise ValueError("Invalid render bounds")
+    if hasattr(part.data, "use_auto_smooth"):  # Round faces look round, edges stay crisp.
+        bpy.ops.object.shade_smooth()
+        part.data.use_auto_smooth = True
+        part.data.auto_smooth_angle = math.radians(30)
+    part.data.materials.clear()
+    part.data.materials.append(surface("Printed plastic", (0.03, 0.27, 0.33), 0.45))
+    bpy.ops.mesh.primitive_plane_add(
+        size=reach * 60, location=(center.x, center.y, min(point.z for point in points))
+    )
+    bpy.context.object.data.materials.append(surface("Table", (0.85, 0.85, 0.83), 0.7))
+    for way, power, size in (
+        ((-1, -1, 1.5), 110, 2.5),
+        ((1.5, -0.6, 0.8), 40, 3),
+        ((0.3, 1.5, 1.2), 55, 2),
+    ):
+        bpy.ops.object.light_add(type="AREA", location=center + Vector(way) * reach * 3)
+        lamp = bpy.context.object
+        lamp.data.energy, lamp.data.size = power * reach * reach, reach * size
+        lamp.rotation_euler = (center - lamp.location).to_track_quat("-Z", "Y").to_euler()
+    scene = bpy.context.scene
+    scene.unit_settings.system, scene.unit_settings.scale_length = "METRIC", 0.001
+    scene.render.engine, scene.view_settings.view_transform = "CYCLES", "Filmic"
+    scene.cycles.device, scene.cycles.samples = "CPU", 28
+    scene.cycles.use_denoising, scene.cycles.max_bounces = False, 3
+    scene.render.threads_mode, scene.render.threads = "FIXED", 2
+    scene.render.resolution_percentage = 100
+    scene.render.image_settings.file_format = "PNG"
+    scene.world.use_nodes = True
+    sky = scene.world.node_tree.nodes["Background"].inputs
+    sky[0].default_value, sky[1].default_value = (0.9, 0.95, 1, 1), 0.4
+    return center, reach
+
+
+def picture(name, center, reach, way, size):
+    import bpy
+    from mathutils import Vector
+
+    bpy.ops.object.camera_add(location=center + Vector(way).normalized() * reach * 5.2)
+    camera, scene = bpy.context.object, bpy.context.scene
+    camera.rotation_euler = (center - camera.location).to_track_quat("-Z", "Y").to_euler()
+    camera.data.lens, camera.data.clip_end = 70, reach * 100
+    scene.camera = camera
+    scene.render.resolution_x, scene.render.resolution_y = size
+    scene.render.filepath = str(Path(name).resolve())
+    bpy.ops.render.render(write_still=True)
+
+
+def product_photos(path):
+    center, reach = studio(load_part(path))
+    picture("photo-1.png", center, reach, (1.1, -1.7, 1.1), (800, 600))
+    picture("photo-2.png", center, reach, (-1.6, 1.2, 0.7), (800, 600))
+
+
+def blender_files(path):
+    import bpy
+    from mathutils import Matrix
+
+    part = load_part(path)
+    part.select_set(True)
     if bpy.app.version >= (4, 0, 0):
         bpy.ops.wm.stl_export(
             filepath=str(Path("blender.stl").resolve()), export_selected_objects=True
         )
     else:
         bpy.ops.export_mesh.stl(filepath=str(Path("blender.stl").resolve()), use_selection=True)
-    points = [final.matrix_world @ Vector(corner) for corner in final.bound_box]
-    center = sum(points, Vector()) / len(points)
-    scale = max((point - center).length for point in points) * 2
-    if not math.isfinite(scale) or scale <= 0 or scale > 2000:
-        raise ValueError("Invalid render bounds")
-    material = bpy.data.materials.new("Original product")
-    material.diffuse_color = (0.08, 0.6, 0.48, 1)
-    final.data.materials.append(material)
-    original = final.matrix_world.copy()
+    original = part.matrix_world.copy()
     try:
-        final.matrix_world = Matrix.Scale(0.001, 4) @ original
+        # glTF uses meters; the STL stays in mm.
+        part.matrix_world = Matrix.Scale(0.001, 4) @ original
         bpy.ops.export_scene.gltf(
             filepath=str(Path("blender.glb").resolve()),
             export_format="GLB",
@@ -128,35 +165,17 @@ def blender_design(design):
             export_lights=False,
         )
     finally:
-        final.matrix_world = original
-    bpy.ops.object.camera_add(location=center + Vector((1.2, -1.6, 1.4)) * scale)
-    camera = bpy.context.object
-    camera.rotation_euler = (center - camera.location).to_track_quat("-Z", "Y").to_euler()
-    camera.data.type, camera.data.ortho_scale = "ORTHO", scale * 1.6
-    scene = bpy.context.scene
-    scene.camera = camera
-    scene.unit_settings.system, scene.unit_settings.scale_length = "METRIC", 0.001
-    scene.render.engine = "CYCLES"
-    scene.cycles.device, scene.cycles.samples, scene.cycles.use_denoising = "CPU", 12, False
-    scene.render.threads_mode, scene.render.threads = "FIXED", 2
-    scene.render.resolution_x, scene.render.resolution_y = 640, 480
-    scene.render.resolution_percentage = 100
-    scene.world.color = (0.15, 0.15, 0.15)
-    bpy.ops.object.light_add(type="AREA", location=center + Vector((0, -1, 2)) * scale)
-    lamp = bpy.context.object
-    lamp.data.energy, lamp.data.size = 50000, scale
-    lamp.rotation_euler = (center - lamp.location).to_track_quat("-Z", "Y").to_euler()
-    scene.render.image_settings.file_format, scene.render.filepath = (
-        "PNG",
-        str(Path("render.png").resolve()),
-    )
+        part.matrix_world = original
+    center, reach = studio(part)
     bpy.ops.wm.save_as_mainfile(filepath=str(Path("tray.blend").resolve()), compress=True)
-    bpy.ops.render.render(write_still=True)
+    picture("render.png", center, reach, (1.1, -1.7, 1.1), (640, 480))
 
 
 if __name__ == "__main__":
     args = sys.argv[sys.argv.index("--") + 1 :] if "--" in sys.argv else sys.argv[1:]
     kind, path = args
-    design = json.loads(Path(path).read_text())
-    design = design.get("solid") or design
-    {"cadquery": cadquery_design, "blender": blender_design}[kind](design)
+    if kind == "cadquery":
+        design = json.loads(Path(path).read_text())
+        cadquery_design(design.get("solid") or design)
+    else:
+        {"blender": blender_files, "photos": product_photos}[kind](path)

@@ -23,6 +23,9 @@ def native_limits():
 
 
 class ProductSandbox:
+    def __init__(self, shared=None):
+        self.shared = {} if shared is None else shared  # Work reused within one product build.
+
     def __enter__(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="jarvis-product-")
         self.directory = Path(self.temporary.name).resolve()

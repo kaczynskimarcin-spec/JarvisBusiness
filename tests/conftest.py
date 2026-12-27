@@ -64,3 +64,27 @@ def factory(pg_engine):
             )
         )
     return session_factory(pg_engine)
+
+
+@pytest.fixture(autouse=True)
+def quick_photos(request, monkeypatch):
+    """One marked test renders for real; elsewhere a drawn picture saves a minute per product."""
+    if request.node.get_closest_marker("real_photos"):
+        return
+    from app.product_sandbox import ProductSandbox
+
+    run = ProductSandbox.run
+
+    def quick(self, tool, args, **options):
+        if tool != "blender" or "photos" not in args:
+            return run(self, tool, args, **options)
+        from PIL import Image, ImageDraw
+
+        assert self.read("openscad.stl")
+        for name in ("photo-1.png", "photo-2.png"):
+            image = Image.new("RGB", (800, 600), "white")
+            ImageDraw.Draw(image).rectangle((200, 200, 500, 400), fill="teal")
+            image.save(self.directory / name)
+        self.commands.append({"tool": tool, "seconds": 0.0, "exit_code": 0})
+
+    monkeypatch.setattr(ProductSandbox, "run", quick)

@@ -3,12 +3,12 @@
   "production": {
     "version": "product-selection-v1",
     "priorities": {
-      "utility_3d": ["openscad", "cadquery", "blender"],
+      "utility_3d": ["openscad", "cadquery", "photos", "blender"],
       "template": ["xlsx", "html"],
       "document": ["pdf", "html"],
       "graphic": ["svg", "blender"],
       "automation": ["n8n"],
-      "bundle": ["openscad", "cadquery", "blender", "xlsx", "pdf", "svg", "html", "n8n"]
+      "bundle": ["openscad", "cadquery", "photos", "blender", "xlsx", "pdf", "svg", "html", "n8n"]
     }
   },
   "tasks": {
@@ -40,7 +40,7 @@
     "finance.calculate": {"domain": "finance", "roles": ["financial_analyst"], "execution": "host_context", "effect": "local"},
     "research.search": {"domain": "research", "roles": ["market_research"], "execution": "owner_endpoint", "effect": "network_read", "status": "bounded_portfolio_collection_pending_validation"},
     "research.sources": {"domain": "research", "roles": ["market_research"], "execution": "host_context", "effect": "local"},
-    "product.build": {"domain": "creation", "roles": ["product_creator"], "execution": "after_model", "effect": "local", "formats": ["html", "blender", "openscad", "cadquery", "xlsx", "pdf", "svg", "n8n"]},
+    "product.build": {"domain": "creation", "roles": ["product_creator"], "execution": "after_model", "effect": "local", "formats": ["html", "blender", "openscad", "cadquery", "photos", "xlsx", "pdf", "svg", "n8n"]},
     "quality.validate": {"domain": "quality", "roles": ["quality"], "execution": "finalize", "effect": "local"},
     "performance.calculate": {"domain": "sales", "roles": ["performance"], "execution": "host_context", "effect": "local"},
     "memory.read": {"domain": "memory", "roles": ["*"], "execution": "host_context", "effect": "local"},

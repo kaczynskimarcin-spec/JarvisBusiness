@@ -13,6 +13,7 @@ from app.product_adapters import ADAPTERS
 from app.product_sandbox import BUNDLE_LIMIT, FILE_LIMIT, ProductSandbox
 from app.product_specs import ProductSpec
 from app.product_validation import validate_bundle
+from app.solid_shapes import RICH
 
 ENGINE_VERSION = "product-engine-v1"
 DEFAULT_DELIVERABLE = {
@@ -41,6 +42,7 @@ def engine_fingerprint():
         "native_design.py",
         "design_validation.py",
         "design_geometry.py",
+        "solid_shapes.py",
     )
     catalog = load_config("capabilities.json")
     return fingerprint(
@@ -114,7 +116,7 @@ def plan_production(spec):
                 spec.requirements
                 and spec.requirements.render
                 and category == "utility_3d"
-                and "blender" not in names
+                and not {"blender", "photos"} & set(names)
             ):
                 return False
         return needed <= outputs and (
@@ -195,7 +197,8 @@ def check_ordered_functions(spec):
     checks = spec.design_brief.checks if spec.design_brief else None
     if solid and checks and checks.max_extents_mm:
         for fit in checks.fits:
-            walls = 0 if fit.kind in {"peg", "tab"} else 2.4  # The thinnest two printable walls.
+            # An opening needs at least the two thinnest printable walls around it.
+            walls = 2.4 if fit.kind in {"through_hole", "blind_hole", "slot"} else 0
             if fit.size_mm + walls > max(checks.max_extents_mm):
                 raise DomainError("product_order_contradictory", 422)
 
@@ -237,13 +240,16 @@ def check_proposed_product(spec, *, visual_review):
 
 def design_supports(spec, name):
     if not spec.design_brief:
-        return True
+        return name != "photos"
     allowed = spec.design_brief.allowed_adapters
     if allowed and name not in allowed:
         return False
     if spec.design is None:
         return False
     adapter = ADAPTERS[name]
+    if name == "cadquery" and spec.design.solid:
+        if any(node.operation in RICH for node in spec.design.solid.nodes):
+            return False
     return bool(
         adapter.design_builder
         and (not adapter.design_component or getattr(spec.design, adapter.design_component, None))
@@ -315,12 +321,12 @@ def receipt_integrity(files, spec, receipt, *, plan=None):
 def build_files(product, spec, *, plan=None):
     plan = plan or plan_production(spec)
     spec = validate_plan(plan)
-    files, measurements = {}, []
+    files, measurements, shared = {}, [], {}
     for name in spec.formats:
         adapter = ADAPTERS[name]
         started = time.monotonic()
         try:
-            with ProductSandbox() as sandbox:
+            with ProductSandbox(shared) as sandbox:
                 if spec.design_brief:
                     produced = adapter.design_builder(product, spec, sandbox)
                 else:

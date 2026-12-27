@@ -35,7 +35,7 @@ class FunctionalFit(StrictModel):
 
     id: Name
     object: str = Field(min_length=3, max_length=120)
-    kind: Literal["through_hole", "blind_hole", "slot", "peg", "tab"]
+    kind: Literal["through_hole", "blind_hole", "slot", "peg", "tab", "stand"]
     size_mm: Size
     length_mm: Size
     max_play_mm: float = Field(ge=0.1, le=20, allow_inf_nan=False)
@@ -53,6 +53,19 @@ class AcceptanceChecks(StrictModel):
     visual_targets: list[
         Literal["stl", "glb", "step", "blend", "svg", "xlsx", "pdf", "html", "n8n"]
     ] = Field(default_factory=list, max_length=8)
+
+    @model_validator(mode="before")
+    @classmethod
+    def without_blanks(cls, value):
+        """An empty line in a list once voided a complete paid order."""
+        if not isinstance(value, dict):
+            return value
+        texts = {
+            key: [item for item in value[key] if not isinstance(item, str) or item.strip()]
+            for key in ("required_text", "visual_criteria")
+            if isinstance(value.get(key), list)
+        }
+        return {**value, **texts}
 
     @model_validator(mode="after")
     def bounded(self):
@@ -111,15 +124,45 @@ class Attachment(StrictModel):
     offset_mm: list[Number] = Field(default_factory=lambda: [0, 0, 0], min_length=3, max_length=3)
 
 
+class Shape(StrictModel):
+    """What only the richer bodies need; every other node leaves it null."""
+
+    radius_mm: float = Field(default=1, ge=0, le=250, allow_inf_nan=False)
+    outline: list[Annotated[list[Number], Field(min_length=2, max_length=2)]] = Field(
+        default_factory=list, max_length=24
+    )
+    smooth: bool = False
+    twist_deg: float = Field(default=0, ge=-360, le=360, allow_inf_nan=False)
+    top_scale: float = Field(default=1, ge=0.1, le=4, allow_inf_nan=False)
+    count: int = Field(default=1, ge=1, le=36)
+    step_mm: list[Number] = Field(default_factory=lambda: [0, 0, 0], min_length=3, max_length=3)
+
+
 class SolidNode(StrictModel):
     id: Name
-    operation: Literal["box", "cylinder", "cone", "sphere", "union", "difference", "intersection"]
-    inputs: list[Name] = Field(default_factory=list, max_length=4)
+    operation: Literal[
+        "box",
+        "cylinder",
+        "cone",
+        "sphere",
+        "rounded_box",
+        "ellipsoid",
+        "extrude",
+        "revolve",
+        "union",
+        "difference",
+        "intersection",
+        "hull",
+        "ring",
+        "row",
+    ]
+    inputs: list[Name] = Field(default_factory=list, max_length=8)
     size_mm: list[Size] = Field(default_factory=lambda: [10, 10, 10], min_length=3, max_length=3)
     position_mm: list[Number] = Field(default_factory=lambda: [0, 0, 0], min_length=3, max_length=3)
     rotation_deg: list[Number] = Field(
         default_factory=lambda: [0, 0, 0], min_length=3, max_length=3
     )
+    shape: Shape | None = None
     attach: Attachment | None = None
     # The middle of the body; the compilers' own position_mm is then calculated by the host.
     center_mm: list[Number] | None = Field(default=None, min_length=3, max_length=3)
@@ -131,18 +174,24 @@ class SolidDesign(StrictModel):
 
     @model_validator(mode="after")
     def graph(self):
+        from app.solid_shapes import PRIMITIVES, REPEATED, check
+
         depths, work = {}, {}
         for node in self.nodes:
             if node.id in depths or any(key not in depths for key in node.inputs):
                 raise ValueError("Solid nodes must form a unique topologically ordered DAG")
-            primitive = node.operation in {"box", "cylinder", "cone", "sphere"}
-            if (primitive and node.inputs) or (not primitive and len(node.inputs) < 2):
+            primitive = node.operation in PRIMITIVES
+            fewest = 1 if node.operation in REPEATED | {"hull"} else 2
+            if (primitive and node.inputs) or (not primitive and len(node.inputs) < fewest):
                 raise ValueError("Invalid operand count")
+            check(node)
             if node.attach and (node.attach.to not in depths or node.attach.to in node.inputs):
                 raise ValueError("Attach a node only to an earlier separate node")
             depths[node.id] = 1 + max((depths[key] for key in node.inputs), default=0)
             work[node.id] = 1 + sum(work[key] for key in node.inputs)
-            if depths[node.id] > 10 or work[node.id] > 128:
+            if node.operation in REPEATED:
+                work[node.id] *= node.shape.count
+            if depths[node.id] > 10 or work[node.id] > 256:
                 raise ValueError("Solid expression depth exceeded")
         if self.output not in depths:
             raise ValueError("Missing solid output")

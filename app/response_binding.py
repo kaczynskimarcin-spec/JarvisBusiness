@@ -4,6 +4,8 @@ Every rule here mirrors a host check that runs after the paid call. The checks s
 the schema only stops a strict response from choosing something the host would then reject.
 """
 
+from app.solid_shapes import RICH
+
 NULL = {"type": "null"}
 
 
@@ -99,11 +101,30 @@ def bind_fit_locations(defs, order):
     design, place = fields(defs, "ProductDesign"), fields(defs, "FitLocation")
     if not design or not place:
         return
+    bind_solid(defs, design, order.get("requirements") or {})
     checks = (order.get("design_brief") or {}).get("checks") or {}
-    wanted = {item["id"] for item in checks.get("fits") or []}
+    wanted = {item["id"] for item in checks.get("fits") or [] if item["kind"] != "stand"}
     design["fit_locations"].update(minItems=len(wanted), maxItems=len(wanted))
     if wanted:
         place["fit"] = choice(wanted)
+
+
+def bind_solid(defs, design, needs):
+    """A part is ordered: an answer without a body once cost a call and made nothing."""
+    if needs.get("category") != "utility_3d":
+        return
+    design["solid"] = {"$ref": "#/$defs/SolidDesign"}
+    design["sheet"] = dict(NULL)
+    design["drawing"]["maxItems"] = design["workflow_stages"]["maxItems"] = 0
+    design["preferred_adapters"]["maxItems"] = 0
+    design["concepts"]["maxItems"] = 2
+    exact = "step" in (needs.get("deliverables") or [])
+    if concept := fields(defs, "ProductConcept"):
+        concept["adapters"]["items"] = choice({"cadquery" if exact else "openscad"})
+    if exact:  # The exact exchange format has no compiler for the richer bodies.
+        node = fields(defs, "SolidNode")
+        node["operation"] = choice(set(node["operation"]["enum"]) - RICH)
+        node["shape"] = dict(NULL)
 
 
 def bind_unavailable_vision(defs):

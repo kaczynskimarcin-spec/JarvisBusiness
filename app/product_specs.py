@@ -16,7 +16,7 @@ class ProductRequirements(StrictModel):
     editable: bool = False
     render: bool = False
     preferred_adapters: list[
-        Literal["html", "blender", "openscad", "cadquery", "xlsx", "pdf", "svg", "n8n"]
+        Literal["html", "blender", "openscad", "cadquery", "photos", "xlsx", "pdf", "svg", "n8n"]
     ] = Field(default_factory=list, max_length=8)
     max_adapters: int = Field(default=3, ge=1, le=8)
 
@@ -57,7 +57,7 @@ class ProductSpec(StrictModel):
     selection: Literal["explicit", "auto"] = "explicit"
     requirements: ProductRequirements | None = None
     formats: list[
-        Literal["html", "blender", "openscad", "cadquery", "xlsx", "pdf", "svg", "n8n"]
+        Literal["html", "blender", "openscad", "cadquery", "photos", "xlsx", "pdf", "svg", "n8n"]
     ] = Field(default_factory=lambda: ["html"], min_length=1, max_length=8)
     template: Literal["utility-tray-and-business-kit-v1", "declarative-product-v1"] = (
         "utility-tray-and-business-kit-v1"

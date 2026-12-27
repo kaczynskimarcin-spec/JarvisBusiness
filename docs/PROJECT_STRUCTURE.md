@@ -42,6 +42,7 @@ app/
   native_design.py            Interpreter danych CAD wewnątrz ograniczonego procesu
   design_validation.py        Niezależne kontrole według wymagań dynamicznego produktu
   design_geometry.py          Układanie części i pomiar zleconych funkcji w gotowej bryle
+  solid_shapes.py             Bogatsze bryły: sylwetki, skręt, toczenie, powłoki i powtórzenia
   visual_quality.py           Obrazy z artefaktów, quote tokenów i multimodalne QA
   product_adapters.py         Jawny rejestr technologii, zależności i wyjść
   product_recipes.py          Istniejące kontrolowane receptury dokumentów i arkuszy
