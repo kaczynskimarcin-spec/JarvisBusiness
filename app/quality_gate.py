@@ -101,6 +101,11 @@ def private_prototype_verdict(result):
     result["product_review"] = {**review, "passed": True, "unverified_risks": unverified}
 
 
+# The order or the Creator's own rationale alone never proves a property of the product.
+CHECKED = ("file:", "content:", "measurement:")
+PRODUCT = (*CHECKED, "product:")
+
+
 def record_product_review(result, product):
     """An inference is distinct from a measured property, a render or a physical test."""
     contract = review_contract(product, result.get("file_checks", {}).get("files", {}))
@@ -122,13 +127,9 @@ def record_product_review(result, product):
         method = criterion["verification"]
         supported = bool(refs) and all(ref in contract["evidence"] for ref in refs)
         if method == "design_review":
-            supported = (
-                supported
-                and "design:rationale" in refs
-                and any(ref.startswith("file:") for ref in refs)
-            )
+            supported = supported and any(ref.startswith(PRODUCT) for ref in refs)
         elif method in {"measurement", "file_check"}:
-            prefix = "measurement:" if method == "measurement" else ("file:", "content:")
+            prefix = "measurement:" if method == "measurement" else CHECKED
             supported = supported and any(ref.startswith(prefix) for ref in refs)
         elif method == "visual":
             supported = result.get("visual_review", {}).get("passed", False)
@@ -136,9 +137,8 @@ def record_product_review(result, product):
             supported = False  # No physical testing adapter is connected.
         verdict = row.get("verdict", "unverifiable")
         citable = {
-            "design_review": "design:rationale" in available
-            and any(ref.startswith("file:") for ref in available),
-            "file_check": any(ref.startswith("file:") for ref in available),
+            "design_review": any(ref.startswith(PRODUCT) for ref in available),
+            "file_check": any(ref.startswith(CHECKED) for ref in available),
             "measurement": any(ref.startswith("measurement:") for ref in available),
         }.get(method, False)
         citation_error |= bool(

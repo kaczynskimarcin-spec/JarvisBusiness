@@ -65,6 +65,8 @@ def clamp(gap):
         (ring(6.4, 14, 12, (5, 7, 9)), fit("through_hole", 6), (5, 7, 9), "z"),
         (clamp(18.5), fit("slot", 18, length=20), (0, 2, 0), "z"),
         (trimesh.creation.cylinder(4.9, 12), fit("peg", 10), (0, 0, 0), "z"),
+        (ring(7, 9.8, 12), fit("peg", 10), (0, 0, 0), "z"),  # Campaign 010: a hollow spigot.
+        (ring(9, 9.8, 12), fit("peg", 10), (0.3, 0.2, 0), "z"),
         (block(3, 20, 20), fit("tab", 3.2, length=15), (0, 0, 0), "x"),
     ],
 )
@@ -84,6 +86,9 @@ def test_a_real_function_is_found_even_when_its_centre_is_slightly_off(mesh, wan
         (ring(9, 14, 12), fit("through_hole", 6), (0, 0, 0), "diameter must be", 9),
         (block(20, 20, 20), fit("through_hole", 6), (0, 0, 0), "solid material fills", None),
         (trimesh.creation.cylinder(6, 12), fit("peg", 10), (0, 0, 0), "diameter must be", 12),
+        (ring(7, 12, 12), fit("peg", 10), (0, 0, 0), "diameter must be", 12),
+        (ring(7, 9.8, 6), fit("peg", 10), (0, 0, 0), "no material along", None),
+        (ring(7, 9.8, 12), fit("peg", 10), (0, 0, 20), "no material along", None),
         (block(5, 20, 20), fit("tab", 3.2), (0, 0, 0), None, None),
     ],
 )

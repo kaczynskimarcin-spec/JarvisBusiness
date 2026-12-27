@@ -24,8 +24,8 @@ PROPOSAL_HINTS = {
     "Request only deliverables listed in coordination.production and keep the product itself.",
     "product_tool_unavailable": "A chosen format has no available tool. Choose another format.",
     "quality_review_citation_invalid": "Review every product.review_contract criterion exactly "
-    "once. A design_review pass must cite design:rationale and a file: reference; a file_check "
-    "needs a file: reference and a measurement needs a measurement: reference. Keep an honest "
+    "once. A pass must cite the product itself, not only the brief or the rationale: a file:, "
+    "content: or product: reference, and for a measurement a measurement: one. Keep an honest "
     "verdict; do not pass what the evidence does not show.",
     "selected_niche_unknown": "Copy selected_niche exactly from coordination.candidates, or set "
     "it to null.",

@@ -272,6 +272,14 @@ class Probe:
         found = self.hits(point, direction)
         return float(found[0]) if len(found) else math.inf
 
+    def skin(self, point, direction, inside):
+        """To the wall around an opening, or to the outer face of a part that may be hollow."""
+        if inside:
+            return self.wall(point, direction)
+        found = self.hits(point, direction)
+        first = 0 if self.solid(point) else 1  # From a bore the ray enters its wall first.
+        return float(found[first]) if len(found) > first else math.inf
+
     def solid(self, point):
         # Skew directions avoid walls and edges parallel to the axes.
         votes = [
@@ -303,7 +311,7 @@ def measure_round(probe, center, axis, fit, inside):
     ways = [math.cos(angle) * u + math.sin(angle) * v for angle in angles]
     for _ in range(4):  # The stated centre may be slightly off; use the real middle.
         for way in (u, v):
-            ahead, behind = probe.wall(center, way), probe.wall(center, -way)
+            ahead, behind = probe.skin(center, way, inside), probe.skin(center, -way, inside)
             if math.isfinite(ahead) and math.isfinite(behind):
                 center = center + way * (ahead - behind) / 2
     slack = 0.1 + 0.005 * fit.size_mm
@@ -313,15 +321,16 @@ def measure_round(probe, center, axis, fit, inside):
     widths, held, solid = [], [], []
     for station in np.linspace(-0.49, 0.49, STATIONS) * fit.length_mm:
         point = center + along * station
-        distances = np.array([probe.wall(point, way) for way in ways]) * 2
-        solid.append(probe.solid(point))
+        distances = np.array([probe.skin(point, way, inside) for way in ways]) * 2
+        solid.append(probe.solid(point) if inside else math.isfinite(distances.min()))
         widths.append(distances.min())
         near = (distances <= high) & (inside | (distances >= low))
         held.append(round(float(near.mean()), 2))
     ends = [
         all(
+            # A solid end is left once; a bore is open or its closed tip is entered and left.
             len(probe.hits(center + way * fit.size_mm * 0.4 * share, sign * along))
-            == (0 if inside else 1)
+            <= (0 if inside else 2)
             for way in ways[::6]
             for share in (0, 1)
         )
