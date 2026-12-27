@@ -125,6 +125,7 @@ def bind_solid(defs, design, needs):
         node = fields(defs, "SolidNode")
         node["operation"] = choice(set(node["operation"]["enum"]) - RICH)
         node["shape"] = dict(NULL)
+        fields(defs, "SolidDesign")["sculpture"] = dict(NULL)
 
 
 def bind_unavailable_vision(defs):

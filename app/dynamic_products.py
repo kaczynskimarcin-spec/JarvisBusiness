@@ -10,6 +10,9 @@ from app.solid_shapes import RICH, body_source
 
 PHOTOS = ("photo-1.png", "photo-2.png")
 NATIVE = Path(__file__).with_name("native_design.py").resolve()
+SCULPTOR = NATIVE.with_name("native_sculpture.py")
+BLENDER = ["--background", "--factory-startup", "--disable-autoexec"]
+BLENDER += ["--python-exit-code", "1", "--threads", "2", "--python"]
 
 
 def outputs(adapter):
@@ -213,8 +216,17 @@ def workflow_files(spec, title):
 
 
 def scad(design):
+    if design.sculpture:
+        return (
+            b"// Sculpted in Blender and cut exactly; keep openscad.stl next to this file. "
+            b'Units: mm.\nimport("openscad.stl");'
+        )
+    return csg(design.nodes, design.output)
+
+
+def csg(nodes, output):
     modules = []
-    for node in design.nodes:
+    for node in nodes:
         if node.operation == "box":
             w, d, h = node.size_mm
             body = f"translate([-{w / 2},-{d / 2},0]) cube([{w},{d},{h}]);"
@@ -239,8 +251,27 @@ def scad(design):
     return (
         "// Trusted declarative CSG compiler. Units: mm.\n"
         + "\n".join(modules)
-        + f"\nnode_{design.output}();"
+        + f"\nnode_{output}();"
     ).encode()
+
+
+def compiled(solid, sandbox):
+    """The finished mesh: exact pieces from OpenSCAD and, when ordered, a sculpture around them."""
+    if not solid.sculpture:
+        sandbox.run("openscad", ["-o", "openscad.stl", "design.scad"], timeout=100)
+        return sandbox.read("openscad.stl")
+    from app.design_geometry import within
+    from app.sculpture import plan
+
+    steps, pieces = plan(solid)
+    nodes = {node.id: node for node in solid.nodes}
+    for number, key in enumerate(pieces, 1):
+        used = [node for node in solid.nodes if within(nodes, key, node.id)]
+        sandbox.write("piece.scad", csg(used, key))
+        sandbox.run("openscad", ["-o", f"piece-{number}.stl", "piece.scad"], timeout=60)
+    sandbox.write("plan.json", json.dumps(steps).encode())
+    sandbox.run("blender", [*BLENDER, str(SCULPTOR), "--", "plan.json"], timeout=120)
+    return sandbox.read("sculpted.stl")
 
 
 def mesh_preview(data):
@@ -289,31 +320,18 @@ def build(adapter, product, spec, sandbox):
         )
     else:
         sandbox.write("design.json", common["design.json"])
-        if adapter != "cadquery":  # One compiler builds the part; Blender only presents it.
+        if adapter != "cadquery":  # The part is built once; every tool then presents this file.
             source = scad(spec.design.solid)
             sandbox.write("design.scad", source)
-            if source not in sandbox.shared:
-                sandbox.run("openscad", ["-o", "openscad.stl", "design.scad"], timeout=100)
-                sandbox.shared[source] = sandbox.read("openscad.stl")
-            sandbox.write("openscad.stl", sandbox.shared[source])
+            key = spec.design.solid.model_dump_json()
+            if key not in sandbox.shared:
+                sandbox.shared[key] = compiled(spec.design.solid, sandbox)
+            sandbox.write("openscad.stl", sandbox.shared[key])
         if adapter == "openscad":
             produced = {"design.scad": source, "openscad.stl": sandbox.read("openscad.stl")}
         else:
             args = (
-                [
-                    "--background",
-                    "--factory-startup",
-                    "--disable-autoexec",
-                    "--python-exit-code",
-                    "1",
-                    "--threads",
-                    "2",
-                    "--python",
-                    str(NATIVE),
-                    "--",
-                    adapter,
-                    "openscad.stl",
-                ]
+                [*BLENDER, str(NATIVE), "--", adapter, "openscad.stl"]
                 if adapter != "cadquery"
                 else ["-I", str(NATIVE), "cadquery", "design.json"]
             )

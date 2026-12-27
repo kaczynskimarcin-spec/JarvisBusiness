@@ -2,7 +2,7 @@
 
 from typing import Annotated, Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, PrivateAttr, model_validator
 
 from app.agent_schemas import StrictModel
 
@@ -138,6 +138,36 @@ class Shape(StrictModel):
     step_mm: list[Number] = Field(default_factory=lambda: [0, 0, 0], min_length=3, max_length=3)
 
 
+Line = Annotated[
+    list[Annotated[list[Number], Field(min_length=4, max_length=4)]],
+    Field(min_length=1, max_length=8),
+]
+
+
+class Limb(StrictModel):
+    """Points [x, y, z, radius]; the host runs one soft limb through them."""
+
+    line: Line
+    mirror: bool = False
+
+
+class Mark(StrictModel):
+    """A chisel stroke along [x, y, z, reach]: raised when positive, carved when negative."""
+
+    line: Line
+    depth_mm: float = Field(ge=-6, le=6, allow_inf_nan=False)
+    mirror: bool = False
+
+
+class Sculpture(StrictModel):
+    limbs: list[Limb] = Field(min_length=1, max_length=24)
+    marks: list[Mark] = Field(default_factory=list, max_length=24)
+    softness: float = Field(default=0.4, ge=0, le=1, allow_inf_nan=False)
+    surface: Literal["none", "rough", "hair", "wood", "scales"] = "none"
+    surface_mm: float = Field(default=0.4, ge=0, le=2, allow_inf_nan=False)
+    surface_size_mm: float = Field(default=2, ge=0.8, le=30, allow_inf_nan=False)
+
+
 class SolidNode(StrictModel):
     id: Name
     operation: Literal[
@@ -149,6 +179,7 @@ class SolidNode(StrictModel):
         "ellipsoid",
         "extrude",
         "revolve",
+        "sculpture",
         "union",
         "difference",
         "intersection",
@@ -166,16 +197,20 @@ class SolidNode(StrictModel):
     attach: Attachment | None = None
     # The middle of the body; the compilers' own position_mm is then calculated by the host.
     center_mm: list[Number] | None = Field(default=None, min_length=3, max_length=3)
+    _sculpture: Sculpture | None = PrivateAttr(default=None)
 
 
 class SolidDesign(StrictModel):
+    sculpture: Sculpture | None = None
     nodes: list[SolidNode] = Field(min_length=1, max_length=32)
     output: Name
 
     @model_validator(mode="after")
     def graph(self):
+        from app import sculpture
         from app.solid_shapes import PRIMITIVES, REPEATED, check
 
+        sculpture.check(self)
         depths, work = {}, {}
         for node in self.nodes:
             if node.id in depths or any(key not in depths for key in node.inputs):
@@ -185,6 +220,8 @@ class SolidDesign(StrictModel):
             if (primitive and node.inputs) or (not primitive and len(node.inputs) < fewest):
                 raise ValueError("Invalid operand count")
             check(node)
+            if node.operation == "sculpture":
+                node._sculpture = self.sculpture
             if node.attach and (node.attach.to not in depths or node.attach.to in node.inputs):
                 raise ValueError("Attach a node only to an earlier separate node")
             depths[node.id] = 1 + max((depths[key] for key in node.inputs), default=0)

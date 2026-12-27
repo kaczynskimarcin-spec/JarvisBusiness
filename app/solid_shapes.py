@@ -8,10 +8,12 @@ import math
 
 import numpy as np
 
-SOFT = {"rounded_box", "ellipsoid", "extrude", "revolve"}
+from app import sculpture
+
+SOFT = {"rounded_box", "ellipsoid", "extrude", "revolve", "sculpture"}
 PRIMITIVES = {"box", "cylinder", "cone", "sphere"} | SOFT
 REPEATED = {"ring", "row"}
-RICH = SOFT | REPEATED | {"hull"}  # Only the OpenSCAD compiler builds these.
+RICH = SOFT | REPEATED | {"hull"}  # The exact STEP compiler does not build these.
 ROUND = 40
 
 
@@ -84,6 +86,8 @@ def corner(node):
 
 def body_box(node):
     """The from-to box of a rich primitive in its own frame."""
+    if node.operation == "sculpture":
+        return sculpture.body_box(node._sculpture)
     size = np.array(node.size_mm, dtype=float)
     if node.operation == "ellipsoid":
         return -size / 2, size / 2
@@ -116,6 +120,8 @@ def in_polygon(points, x, y):
 
 
 def body_contains(node, local):
+    if node.operation == "sculpture":
+        return sculpture.body_contains(node._sculpture, local)
     x, y, z = local.T
     size = np.array(node.size_mm, dtype=float)
     if node.operation == "ellipsoid":

@@ -12,6 +12,9 @@ z obrazami zapisanych artefaktów; `config/vision_policy.json` podaje górny lim
 Zdjęcia części oglądają też Twórca, Manager i Reviewer. Bez ważnej wyceny obrazy nie są wysyłane.
 Bryła musi mieć zlecone funkcje, zmierzone w pliku (`checks.fits`, opis w
 [przebiegu kampanii](agent-collaboration.md#kontrola-jakości)); to pomiar siatki, nie wydruku.
+Twórca może też rzeźbić (`solid.sculpture`): podaje miękkie kończyny jako linie z promieniem,
+pociągnięcia dłuta i fakturę. Blender (`app/native_sculpture.py`) stapia je w jedno ciało, a
+dokładne otwory robi OpenSCAD i dopiero na końcu są one wycinane. To wybór Twórcy, nie wymóg.
 Kontrole formatów nie potwierdzają jakości biznesowej lub fizycznej przydatności.
 Poniższy opis receptury legacy nie ogranicza ścieżki deklaratywnej. [Aktualny plan](MASTERMIND.md).
 
