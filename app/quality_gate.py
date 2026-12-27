@@ -58,7 +58,12 @@ def review_contract(product, files):
         if item.get("passed"):
             evidence[f"file:{name}"] = {"sha256": item.get("sha256")}
         for key, value in item.get("details", {}).items():
-            if key in {"dimensions_mm", "volume_mm3", "reference_cases_checked"}:
+            if key in {
+                "dimensions_mm",
+                "volume_mm3",
+                "functional_fits",
+                "reference_cases_checked",
+            }:
                 evidence[f"measurement:{name}:{key}"] = value
     # The contents themselves are in product.contents; this only makes them citable.
     for name in product.get("contents") or {}:

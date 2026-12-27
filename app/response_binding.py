@@ -34,6 +34,7 @@ def bind_response(schema, context):
     bind_step(schema, defs, coordination)
     if coordination.get("visual_review_available") is False:
         bind_unavailable_vision(defs)
+    bind_fit_locations(defs, context.get("generation") or {})
     if "review_contract" in (context.get("product") or {}):
         bind_quality(schema, defs, context)
     if (context.get("learning_analysis") or {}).get("lesson_recipients"):
@@ -85,6 +86,18 @@ def bind_order(output, defs, coordination):
         known = set(needs["deliverables"]["items"]["enum"])
         needs["deliverables"]["items"] = choice(known & set(production["deliverables"]))
         needs["category"] = choice(production["categories"])
+
+
+def bind_fit_locations(defs, order):
+    """The Creator names one place for every ordered function, and only for those."""
+    design, place = fields(defs, "ProductDesign"), fields(defs, "FitLocation")
+    if not design or not place:
+        return
+    checks = (order.get("design_brief") or {}).get("checks") or {}
+    wanted = {item["id"] for item in checks.get("fits") or []}
+    design["fit_locations"].update(minItems=len(wanted), maxItems=len(wanted))
+    if wanted:
+        place["fit"] = choice(wanted)
 
 
 def bind_unavailable_vision(defs):

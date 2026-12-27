@@ -97,7 +97,8 @@ NICHES = Stage(
     "finding per niche. The niche field is the search phrase a frustrated user would type: 2 to 4 "
     "common English words, no brand names. Set category to the matching product type. No sources "
     "exist yet, so cite none and set selected_niche to null: the host now searches public "
-    "sources for every niche you name.",
+    "sources for every niche you name: question sites about home repair, woodworking, household "
+    "tricks, 3D printing and software. Choose everyday problems people really ask about there.",
 )
 RESEARCH = Stage(
     "research",
@@ -106,9 +107,11 @@ RESEARCH = Stage(
     "Compare the niches in coordination.candidates using only the supplied sources. Return one "
     "finding per niche, best first: the need, competition, visible prices, any sign that people "
     "pay, and what is unknown. Set selected_niche to the best supported niche for one small, "
-    "original product that coordination.production can make. Weak evidence is still comparable: "
-    "choose the relatively best niche. Use null only when no source describes a problem in any "
-    "of these niches.",
+    "original product that coordination.production can make. In evidence_ids cite only sources "
+    "that describe this very need or an existing solution to it; the later steps see nothing "
+    "else. Leave out sources that only share a word with the niche. Weak evidence is still "
+    "comparable: choose the relatively best niche. A niche without a cited source cannot be "
+    "selected. Use null when no source describes a problem in any of these niches.",
 )
 FINANCE = Stage(
     "finance",
@@ -129,6 +132,15 @@ MANAGER = Stage(
     "manager", "manager", "assessment", ASSESSMENT, 3, "initial_assessment", ("research", "finance")
 )
 REVIEWER = replace(MANAGER, key="reviewer", role="independent_reviewer")
+FITS = (
+    "For a solid, checks.fits is required: name each real object the part must take or fit into, "
+    "with its common real size, so that the host can measure the finished file. Kinds: "
+    "through_hole, a round object passes through; blind_hole, a round object goes in from one "
+    "end; slot, a flat object or an edge goes between two walls; peg, a round end of the part goes "
+    "into an opening of this size; tab, the part has this thickness. size_mm is the size of the "
+    "object itself, max_play_mm the allowed looseness (0.4 to 1 for a normal fit) and length_mm "
+    "the length over which it is held. Never leave a size that decides about use to the Creator."
+)
 ORDER = Stage(
     "order",
     "manager",
@@ -139,10 +151,31 @@ ORDER = Stage(
     "and make a criterion required only when production.checks can confirm it. Put in "
     "required_text only labels that will appear in the file itself. "
     "Reduce the risks named by both assessments where possible. Leave the design itself to the "
-    "Creator.",
+    "Creator. " + FITS,
     2,
     "planning",
 )
+QUESTIONS = Stage(
+    "questions",
+    "product_creator",
+    "planning",
+    "Read the Manager's order in generation as the person who must design it. Ask only what you "
+    "need to make a part that works: missing, contradictory or impossible sizes and functions, or "
+    "a function that checks.fits does not measure. Propose the answer you would choose.",
+    2,
+    "planning",
+    ("order",),
+)
+FINAL_ORDER = replace(
+    ORDER,
+    key="order-final",
+    goal="The Product Creator read coordination.current_order and asks "
+    "coordination.creator_questions. This is the only round. Decide every question and return the "
+    "complete final product_order with the answers built in; keep everything else as it was. Say "
+    "in reasons what you decided. " + FITS,
+    after=("order", "questions"),
+)
+ORDERS = {ORDER.key, FINAL_ORDER.key}
 PRODUCT = Stage(
     "product",
     "product_creator",
@@ -162,7 +195,9 @@ QUALITY = Stage(
     "read by the host from the stored files; cite it as evidence. Use fail only for a fault you "
     "can point to in the evidence and the Creator can correct in the file, and say exactly what "
     "to change. Use unverifiable for anything nobody here can check, such as opening Excel, "
-    "printing or customer tests; it is recorded as a risk and is never a reason for a correction.",
+    "printing or customer tests; it is recorded as a risk and is never a reason for a correction. "
+    "functional_fits are the host's own measurements of the ordered functions. A size stated in "
+    "the description or instructions that contradicts the measurements is a fault: name both.",
 )
 ACCEPTANCE = Stage(
     "acceptance",
@@ -222,6 +257,7 @@ CAMPAIGN_LESSON_REVIEW = replace(
     after=("learning",),
 )
 CLOSING_PHASES = {CAMPAIGN_LESSON.phase, CAMPAIGN_LESSON_REVIEW.phase}
+NICHE_SETS = 3
 # Nothing more may be spent, or reasoned about, after these endings.
 NO_LESSON = {"workflow_deadline", "workflow_cost_uncertain", "workflow_budget_exceeded"}
 
@@ -245,21 +281,21 @@ def next_stages(brief, tasks, results):
         raise Outcome()
 
     if not brief.get("selected_niche"):
-        attempt = sum(key.startswith("research") for key in results) + 1
-        suffix = "" if attempt == 1 else f"-{attempt}"
         if brief["niches"]:  # The owner named the niches: compare exactly these.
-            if attempt > 1:
+            if "research" in results:
                 raise Outcome("no_supported_niche")
             return [RESEARCH]
-        if attempt > 2:
+        named = sum(key.startswith("niches") for key in results)
+        if named and brief.get("candidates"):  # Only niches with a source on their topic remain.
+            suffix = "" if named == 1 else f"-{named}"
+            return [replace(RESEARCH, key="research" + suffix, after=("niches" + suffix,))]
+        if named == 0:
+            return [NICHES]
+        if named >= NICHE_SETS:
             raise Outcome("no_supported_niche")
-        if "niches" + suffix not in results:
-            goal = NICHES.goal
-            if attempt > 1:
-                goal += " No public source supported the niches in brief.rejected_niches; choose "
-                goal += "different, more common problems."
-            return [replace(NICHES, key="niches" + suffix, goal=goal)]
-        return [replace(RESEARCH, key="research" + suffix, after=("niches" + suffix,))]
+        goal = NICHES.goal + " No public source supported the niches in brief.rejected_niches; "
+        goal += "choose different, more common problems in the words people use for them."
+        return [replace(NICHES, key=f"niches-{named + 1}", goal=goal)]
 
     research = max((key for key in results if key.startswith("research")), default="research")
     if "finance" not in results:
@@ -277,7 +313,13 @@ def next_stages(brief, tasks, results):
     if not brief.get("generation"):
         if "order" not in results:
             return [replace(ORDER, after=ordered)]
+        if "questions" not in results:
+            return [QUESTIONS]
         ordered = ("order",)
+        if results["questions"].get("questions"):
+            if "order-final" not in results:
+                return [FINAL_ORDER]
+            ordered = ("order-final",)
     return product_stages(brief, tasks, results, ordered)
 
 
@@ -586,7 +628,8 @@ def producible():
         "source carry no text or labels; notes belong in the product description",
         "checks": "The host reads the stored files: sheet names, headers, formulas and one blank "
         "and one filled example row; text of documents and drawings; size, volume, "
-        "watertightness and number of separate pieces of solids. "
+        "watertightness and number of separate pieces of solids; every ordered function in "
+        "checks.fits at its place in the solid; cuts that remove nothing. "
         "Nobody prints, opens Excel or tests with customers",
     }
 
@@ -623,8 +666,13 @@ def coordination(session, workflow, task):
             {key: item.get(key) for key in ("niche", "category", "evidence_ids")}
             for item in brief.get("candidates", [])
         ]
-    elif task.key == "order":
+    elif task.key in ORDERS:
         value["step"] = "product_order"
+    elif task.key == "questions":
+        value["step"] = "review_order"
+    if task.key == FINAL_ORDER.key:
+        asked = results_for(session, tasks_for(session, workflow))["questions"]
+        value.update(current_order=brief["product_order"], creator_questions=asked["questions"])
     if task.kind == "finance" and owner_inputs(brief):
         value["owner_inputs"] = owner_inputs(brief)
     return value
@@ -706,6 +754,12 @@ def build_context(session, workflow, task):
             for key in ("manager", "reviewer", "order")
             if key in results
         }
+    if task.key in {QUESTIONS.key, FINAL_ORDER.key}:
+        # The order is under review, not the market it came from.
+        for key in MARKET_MATERIAL:
+            context.pop(key, None)
+        if task.key == "questions":
+            context["generation"] = brief["product_order"]
     if task.kind == "creation":
         add_production(session, workflow, task, context, before)
     products = [previous for previous in before.values() if previous.kind == "creation"]
@@ -1119,7 +1173,7 @@ def accept_result(session, workflow, task, job):
         name_candidates(session, workflow, result)
     elif task.kind == "research":
         select_niche(session, workflow, result)
-    elif task.key == "order":
+    elif task.key in ORDERS:
         order_product(session, workflow, task, job, result)
     elif task.kind == "quality":
         accepted = check_quality(session, workflow, task, job, result)
@@ -1186,19 +1240,23 @@ def select_niche(session, workflow, result):
     if not chosen and len(known) == 1:
         # Nothing to compare: both assessments judge the only niche on its evidence.
         chosen = next(iter(known))
-    if not chosen:
-        workflow.brief = {
-            **brief,
-            "rejected_niches": brief.get("rejected_niches", []) + list(known),
-        }
-        return
     cited = [
         ref
         for finding in result.get("findings", [])
         if normalize(finding["niche"]) == chosen
         for ref in finding.get("evidence_ids", [])
     ]
-    evidence_ids = list(dict.fromkeys(cited + known[chosen]["evidence_ids"]))[:32]
+    if not brief["niches"] and not cited:
+        # The researcher found nothing on the topic: the next set of niches gets its chance.
+        chosen = ""
+    if not chosen:
+        workflow.brief = {
+            **brief,
+            "rejected_niches": brief.get("rejected_niches", []) + list(known),
+            **({} if brief["niches"] else {"candidates": []}),
+        }
+        return
+    evidence_ids = list(dict.fromkeys(cited or known[chosen]["evidence_ids"]))[:32]
     candidates = [
         {**item, "evidence_ids": evidence_ids} if item["niche"] == chosen else item
         for item in brief["candidates"]
@@ -1220,6 +1278,21 @@ def select_niche(session, workflow, result):
         details={"niche": chosen, "compared": len(known), "sources": len(evidence_ids)},
     )
     publish_candidates(session, workflow)
+
+
+def drop_unsupported(workflow):
+    """After the free search a proposed niche without one source on its topic is not compared."""
+    brief = workflow.brief
+    if brief.get("niches") or brief.get("selected_niche") or "search" not in brief:
+        return
+    supported = [item for item in brief["candidates"] if item["evidence_ids"]]
+    if len(supported) < len(brief["candidates"]):
+        dropped = [item["niche"] for item in brief["candidates"] if not item["evidence_ids"]]
+        workflow.brief = {
+            **brief,
+            "candidates": supported,
+            "rejected_niches": brief.get("rejected_niches", []) + dropped,
+        }
 
 
 def publish_candidates(session, workflow):
@@ -1250,7 +1323,7 @@ def publish_candidates(session, workflow):
 
 
 def order_product(session, workflow, task, job, result):
-    from app.product_engine import check_proposed_product
+    from app.product_engine import check_ordered_functions, check_proposed_product
     from app.product_specs import ProductSpec
 
     if not result.get("product_order"):
@@ -1258,6 +1331,7 @@ def order_product(session, workflow, task, job, result):
     spec = ProductSpec.model_validate(result["product_order"])
     spec.design = None  # The Creator designs; the order only says what must be delivered.
     check_proposed_product(spec, visual_review=visual_review_available(session, workflow))
+    check_ordered_functions(spec)
     workflow.brief = {**workflow.brief, "product_order": spec.model_dump(mode="json")}
     brief = spec.design_brief
     hand_over(
@@ -1516,6 +1590,7 @@ def advance(session, workflow, settings):
     prepare_search(session, workflow)
     if niche_search.step(session, workflow):
         return
+    drop_unsupported(workflow)
     tasks = tasks_for(session, workflow)
     pending = [task for task in tasks if task.status == "pending"]
     try:
@@ -1584,7 +1659,7 @@ def expected_steps(workflow, tasks):
         if brief.get("purpose") != "research":
             planned |= {"product", "quality", "acceptance"}
             if not brief.get("generation"):
-                planned.add("order")
+                planned |= {"order", "questions"}
         if "closing" in brief or (
             brief.get("autonomous") and workflow.status in {"running", "paused"}
         ):

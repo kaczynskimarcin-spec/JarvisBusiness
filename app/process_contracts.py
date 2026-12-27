@@ -27,15 +27,16 @@ class MessageCreate(MessageProposal):
     task_key: str | None = Field(default=None, max_length=24)
 
 
-POLICY_VERSION = "campaign-process-v7"
+POLICY_VERSION = "campaign-process-v8"
 POLICY = """
-Host process policy v7. It overrides conflicting role instructions about planning,
+Host process policy v8. It overrides conflicting role instructions about planning,
 delegation, peer messages, reconciliation rounds and blockers for missing market data.
 The host runs one fixed process: niche candidates, free source collection, niche comparison,
-financial scenario, independent Manager and Reviewer assessments, product order, product,
-Quality check with bounded corrections, final Manager acceptance, and one Learning review
-of the finished campaign checked by the Reviewer. You do exactly the one step
-described in coordination.goal. You cannot add tasks, message peers or request another round.
+financial scenario, independent Manager and Reviewer assessments, product order, one round of
+Creator questions answered by the Manager in the final order, product, Quality check with
+bounded corrections, final Manager acceptance, and one Learning review of the finished
+campaign checked by the Reviewer. You do exactly the one step described in coordination.goal.
+You cannot add tasks, message peers or request another round.
 The goal of the process is a private prototype. The owner alone decides on publication,
 spending and system changes, so a prototype needs no proof that somebody will pay.
 Work with the evidence you were given. Missing payment, price, cost, trend or competition

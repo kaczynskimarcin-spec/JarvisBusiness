@@ -83,7 +83,7 @@ def live(settings, budget="0.5"):
 
 
 def start(
-    factory, settings, *, cost="0.25", niches=(), generation=None, purpose="experiment", steps=16
+    factory, settings, *, cost="0.25", niches=(), generation=None, purpose="experiment", steps=24
 ):
     with factory.begin() as s:
         seed(s)
@@ -244,11 +244,19 @@ BRIEF = {
         },
     ],
 }
+HOLE = {
+    "id": "pin",
+    "object": "7.5 mm test pin",
+    "kind": "through_hole",
+    "size_mm": 7.5,
+    "length_mm": 5,
+    "max_play_mm": 0.8,
+}
 PRODUCT = {
     "selection": "auto",
     "requirements": {"category": "utility_3d", "deliverables": ["stl"]},
     "template": "declarative-product-v1",
-    "design_brief": BRIEF,
+    "design_brief": {**BRIEF, "checks": {"fits": [HOLE]}},
 }
 DESIGN = {
     "rationale": "One plate with a single test hole keeps the print short",
@@ -260,6 +268,7 @@ DESIGN = {
         ],
         "output": "gauge",
     },
+    "fit_locations": [{"fit": "pin", "node": "hole", "axis": "z"}],
 }
 
 
@@ -280,7 +289,11 @@ class Luna:
             value.update(recommendation="research_more", confidence="low", risks=DOUBTS)
         if stage == "order":
             value["product_order"] = PRODUCT
-        if role == "product_creator":
+        if stage == "questions":
+            value = {"questions": []}
+        if stage == "order-final":
+            value["product_order"] = context["coordination"]["current_order"]
+        if role == "product_creator" and stage != "questions":
             value["generation"] = {"design": DESIGN}
         if role == "learning":
             value["lessons"] = [lesson(context["learning_analysis"])]
@@ -383,6 +396,7 @@ FULL = [
     "manager",
     "reviewer",
     "order",
+    "questions",
     "product",
     "quality",
     "acceptance",
@@ -400,13 +414,16 @@ def test_cautious_luna_leads_from_an_objective_to_an_accepted_product(
         workflow = s.get(Workflow, wid)
         assert workflow.status == "completed", report(s, workflow)
         assert sorted(stages) == sorted(FULL) and stages[:3] == FULL[:3]
-        assert stages[-6:] == FULL[-6:]
+        assert stages[-7:] == FULL[-7:]
         # The researcher's niches were searched, never the text of the objective.
         assert {adapter for adapter, _ in free_sources} >= {"hn", "github.repositories"}
         assert not any("english-speaking" in query for _, query in free_sources)
         assert workflow.brief["selected_niche"] == "drawer divider sizes"
         compared = dict(luna.seen)["research"]["coordination"]["candidates"]
-        assert len(compared) == 4 and dict(luna.seen)["research"]["sources"]
+        # Nobody pays to compare the three niches for which no source on their topic was found.
+        assert [item["niche"] for item in compared] == ["drawer divider sizes"]
+        assert len(workflow.brief["rejected_niches"]) == 3
+        assert dict(luna.seen)["research"]["sources"]
         jobs = {j.execution_snapshot["stage"]: j for j in s.scalars(select(Job))}
         # Both decisions saw research and finance, one identical package and no other opinion.
         assert jobs["manager"].payload == jobs["reviewer"].payload
@@ -425,9 +442,9 @@ def test_cautious_luna_leads_from_an_objective_to_an_accepted_product(
         assert not s.scalar(select(Approval).where(Approval.status == "pending"))
         spent = s.scalar(select(func.sum(CostEntry.amount)))
         assert workflow.spent_usd == spent <= Decimal("0.25")
-        assert len(requests) == s.scalar(select(func.count()).select_from(CostEntry)) == 11
+        assert len(requests) == s.scalar(select(func.count()).select_from(CostEntry)) == 12
         root = s.scalar(select(ResearchPortfolio))
-        assert len(root.state["candidates"]) == 4 and root.state["frontier"] == []
+        assert len(root.state["candidates"]) == 1 and root.state["frontier"] == []
         for job in s.scalars(select(Job)):
             assert job.execution_snapshot["route"]["max_output_tokens"] == LIMITS[job.agent_id][1]
         assert sorted(r["max_output_tokens"] for r in requests) == sorted(
@@ -476,18 +493,19 @@ def test_broken_sources_never_hold_the_campaign(factory, settings, monkeypatch, 
 
     monkeypatch.setattr(niche_search, "collect_sources", collect)
     settings = live(settings)
-    luna = Luna(**{key: lambda _: {"selected_niche": None} for key in ("research", "research-2")})
+    luna = Luna()
     wid = start(factory, settings)
     _, stages = run(factory, settings, wid, luna, ticks=12)
     with factory() as s:
         workflow = s.get(Workflow, wid)
-        # One more set of niches is tried, then the campaign ends honestly and cheaply.
-        tried = ["niches", "research", "niches-2", "research-2"]
+        # Other niches are tried without paying for a comparison of nothing, then it ends.
+        tried = ["niches", "niches-2", "niches-3"]
         assert stages == [*tried, *LESSON], report(s, workflow)
         assert (workflow.status, workflow.error_code) == ("stopped", "no_supported_niche")
         first, second = (
-            {item["niche"] for item in luna.seen[i][1]["coordination"]["candidates"]}
-            for i in (1, 3)
+            {row["niche"] for row in job.result["findings"]}
+            for job in s.scalars(select(Job).order_by(Job.created_at))
+            if job.execution_snapshot["stage"] in tried[:2]
         )
         assert not first & second
         assert {item["status"] for item in workflow.brief["search"]["log"]} == {status}
@@ -512,7 +530,7 @@ def test_quality_and_manager_can_each_send_the_product_back(
     with factory() as s:
         workflow = s.get(Workflow, wid)
         assert workflow.status == "completed", report(s, workflow)
-        assert stages[6:] == [
+        assert stages[7:] == [
             "product",
             "quality",
             "product-r1",
@@ -521,7 +539,7 @@ def test_quality_and_manager_can_each_send_the_product_back(
             "product-r2",
             "quality-r2",
             "acceptance-r2",
-            *LESSON,  # Two full corrections and the lesson use exactly the 16 allowed steps.
+            *LESSON,
         ]
         seen = dict(luna.seen)
         assert seen["product-r1"]["feedback"]["issues"][0] == issue
@@ -628,6 +646,7 @@ def test_a_solid_in_separate_pieces_goes_back_with_the_measured_gap(
             ],
             "output": "clip",
         },
+        "fit_locations": [{"fit": "pin", "node": "pad", "axis": "z"}],
     }
     settings, wid = live(settings), start(factory, settings)
     luna = Luna(product=lambda _: {"generation": {"design": floating}})
@@ -638,13 +657,117 @@ def test_a_solid_in_separate_pieces_goes_back_with_the_measured_gap(
         assert "quality-r1" in stages and "product-r2" not in stages
         feedback = dict(luna.seen)["product-r1"]["feedback"]
         (name,) = feedback["failed_file_checks"]
-        assert feedback["failed_file_checks"][name] == ["one_piece"]
+        assert feedback["failed_file_checks"][name] == ["one_piece", "functional_fits"]
         measured = feedback["measured_in_failed_files"][name]
+        # The Creator is told which ordered function the file lacks, not only that it failed.
+        (missing,) = measured["functional_fits"]
+        assert missing["object"] == HOLE["object"] and "solid material" in missing["problem"]
         assert measured["piece_count"] == 2
         assert [piece["gap_to_nearest_mm"] for piece in measured["separate_pieces"]] == [
             [0, 0, 7]
         ] * 2
         assert "open_issues" not in workflow.brief
+
+
+def test_one_question_round_ends_in_the_managers_final_order(factory, settings, free_sources):
+    settings, wider = live(settings), {**HOLE, "size_mm": 7.2}
+    question = {"question": "Which pin size decides about the fit?", "proposal": "Use 7.2 mm"}
+
+    def decide_order(context):
+        order = context["coordination"]["current_order"]
+        assert context["coordination"]["creator_questions"] == [question]
+        checks = {**order["design_brief"]["checks"], "fits": [wider]}
+        return {
+            "product_order": {**order, "design_brief": {**order["design_brief"], "checks": checks}}
+        }
+
+    luna = Luna(questions=lambda _: {"questions": [question]}, **{"order-final": decide_order})
+    wid = start(factory, settings)
+    _, stages = run(factory, settings, wid, luna)
+    with factory() as s:
+        workflow = s.get(Workflow, wid)
+        assert workflow.status == "completed", report(s, workflow)
+        assert stages[5:9] == ["order", "questions", "order-final", "product"]
+        seen = dict(luna.seen)
+        # The review costs little: it sees the order, not the market material again.
+        assert seen["questions"]["generation"]["design_brief"]["goal"] == BRIEF["goal"]
+        assert not {"sources", "research"} & set(seen["questions"])
+        fits = seen["product"]["generation"]["design_brief"]["checks"]["fits"]
+        assert [item["size_mm"] for item in fits] == [7.2]
+        # No product was made of the questions, and Quality got the measured function.
+        assert s.scalar(select(func.count()).select_from(Artifact)) == 1
+        evidence = seen["quality"]["product"]["review_contract"]["evidence"]
+        (measured,) = evidence["measurement:openscad.stl:functional_fits"]
+        assert measured["passed"] and measured["measured"]["diameter_mm"] == pytest.approx(
+            8, abs=0.1
+        )
+
+
+def test_a_solid_ordered_without_a_measurable_function_is_repaired(factory, settings, free_sources):
+    settings, attempts = live(settings), []
+
+    def order(context):
+        attempts.append(context["coordination"].get("recovery_feedback"))
+        return {} if len(attempts) > 1 else {"product_order": {**PRODUCT, "design_brief": BRIEF}}
+
+    wid = start(factory, settings)
+    run(factory, settings, wid, Luna(order=order))
+    with factory() as s:
+        workflow = s.get(Workflow, wid)
+        assert workflow.status == "completed", report(s, workflow)
+        assert attempts[0] is None and "checks.fits" in attempts[1]["instruction"]
+
+
+def test_a_niche_without_a_cited_source_gives_way_to_the_next_ones(factory, settings, free_sources):
+    settings = live(settings)
+
+    def uncited(context):
+        rows = [{**row, "evidence_ids": []} for row in findings(context)]
+        return {"findings": rows, "selected_niche": rows[0]["niche"]}
+
+    def findings(context):
+        return [
+            {
+                "niche": item["niche"],
+                "customer": "Makers",
+                "need": "Unknown",
+                "opportunity": "One small part",
+                "category": "utility_3d",
+                "evidence_ids": [],
+                "score": None,
+                "confidence": "low",
+                "unknowns": [],
+            }
+            for item in context["coordination"]["candidates"]
+        ]
+
+    wid, luna = start(factory, settings), Luna(research=uncited)
+    _, stages = run(factory, settings, wid, luna)
+    with factory() as s:
+        workflow = s.get(Workflow, wid)
+        assert stages[:3] == ["niches", "research", "niches-2"], report(s, workflow)
+        assert "drawer divider sizes" in workflow.brief["rejected_niches"]
+
+
+@pytest.mark.parametrize(
+    ("title", "excerpt", "expected"),
+    [
+        ("Looking for a specific drill bit holder", "It reduces chatter", True),
+        ("How do I store my drills?", "The bits roll off the bench", True),
+        ("Apple Designer Talks About Steve Jobs", "The cable has no strain relief", False),
+        ("Drilling core for gold", "word " * 40 + "a bit of luck", False),
+        ("sportst", "Sports Terminal for Linux", False),
+    ],
+)
+def test_only_sources_about_the_niche_count(title, excerpt, expected):
+    from types import SimpleNamespace
+
+    from app.niche_search import on_topic
+
+    source = SimpleNamespace(title=title, excerpt=excerpt, provenance={"adapter": "hn"})
+    assert on_topic(source, "drill bit holder") is expected
+    source.provenance = {"owner_import": True}
+    assert on_topic(source, "drill bit holder")
 
 
 def test_a_closed_cavity_is_not_a_second_piece():
@@ -695,7 +818,7 @@ def test_owner_niches_and_recipe_skip_the_steps_they_replace(factory, settings, 
     with factory() as s:
         workflow = s.get(Workflow, wid)
         assert workflow.status == "completed", report(s, workflow)
-        assert sorted(stages) == sorted(set(FULL) - {"niches", "order"})
+        assert sorted(stages) == sorted(set(FULL) - {"niches", "order", "questions"})
         assert workflow.brief["selected_niche"] == "drawer divider sizes"
 
 

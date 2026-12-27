@@ -8,7 +8,7 @@ export function displayTitle(value: string, testData = false) {
     .replace(/\s+[—–-]\s*$/g, "").replace(/\s+/g, " ").trim() || "Kampania testowa";
 }
 const stageNames: Record<string, string> = {
-  niches: "Propozycje nisz", order: "Zlecenie dla twórcy produktu", acceptance: "Akceptacja Managera",
+  niches: "Propozycje nisz", order: "Zlecenie dla twórcy produktu", questions: "Pytania twórcy do zlecenia", "order-final": "Ostateczne zlecenie", acceptance: "Akceptacja Managera",
   research_extract: "Przegląd hipotez", research: "Analiza rynku", finance: "Analiza finansowa",
   manager: "Ocena Managera", reviewer: "Niezależna ocena", product: "Tworzenie produktu",
   quality: "Kontrola jakości", product_review: "Ocena końcowa", marketing: "Oferta sprzedażowa",

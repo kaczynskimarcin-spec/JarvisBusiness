@@ -300,11 +300,18 @@ def enqueue_agent(
     from types import SimpleNamespace
 
     from app.product_response import POLICY as DESIGN_POLICY
-    from app.product_response import DesignProductOutput, response_contract
+    from app.product_response import (
+        QUESTIONS_POLICY,
+        DesignProductOutput,
+        OrderQuestions,
+        response_contract,
+    )
 
     response_model = response_contract(agent.role, request.text)
     if response_model is DesignProductOutput:
         effective_instructions += DESIGN_POLICY
+    if response_model is OrderQuestions:
+        effective_instructions += QUESTIONS_POLICY
     output_schema = response_model.model_json_schema()
 
     def select_route(candidate):

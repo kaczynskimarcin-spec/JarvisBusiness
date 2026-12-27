@@ -307,13 +307,14 @@ def test_full_team_workflow_and_independence(team, settings):
             "manager",
             "reviewer",
             "order",
+            "questions",
             "product",
             "quality",
             "acceptance",
         }
         assert jobs["manager"].payload == jobs["reviewer"].payload
         assert all(job.result["simulation"] for job in jobs.values())
-        assert s.scalar(select(func.count()).select_from(AgentMemory)) == 8
+        assert s.scalar(select(func.count()).select_from(AgentMemory)) == 9
         artifact = s.scalar(select(Artifact))
         assert artifact.qa["passed"] and "<!doctype html>" in artifact.content
         assert s.get(BudgetAccount, "system").spent_usd == 0

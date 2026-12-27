@@ -18,7 +18,7 @@ class WorkflowCreate(StrictModel):
     economics: EconomicsInput = Field(default_factory=EconomicsInput)
     provider: Literal["mock", "openai"] = "mock"
     max_cost_usd: Money = Decimal("0")
-    max_steps: int = Field(default=16, ge=12, le=20)
+    max_steps: int = Field(default=24, ge=12, le=24)
     deadline_hours: int = Field(default=24, ge=1, le=48)
     performance: list[dict] = Field(default_factory=list, max_length=1000)
     feedback: list[str] = Field(default_factory=list, max_length=30)

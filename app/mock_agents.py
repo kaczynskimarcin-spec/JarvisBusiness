@@ -2,6 +2,7 @@
 
 import json
 
+from app.product_response import OrderQuestions
 from app.role_contracts import output_contract
 
 
@@ -27,6 +28,10 @@ def execute(snapshot, text):
                 "tool rack labels",
                 "expense report template",
                 "plant watering schedule",
+                "shelf pin holder",
+                "hose end cap",
+                "recipe card layout",
+                "reading log sheet",
             )
             if name not in context.get("brief", {}).get("rejected_niches", [])
         ][:4]
@@ -91,6 +96,8 @@ def execute(snapshot, text):
             result.update(blockers=[], risks=["No evidence of payment", "Prices are unknown"])
         if step == "product_order":
             result["product_order"] = {"formats": ["html"]}
+    elif step == "review_order":
+        result = {"questions": []}
     elif role == "product_creator":
         brief = context.get("brief", {})
         title = (
@@ -204,7 +211,8 @@ def execute(snapshot, text):
         ]
     else:
         result = {"result": text, "assumptions": [], "uncertainties": ["MOCK simulation"]}
-    validated = output_contract(role).model_validate(result)
+    contract = OrderQuestions if step == "review_order" else output_contract(role)
+    validated = contract.model_validate(result)
     return {
         "status": "succeeded",
         "result": validated.model_dump(),

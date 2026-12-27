@@ -12,10 +12,11 @@ automatyzacje, zasoby fotograficzne. Konfiguracja: `config/business_strategy.jso
 
 ## Stan
 
-- Kampania na prawdziwym modelu (gpt-6-luna) przechodzi cały stały proces. „Luna - kampania 004”
-  kosztowała ok. 0,03 USD i trwała ok. 10 minut.
-- Jej produkt był wadliwy: klips w trzech rozłączonych kawałkach. Kontrola pliku odrzuca już taką
-  bryłę, a poprawka dostaje zmierzone odstępy. Płatna kampania jeszcze tego nie potwierdziła.
+- Kampania na prawdziwym modelu (gpt-6-luna) przechodzi cały stały proces. „Luna - kampania 005”
+  kosztowała ok. 0,03 USD; poprawki połączyły bryłę w jeden kawałek.
+- Jej klips nadal nie działał: szczelina 6,4 mm zamiast 18 mm i otwór na kabel, który mijał część.
+  Teraz Manager zamawia mierzalne funkcje, a host mierzy je w pliku i sam odsyła do poprawki.
+  Płatna kampania jeszcze tego nie potwierdziła.
 - Sprzedaży nie było. Moduł ofert przygotowuje paczki, ale nie ma podłączonego konta sprzedażowego.
 - Jarvis (rozmowa i podgląd) czeka na gałęzi `jarvis`, niewdrożony.
 
@@ -25,6 +26,9 @@ automatyzacje, zasoby fotograficzne. Konfiguracja: `config/business_strategy.jso
   wersja kończy kampanię z listą uwag.
 - Brak dowodu, że ktoś zapłaci, to ryzyko, a nie blokada. Zatrzymują tylko: brak potrzeby, prawa,
   bezpieczeństwo i niewykonalność.
+- Nie poprawiamy pojedynczych produktów ręcznie. Funkcje każdego produktu ustalają agenci,
+  a program je mierzy.
+- Obrazy dla Quality dopiero po sprawdzeniu ceny.
 - Manager i Reviewer oceniają te same dane niezależnie.
 - Learning po każdej kampanii zapisuje wnioski. Trafiają do agentów po pozytywnej recenzji
   i zatwierdzeniu przez właściciela; można je wycofać. Zatwierdzony wniosek pozostaje hipotezą.

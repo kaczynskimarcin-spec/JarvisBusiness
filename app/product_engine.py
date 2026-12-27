@@ -40,6 +40,7 @@ def engine_fingerprint():
         "dynamic_products.py",
         "native_design.py",
         "design_validation.py",
+        "design_geometry.py",
     )
     catalog = load_config("capabilities.json")
     return fingerprint(
@@ -180,6 +181,17 @@ def plan_production(spec):
         "dependencies": {name: available[name] for name in selected},
     }
     return {**plan, "id": fingerprint(plan)}
+
+
+SOLID_FILES = {"stl", "glb", "step", "blend", "scad"}
+
+
+def check_ordered_functions(spec):
+    """A printed part without a measurable function once passed every check and held nothing."""
+    needs = spec.requirements
+    solid = needs and (needs.category == "utility_3d" or SOLID_FILES & set(needs.deliverables))
+    if solid and spec.design_brief and not spec.design_brief.checks.fits:
+        raise DomainError("product_functions_required", 422)
 
 
 def check_proposed_product(spec, *, visual_review):
@@ -360,10 +372,13 @@ def build_files(product, spec, *, plan=None):
 
 
 def prepare_product(outcome, snapshot, text):
+    from app.product_response import reviews_order
+
     if (
         outcome["status"] != "succeeded"
         or snapshot["role"] != "product_creator"
         or snapshot.get("evaluation")
+        or reviews_order(snapshot["role"], text)
     ):
         return outcome
     if (

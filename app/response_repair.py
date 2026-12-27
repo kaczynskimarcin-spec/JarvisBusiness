@@ -10,6 +10,8 @@ PROPOSAL_HINTS = {
     "product_criterion_unverifiable": "A required criterion needs an available check. Do not "
     "require physical verification, nor visual verification when "
     "coordination.visual_review_available is false.",
+    "product_functions_required": "For a solid product_order.design_brief.checks.fits must name "
+    "at least one real object with its size in mm that the part takes, holds or fits into.",
     "product_order_required": "Return the complete order in product_order with requirements and "
     "a design_brief.",
     "product_requirements_unavailable": "No available tool set covers these deliverables. "

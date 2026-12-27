@@ -138,7 +138,7 @@ def persist_result(session, job, outcome):
         if not quality_passed(result):
             result["verdict"] = "fail"
     workflow_id = uuid.UUID(snapshot["workflow_id"]) if snapshot.get("workflow_id") else None
-    if role == "product_creator":
+    if role == "product_creator" and "questions" not in result:
         from app.product_storage import store_product
 
         store_product(session, job, outcome, context)

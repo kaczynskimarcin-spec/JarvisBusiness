@@ -12,7 +12,7 @@ export default function CampaignCreate({ request, mock, owner, busy, perform, te
   const [budget, setBudget] = useState("0.15");
   const [purpose, setPurpose] = useState("experiment");
   const [hours, setHours] = useState(24);
-  const [steps, setSteps] = useState(20);
+  const [steps, setSteps] = useState(24);
   const [message, setMessage] = useState("");
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -38,7 +38,7 @@ export default function CampaignCreate({ request, mock, owner, busy, perform, te
       <div className="form-grid"><label>Nazwa<input required minLength={3} maxLength={128} value={title} onChange={(e) => setTitle(e.target.value)} /></label><label>Nisze · opcjonalne<input value={niches} onChange={(e) => setNiches(e.target.value)} /></label><label>Zakres<select value={purpose} onChange={(e) => setPurpose(e.target.value)}><option value="experiment">Pełny eksperyment</option><option value="research">Research</option><option value="strategy">Analiza strategii</option></select></label></div>
       <label>Cel dla zespołu<textarea required minLength={10} maxLength={1000} value={objective} onChange={(e) => setObjective(e.target.value)} placeholder="Jakie potrzeby klientów zbadać i jaki rezultat przygotować? Produkt i technologię może wybrać zespół." /></label>
       <div className="form-grid">{mock ? <p className="subtle">System działa w trybie testowym: kampania jest bezpłatną symulacją.</p> : <label>Maksymalny koszt API · USD<input type="number" required min="0.0001" step="0.0001" value={budget} onChange={(e) => setBudget(e.target.value)} /></label>}</div>
-      <details><summary>Limity wykonania</summary><div className="form-grid"><label>Maksymalna liczba zadań<input type="number" min={12} max={20} value={steps} onChange={(e) => setSteps(Number(e.target.value))} required /></label><label>Ważność · godziny<input type="number" min={1} max={48} value={hours} onChange={(e) => setHours(Number(e.target.value))} required /></label></div><p className="subtle">Jedna naprawcza próba zadania po znanym błędzie odpowiedzi, w tym samym budżecie i limicie zadań. Niepewny koszt lub brak dowodów kończy przebieg z raportem ograniczeń.</p></details>
+      <details><summary>Limity wykonania</summary><div className="form-grid"><label>Maksymalna liczba zadań<input type="number" min={12} max={24} value={steps} onChange={(e) => setSteps(Number(e.target.value))} required /></label><label>Ważność · godziny<input type="number" min={1} max={48} value={hours} onChange={(e) => setHours(Number(e.target.value))} required /></label></div><p className="subtle">Jedna naprawcza próba zadania po znanym błędzie odpowiedzi, w tym samym budżecie i limicie zadań. Niepewny koszt lub brak dowodów kończy przebieg z raportem ograniczeń.</p></details>
       {message && <p role="status" className="subtle">{message}</p>}
       <button className="primary" disabled={!owner || busy || title.trim().length < 3}>Utwórz wersję roboczą</button>
       {!owner && <p className="subtle">Tworzenie i sterowanie z tego formularza wymaga sesji właściciela.</p>}

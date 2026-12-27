@@ -10,15 +10,18 @@ Kolejność ustala host w `app/process.py`. Agenci nie dodają ani nie przestawi
 flowchart TD
  N["niches: Market Research podaje kilka nisz"] --> S["Host: bezpłatne, ograniczone wyszukiwanie źródeł"]
  S --> R["research: porównanie nisz i wybór najlepszej"]
- R -- "żadna nisza nie ma potwierdzonej potrzeby" --> N2["niches-2, research-2: jedna druga próba"]
- N2 --> F
+ S -- "żadna nisza nie ma źródła na temat" --> N
+ R -- "żadnej potrzeby nie opisuje źródło" --> N
  R --> F["finance: obliczenia na oznaczonych założeniach"]
  F --> M["manager: ocena"]
  F --> V["reviewer: niezależna ocena"]
  M --> O["order: zlecenie Managera dla Product Creatora"]
  V --> O
- O --> P["product: rzeczywiste pliki"]
- P --> Q["quality: kontrola plików"]
+ O --> K["questions: Twórca pyta o niejasności, raz"]
+ K -- "są pytania" --> OF["order-final: Manager odpowiada poprawionym zleceniem"]
+ K -- "brak pytań" --> P
+ OF --> P["product: rzeczywiste pliki"]
+ P --> Q["quality: pomiary hosta i ocena zgodności"]
  Q -- "usterki" --> P
  Q --> A["acceptance: końcowa ocena Managera"]
  A -- "poprawki" --> P
@@ -27,7 +30,10 @@ flowchart TD
  LV --> W["Właściciel decyduje o publikacji i wnioskach"]
 ```
 
-- Nisze podane przez właściciela pomijają `niches`; gotowe zlecenie generowania pomija `order`.
+- Nisze podane przez właściciela pomijają `niches`; gotowe zlecenie generowania pomija `order`
+  i pytania. Inaczej host próbuje najwyżej trzech zestawów nisz.
+- Runda pytań jest jedna i ma najwyżej trzy pytania. Odpowiedzią Managera jest pełne ostateczne
+  zlecenie, więc ustalenie od razu trafia do pomiarów. Swobodnych rozmów agentów nie ma.
 - Poprawki mają etapy `product-rN`, `quality-rN`, `acceptance-rN`. Limit
   `max_revision_rounds`: domyślnie i najwyżej **3**. Potem Manager ocenia ostatnią wersję taką,
   jaka jest, i kampania się kończy. Zaległe uwagi są w `brief.open_issues` i w panelu;
@@ -46,16 +52,21 @@ Learning, a potem Reviewera. Dopiero wtedy kampania dostaje swój końcowy statu
 - Learning nie rusza po ręcznym zatrzymaniu, po terminie, po niepewnym lub przekroczonym
   koszcie i bez autonomicznej zgody. Raport czeka wtedy na kampanię `strategy`.
 - Oba kroki zużywają ten sam limit kosztu i kroków. Pełna kampania z trzema poprawkami
-  i Learningiem to 17–19 kroków; formularz proponuje 20.
+  i Learningiem to 18–22 kroki; limit i wartość domyślna to 24.
 - Wnioski trafiają do agentów następnych kampanii dopiero po pozytywnej kontroli Reviewera
   i zatwierdzeniu przez właściciela (Konfiguracja → Wnioski i rozwój). Bez sprzedaży dotyczą tylko przebiegu pracy.
 
 ## Wyszukiwanie źródeł
 
 `app/niche_search.py` wykonuje krótkie zapytania do bezpłatnych, publicznych źródeł:
-najwyżej 5 nisz (10, jeśli podał je właściciel), 30 zapytań i 8 minut. Źródło niedostępne
+najwyżej 5 nisz (10, jeśli podał je właściciel), 50 zapytań i 8 minut. Źródło niedostępne
 lub z limitem jest pomijane i nie wstrzymuje kampanii. Zapytania i ich wyniki pozostają
 w zapisie kampanii (`brief.search`).
+
+Pierwsze są serwisy z praktycznymi pytaniami (druk 3D, dom, stolarstwo, domowe sposoby). Host
+odrzuca wynik, w którym słowa niszy nie występują blisko siebie (`on_topic`, licznik `off_topic`).
+Niszy bez źródła nikt nie porównuje. Dalej idą tylko źródła, które wskazał Market Research;
+nisza bez wskazanego źródła ustępuje następnym.
 
 ## Co blokuje, a co jest tylko ryzykiem
 
@@ -71,6 +82,13 @@ Host czyta zapisane pliki i pokazuje Quality ich treść (`app/quality_evidence.
 nagłówki, formuły z przykładem pustego i wypełnionego wiersza, tekst dokumentów, źródło bryły.
 Do poprawki odsyła tylko niezaliczony test pliku, wada krytyczna albo wymagane kryterium
 z oceną `fail`. `unverifiable`, np. brak wydruku lub otwarcia w Excelu, to zapisane ryzyko.
+**Funkcje mierzone w pliku.** Dla każdej bryły Manager podaje w `checks.fits`, jakie prawdziwe
+przedmioty część ma przyjąć i jaki mają wymiar: otwór przelotowy lub ślepy, szczelina, czop, ścianka.
+Twórca wskazuje miejsce (`fit_locations`), a `app/design_geometry.py` mierzy je w gotowej siatce.
+Zlecenie bryły bez takiej funkcji wraca do poprawy. Cięcie, które nic nie usuwa, odrzuca plik.
+Zmierzona wartość i powód wracają do Twórcy automatycznie. To ogólna zasada, bez reguł dla
+konkretnych produktów. Części można układać względem siebie (`attach`); współrzędne liczy host.
+
 Bryła musi być jednym połączonym kawałkiem (`one_piece`). Gdy nie jest, Product Creator dostaje
 w poprawce liczbę kawałków, ich położenie i odstępy zmierzone w pliku.
 Manager zamawia tylko to, co opisuje `coordination.production`.
@@ -80,7 +98,7 @@ Manager i Reviewer otrzymują identyczny zamrożony pakiet i nie widzą wzajemny
 | Zakończenie | Znaczenie |
 |---|---|
 | succeeded | Końcowa akceptacja Managera; pliki czekają na decyzję właściciela |
-| `no_supported_niche` | Dwie próby nie potwierdziły potrzeby żadnej niszy |
+| `no_supported_niche` | Trzy zestawy nisz bez źródła opisującego potrzebę |
 | `blocked_need`, `blocked_rights`, `blocked_safety`, `blocked_feasibility` | Jawny twardy powód |
 | `product_revision_limit` | Po wszystkich próbach nie powstał żaden plik produktu |
 | `visual_review_not_available` | Wymagana ocena obrazu nie jest dostępna |
@@ -111,6 +129,6 @@ Trasy mają prefiks `/v1` i autoryzację Bearer.
 | GET /shared-experiences | Historia z filtrami; Mock domyślnie pomijany |
 
 Pola `orchestration`, `max_conflict_rounds` i `max_delegation_depth` są przyjmowane dla
-zgodności, ale nie zmieniają procesu. Politykę procesu (`campaign-process-v6`) wersjonuje
+zgodności, ale nie zmieniają procesu. Politykę procesu (`campaign-process-v8`) wersjonuje
 `app/process_contracts.py`; jest nadrzędna wobec opisu współpracy w instrukcjach ról, których
 nie aktywowano ponownie.

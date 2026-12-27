@@ -9,6 +9,8 @@ Dodano projektowanie przez `ProductSpec.design_brief` i deklaratywny `design`,
 kompozycję brył, kolumn/formuł i grafiki oraz niezależną walidację zależną od wymagań.
 Poprawki korzystają z istniejącego workflow i budżetów. Przygotowano multimodalne QA
 z obrazami zapisanych artefaktów, lecz vision_policy pozostaje wyłączony bez owner quote.
+Bryła musi mieć zlecone funkcje, zmierzone w pliku (`checks.fits`, opis w
+[przebiegu kampanii](agent-collaboration.md#kontrola-jakości)); to pomiar siatki, nie wydruku.
 Kontrole formatów nie potwierdzają jakości biznesowej lub fizycznej przydatności.
 Poniższy opis receptury legacy nie ogranicza ścieżki deklaratywnej. [Aktualny plan](MASTERMIND.md).
 
