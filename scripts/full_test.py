@@ -4,10 +4,13 @@ Builds the image from the commit itself, runs the backend tests in parallel part
 in a real browser, and writes the short TEST_REPORT.md. DEV containers and data are not touched.
 """
 
+import io
 import os
 import shutil
 import subprocess
 import sys
+import tarfile
+import tempfile
 import time
 import xml.etree.ElementTree as ET
 from concurrent.futures import ThreadPoolExecutor
@@ -27,10 +30,8 @@ SERVE = (
 
 
 def run(*command, **options):
-    options = {"capture_output": True, "cwd": ROOT, **options}
-    if not isinstance(options.get("input"), bytes):
-        options.update(text=True, encoding="utf-8", errors="replace")
-    return subprocess.run(command, **options)
+    text = {"text": True, "encoding": "utf-8", "errors": "replace"}
+    return subprocess.run(command, **{"capture_output": True, "cwd": ROOT, **text, **options})
 
 
 def docker(*command, **options):
@@ -143,10 +144,14 @@ def main(only):
     REPORT.unlink(missing_ok=True)
     clean()
     print(f"Buduję obraz z commita {commit[:7]}...", flush=True)
+    # An unpacked folder keeps the file modes of a normal build here, so prepared layers are reused.
     source = subprocess.run(["git", "archive", commit], cwd=ROOT, capture_output=True).stdout
-    built = docker("build", "-q", "--target", "test", "-t", IMAGE, "-", input=source)
+    with tempfile.TemporaryDirectory() as folder:
+        with tarfile.open(fileobj=io.BytesIO(source)) as archive:
+            archive.extractall(folder, filter="data")
+        built = docker("build", "-q", "--target", "test", "-t", IMAGE, folder)
     if built.returncode:
-        sys.exit("Obraz się nie zbudował:\n" + built.stderr.decode(errors="replace")[-1500:])
+        sys.exit("Obraz się nie zbudował:\n" + built.stderr[-1500:])
     folders = ("app", "tests", "scripts", "migrations")
     lint = "ruff check --no-cache -q {0} && ruff format --no-cache --check -q {0}".format(
         " ".join(folders)
@@ -194,6 +199,6 @@ def main(only):
 
 
 if __name__ == "__main__":
-    if hasattr(sys.stdout, "reconfigure"):
-        sys.stdout.reconfigure(encoding="utf-8")
+    for stream in (sys.stdout, sys.stderr):
+        stream.reconfigure(encoding="utf-8")
     sys.exit(main(sys.argv[1] if len(sys.argv) > 1 else ""))

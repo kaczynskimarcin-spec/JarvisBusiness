@@ -29,6 +29,11 @@ Przy braku narzędzi w terminalu otwórz nowy terminal po uruchomieniu Docker De
 
 ## Testy
 
+`python scripts/full_test.py` sprawdza ostatni commit: styl kodu, wszystkie testy w sześciu
+równoległych częściach i panel w przeglądarce. Test, który nie przeszedł, powtarza raz osobno.
+Wynik zapisuje w `TEST_REPORT.md`. Nie rusza systemu DEV i nie startuje w trakcie kampanii
+ani przy niezapisanych zmianach. Dopisany fragment nazwy uruchamia tylko pasujące testy.
+
 `scripts/test.ps1` buduje obraz testowy i uruchamia testy na izolowanej bazie `jarvis_test`.
 Panel: `npm ci --ignore-scripts`, `npm run build`, `npm run test:e2e` w `frontend/`, na osobnym
 stosie testowym z `JARVIS_E2E_TOKEN`. `python scripts/backup_restore.py` sprawdza kopię
