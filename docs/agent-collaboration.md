@@ -66,7 +66,8 @@ w zapisie kampanii (`brief.search`).
 
 Pierwsze są serwisy z praktycznymi pytaniami (druk 3D, dom, stolarstwo, domowe sposoby). Host
 odrzuca wynik, w którym słowa niszy nie występują blisko siebie (`on_topic`, licznik `off_topic`).
-Nisza podobna do wcześniejszych prawdziwych kampanii (`past_niches`) odpada przed wyszukiwaniem.
+Market Research nie dostaje pamięci swoich dawnych pomysłów, tylko wnioski zatwierdzone przez
+właściciela. Nisza podobna do wcześniejszych prawdziwych kampanii (`past_niches`) odpada przed wyszukiwaniem.
 Niszy bez źródła nikt nie porównuje. Dalej idą tylko źródła, które wskazał Market Research;
 nisza bez wskazanego źródła ustępuje następnym.
 

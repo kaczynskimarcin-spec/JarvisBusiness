@@ -164,7 +164,7 @@ def test_public_source_hosts_and_backoff_are_enforced():
 
 
 @pytest.mark.integration
-def test_paid_research_excludes_simulated_and_untagged_memory(factory, settings):
+def test_paid_work_excludes_simulated_and_untagged_memory(factory, settings):
     paid = settings.model_copy(update={"mode": "APPROVAL_REQUIRED", "api_budget": Decimal(2)})
     with factory.begin() as s:
         seed(s)
@@ -175,24 +175,24 @@ def test_paid_research_excludes_simulated_and_untagged_memory(factory, settings)
         ):
             parent, _ = enqueue_agent(
                 s,
-                AgentJobCreate(agent_id="market-research", text="{}"),
+                AgentJobCreate(agent_id="financial-analyst", text="{}"),
                 "memory-parent-" + label,
                 settings,
             )
             s.add(
                 AgentMemory(
-                    agent_id="market-research",
+                    agent_id="financial-analyst",
                     job_id=parent.id,
                     content={"result": {**result, "marker": label}},
                 )
             )
         s.flush()
-        s.get(Agent, "market-research").task_limit_usd = Decimal(2)
-        s.get(ModelRoute, "market-research.test.openai.3").enabled = True
+        s.get(Agent, "financial-analyst").task_limit_usd = Decimal(2)
+        s.get(ModelRoute, "financial-analyst.test.openai.3").enabled = True
         job, _ = enqueue_agent(
             s,
             AgentJobCreate(
-                agent_id="market-research",
+                agent_id="financial-analyst",
                 provider="openai",
                 complexity=2,
                 text="{}",
@@ -204,6 +204,11 @@ def test_paid_research_excludes_simulated_and_untagged_memory(factory, settings)
         memory = json.loads(job.payload["text"])["agent_memory"]
         assert len(memory) == 1
         assert json.loads(memory[0]["result_excerpt"])["marker"] == "observed"
+        # The researcher starts without its old ideas, whoever wrote them down.
+        fresh, _ = enqueue_agent(
+            s, AgentJobCreate(agent_id="market-research", text="{}"), "no-old-ideas", settings
+        )
+        assert "agent_memory" not in json.loads(fresh.payload["text"])
 
 
 @pytest.mark.integration

@@ -953,6 +953,11 @@ def enrich_input(session, workflow, task, context, agent):
             include_hypotheses=agent.role == "learning",
             limit=6 if agent.role == "learning" else 2,
         )
+        if agent.role == "market_research":
+            # New ideas start from the brief; only lessons approved by the owner carry over.
+            retrieved = [
+                item for item in retrieved if item["kind"] == "lesson" and item["owner_approved"]
+            ]
         context["shared_experience"] = [
             {**item, "summary": item["summary"][:200]} for item in retrieved
         ]

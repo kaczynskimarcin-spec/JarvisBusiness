@@ -778,7 +778,8 @@ def test_a_new_campaign_does_not_repeat_an_earlier_product(factory, settings, fr
     run(factory, settings, wid, luna, ticks=30)
     seen = dict(luna.seen)
     assert seen["niches"]["coordination"]["past_niches"] == ["small cable clip"]
-    assert not seen["niches"].get("agent_memory")
+    for stage in ("niches", "research"):
+        assert not seen[stage].get("agent_memory") and not seen[stage].get("shared_experience")
     with factory() as s:
         brief = s.get(Workflow, wid).brief
         assert "cable clip breaks" not in [item["niche"] for item in brief["candidates"]]
