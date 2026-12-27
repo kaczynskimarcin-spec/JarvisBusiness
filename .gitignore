@@ -22,3 +22,4 @@ frontend/dist/
 test-results/
 playwright-report/
 !.github/
+TEST_REPORT.md
