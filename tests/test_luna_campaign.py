@@ -25,6 +25,7 @@ from app.models import (
     AgentMessage,
     Approval,
     Artifact,
+    ArtifactFile,
     BudgetAccount,
     BudgetReservation,
     CostEntry,
@@ -299,7 +300,11 @@ class Luna:
             value["lessons"] = [lesson(context["learning_analysis"])]
         if stage in self.changes:
             value.update(self.changes[stage](context))
-        return contract.model_validate(value).model_dump_json(), "completed"
+        answer = contract.model_validate(value).model_dump(mode="json")
+        design = (answer.get("generation") or {}).get("design") or {}
+        for item in (design.get("solid") or {}).get("nodes", []):
+            del item["position_mm"]  # The provider's schema does not offer it.
+        return json.dumps(answer), "completed"
 
 
 def faulty(context, issue, verdict="fail"):
@@ -628,19 +633,19 @@ def test_quality_sees_the_stored_workbook_and_its_calculated_rows():
 
 
 def test_a_solid_in_separate_pieces_goes_back_with_the_measured_gap(
-    factory, settings, free_sources
+    factory, pg_engine, settings, free_sources
 ):
     """Campaign 004 delivered a clip whose cable seat floated above the rest."""
     floating = {
         "rationale": "The upper pad was meant to rest on the plate",
         "solid": {
             "nodes": [
-                {"id": "plate", "operation": "box", "size_mm": [40, 20, 6]},
+                {"id": "plate", "operation": "box", "size_mm": [40, 20, 6], "center_mm": [0, 0, 3]},
                 {
                     "id": "pad",
                     "operation": "box",
                     "size_mm": [10, 10, 4],
-                    "position_mm": [0, 0, 13],
+                    "center_mm": [0, 0, 15],
                 },
                 {"id": "clip", "operation": "union", "inputs": ["plate", "pad"]},
             ],
@@ -667,6 +672,22 @@ def test_a_solid_in_separate_pieces_goes_back_with_the_measured_gap(
             [0, 0, 7]
         ] * 2
         assert "open_issues" not in workflow.brief
+        # The Creator sees where its parts really are, not only the numbers it wrote.
+        nodes = dict(luna.seen)["product-r1"]["previous_product"]["design"]["solid"]["nodes"]
+        assert nodes[1]["real_range"] == {"from_mm": [-5, -5, 13], "to_mm": [5, 5, 17]}
+        assert not any("position_mm" in item for item in nodes)
+        faulty_part = s.scalar(select(Artifact).order_by(Artifact.created_at).limit(1))
+        stl = s.scalar(
+            select(ArtifactFile).where(
+                ArtifactFile.artifact_id == faulty_part.id, ArtifactFile.name.endswith(".stl")
+            )
+        )
+        path = f"/v1/products/{faulty_part.id}/files/{stl.id}/preview"
+    # A part that misses its order once disappeared from the panel instead of being shown.
+    with TestClient(create_app(settings, pg_engine)) as client:
+        headers = {"Authorization": "Bearer " + settings.api_token.get_secret_value()}
+        shown = client.get(path, headers=headers)
+        assert shown.status_code == 200 and shown.json()["kind"] == "mesh"
 
 
 def test_one_question_round_ends_in_the_managers_final_order(factory, settings, free_sources):
@@ -716,6 +737,52 @@ def test_a_solid_ordered_without_a_measurable_function_is_repaired(factory, sett
         workflow = s.get(Workflow, wid)
         assert workflow.status == "completed", report(s, workflow)
         assert attempts[0] is None and "checks.fits" in attempts[1]["instruction"]
+
+
+def test_an_opening_larger_than_the_allowed_part_is_not_ordered():
+    from app.product_engine import check_ordered_functions
+    from app.product_specs import ProductSpec
+
+    checks = {"fits": [{**HOLE, "size_mm": 25}], "max_extents_mm": [26, 20, 20]}
+    order = {**PRODUCT, "design_brief": {**BRIEF, "checks": checks}}
+    with pytest.raises(DomainError, match="product_order_contradictory"):
+        check_ordered_functions(ProductSpec.model_validate(order))
+    checks["max_extents_mm"] = [40, 30, 25]
+    check_ordered_functions(ProductSpec.model_validate(order))
+
+
+def test_a_new_campaign_does_not_repeat_an_earlier_product(factory, settings, free_sources):
+    from app.niche_search import repeats
+
+    assert repeats("bench cable clip", ["desk cable clip"])
+    assert repeats("cable organizer", ["desk cable clip", "bench cable clip"])
+    assert not repeats("cable organizer", ["desk cable clip"])
+    assert not repeats("shelf bracket spacer", ["desk cable clip", "bench cable clip"])
+    settings, luna = live(settings), Luna()
+    wid = start(factory, settings)
+    with factory.begin() as s:
+        root = s.get(Workflow, wid)
+        s.add(
+            Workflow(
+                **{
+                    column.key: getattr(root, column.key)
+                    for column in Workflow.__table__.columns
+                    if column.key not in {"id", "brief", "status", "idempotency_key", "created_at"}
+                },
+                id=uuid.uuid4(),
+                brief={**root.brief, "selected_niche": "small cable clip"},
+                status="completed",
+                idempotency_key="an earlier campaign",
+            )
+        )
+    run(factory, settings, wid, luna, ticks=30)
+    seen = dict(luna.seen)
+    assert seen["niches"]["coordination"]["past_niches"] == ["small cable clip"]
+    assert not seen["niches"].get("agent_memory")
+    with factory() as s:
+        brief = s.get(Workflow, wid).brief
+        assert "cable clip breaks" not in [item["niche"] for item in brief["candidates"]]
+        assert "cable clip breaks" not in brief.get("rejected_niches", [])
 
 
 def test_a_niche_without_a_cited_source_gives_way_to_the_next_ones(factory, settings, free_sources):

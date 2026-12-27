@@ -214,6 +214,8 @@ def enqueue_agent(
         # First decisions deliberately have no cross-run memory to prevent anchoring.
         if (
             agent.role not in {"manager", "independent_reviewer"}
+            # Its own old proposals made the researcher name the same niche again and again.
+            and context.get("coordination", {}).get("step") != "name_candidates"
             and "tools:invoke" in agent.permissions
             and "memory.read" in agent.allowed_tools
             and "memory.read" in tool_profile["selected_tools"]

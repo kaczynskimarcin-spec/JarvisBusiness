@@ -86,6 +86,15 @@ def on_topic(source, niche):
     )
 
 
+def repeats(niche, past):
+    """The same thing again: two shared words, or one that several campaigns already used."""
+    words = [{term.removesuffix("s") for term in hypothesis_terms(item)} for item in past]
+    own = {term.removesuffix("s") for term in hypothesis_terms(niche)}
+    return any(len(own & item) >= min(2, len(own)) for item in words) or any(
+        sum(term in item for item in words) >= 2 for term in own
+    )
+
+
 def schedule(session, candidates):
     """Queue one question per niche and suitable source, all niches before the next source."""
     adapters = load_config("research_engine.json")["adapters"]

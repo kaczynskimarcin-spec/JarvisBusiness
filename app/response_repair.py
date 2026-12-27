@@ -6,12 +6,15 @@ Hints are host-authored. They never quote the answer and never relax the rule th
 # Host rules on a well-formed answer, checked when the controller applies it.
 PROPOSAL_HINTS = {
     "niche_candidates_required": "Return 4 or 5 findings, each with a different niche that is "
-    "not listed in brief.rejected_niches.",
+    "not listed in brief.rejected_niches and solving a different problem than "
+    "coordination.past_niches.",
     "product_criterion_unverifiable": "A required criterion needs an available check. Do not "
     "require physical verification, nor visual verification when "
     "coordination.visual_review_available is false.",
     "product_functions_required": "For a solid product_order.design_brief.checks.fits must name "
     "at least one real object with its size in mm that the part takes, holds or fits into.",
+    "product_order_contradictory": "An opening for an ordered object with walls on both sides does "
+    "not fit into max_extents_mm. Leave max_extents_mm empty or make it clearly larger.",
     "product_order_required": "Return the complete order in product_order with requirements and "
     "a design_brief.",
     "product_requirements_unavailable": "No available tool set covers these deliverables. "

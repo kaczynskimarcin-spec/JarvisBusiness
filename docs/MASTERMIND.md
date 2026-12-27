@@ -12,11 +12,11 @@ automatyzacje, zasoby fotograficzne. Konfiguracja: `config/business_strategy.jso
 
 ## Stan
 
-- Kampania na prawdziwym modelu (gpt-6-luna) przechodzi cały stały proces. „Luna - kampania 005”
-  kosztowała ok. 0,03 USD; poprawki połączyły bryłę w jeden kawałek.
-- Jej klips nadal nie działał: szczelina 6,4 mm zamiast 18 mm i otwór na kabel, który mijał część.
-  Teraz Manager zamawia mierzalne funkcje, a host mierzy je w pliku i sam odsyła do poprawki.
-  Płatna kampania jeszcze tego nie potwierdziła.
+- Kampania na prawdziwym modelu (gpt-6-luna) przechodzi cały stały proces. Jedna kosztuje
+  ok. 0,03 USD.
+- Działającego produktu jeszcze nie ma. W kampanii 006 pomiar funkcji wykrył wadliwy klips
+  (szczelina 21 mm zamiast 25 mm), ale trzy poprawki go nie naprawiły. Twórca źle liczył
+  współrzędne; teraz robi to host. Płatna kampania jeszcze tego nie potwierdziła.
 - Sprzedaży nie było. Moduł ofert przygotowuje paczki, ale nie ma podłączonego konta sprzedażowego.
 - Jarvis (rozmowa i podgląd) czeka na gałęzi `jarvis`, niewdrożony.
 

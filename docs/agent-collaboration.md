@@ -36,7 +36,8 @@ flowchart TD
   zlecenie, więc ustalenie od razu trafia do pomiarów. Swobodnych rozmów agentów nie ma.
 - Poprawki mają etapy `product-rN`, `quality-rN`, `acceptance-rN`. Limit
   `max_revision_rounds`: domyślnie i najwyżej **3**. Potem Manager ocenia ostatnią wersję taką,
-  jaka jest, i kampania się kończy. Zaległe uwagi są w `brief.open_issues` i w panelu;
+  jaka jest, i kampania się kończy. Zaległe uwagi są w `brief.open_issues`, a panel pokazuje
+  „Produkt wadliwy”;
   taki produkt nie przejdzie do akceptacji publikacji.
 - Poprawki to wersje jednego produktu. Lista produktów pokazuje tylko najnowszą.
 - Cel `research` kończy się po ocenach. Cel `strategy` ma etapy performance → learning →
@@ -65,6 +66,7 @@ w zapisie kampanii (`brief.search`).
 
 Pierwsze są serwisy z praktycznymi pytaniami (druk 3D, dom, stolarstwo, domowe sposoby). Host
 odrzuca wynik, w którym słowa niszy nie występują blisko siebie (`on_topic`, licznik `off_topic`).
+Nisza podobna do wcześniejszych prawdziwych kampanii (`past_niches`) odpada przed wyszukiwaniem.
 Niszy bez źródła nikt nie porównuje. Dalej idą tylko źródła, które wskazał Market Research;
 nisza bez wskazanego źródła ustępuje następnym.
 
@@ -87,7 +89,10 @@ przedmioty część ma przyjąć i jaki mają wymiar: otwór przelotowy lub śle
 Twórca wskazuje miejsce (`fit_locations`), a `app/design_geometry.py` mierzy je w gotowej siatce.
 Zlecenie bryły bez takiej funkcji wraca do poprawy. Cięcie, które nic nie usuwa, odrzuca plik.
 Zmierzona wartość i powód wracają do Twórcy automatycznie. To ogólna zasada, bez reguł dla
-konkretnych produktów. Części można układać względem siebie (`attach`); współrzędne liczy host.
+konkretnych produktów. Twórca podaje środek części (`center_mm`) albo relację (`attach`);
+współrzędne liczy host. Otwór powstaje jako wycięcie w bloku, a poprawka podaje, o ile milimetrów
+zmienić wymiar i gdzie naprawdę leżą części. Limit wymiarów nie zależy od obrócenia bryły.
+Zlecenie, w którym otwór nie mieści się w limicie, wraca do Managera.
 
 Bryła musi być jednym połączonym kawałkiem (`one_piece`). Gdy nie jest, Product Creator dostaje
 w poprawce liczbę kawałków, ich położenie i odstępy zmierzone w pliku.

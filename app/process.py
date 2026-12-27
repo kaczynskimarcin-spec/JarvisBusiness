@@ -18,6 +18,7 @@ from sqlalchemy import func, select
 
 from app import niche_search
 from app.agent_schemas import AgentJobCreate
+from app.design_geometry import described
 from app.errors import DomainError
 from app.models import (
     Agent,
@@ -98,7 +99,8 @@ NICHES = Stage(
     "common English words, no brand names. Set category to the matching product type. No sources "
     "exist yet, so cite none and set selected_niche to null: the host now searches public "
     "sources for every niche you name: question sites about home repair, woodworking, household "
-    "tricks, 3D printing and software. Choose everyday problems people really ask about there.",
+    "tricks, 3D printing and software. Choose everyday problems people really ask about there. "
+    "coordination.past_niches were already made: name problems with other objects, not a variant.",
 )
 RESEARCH = Stage(
     "research",
@@ -634,6 +636,22 @@ def producible():
     }
 
 
+def past_niches(session, workflow):
+    """What real earlier campaigns already made; Mock tests repeat themselves on purpose."""
+    if workflow.provider == "mock":
+        return []
+    chosen = Workflow.brief["selected_niche"].astext
+    rows = session.scalars(
+        select(chosen)
+        .where(
+            Workflow.id != workflow.id, Workflow.provider == workflow.provider, chosen.is_not(None)
+        )
+        .order_by(Workflow.created_at.desc())
+        .limit(30)
+    ).all()
+    return list(dict.fromkeys(rows))
+
+
 def owner_inputs(brief):
     """Figures given by the owner; an agent may only fill the missing ones."""
     values = brief.get("economics", {})
@@ -660,6 +678,7 @@ def coordination(session, workflow, task):
         value["production"] = producible()
     if task.key.startswith("niches"):
         value["step"] = "name_candidates"
+        value["past_niches"] = past_niches(session, workflow)
     elif task.kind == "research":
         value["step"] = "compare_candidates"
         value["candidates"] = [
@@ -855,7 +874,7 @@ def add_production(session, workflow, task, context, before):
             )
             if key in previous
         },
-        "design": (previous.get("generation") or {}).get("design"),
+        "design": described((previous.get("generation") or {}).get("design")),
     }
     for row in before.values():
         if row.kind == "quality":
@@ -1221,7 +1240,12 @@ def advise_owner(session, workflow, task, job, result):
 def name_candidates(session, workflow, result):
     candidates = niche_search.candidates_from(result.get("findings", []))
     rejected = set(workflow.brief.get("rejected_niches", []))
-    candidates = [item for item in candidates if item["niche"] not in rejected]
+    past = past_niches(session, workflow)
+    candidates = [
+        item
+        for item in candidates
+        if item["niche"] not in rejected and not niche_search.repeats(item["niche"], past)
+    ]
     if not candidates:
         raise DomainError("niche_candidates_required", 422)
     workflow.brief = {
