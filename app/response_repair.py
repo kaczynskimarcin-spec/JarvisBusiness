@@ -6,8 +6,7 @@ Hints are host-authored. They never quote the answer and never relax the rule th
 # Host rules on a well-formed answer, checked when the controller applies it.
 PROPOSAL_HINTS = {
     "niche_candidates_required": "Return 4 or 5 findings, each with a different niche that is "
-    "not listed in brief.rejected_niches and solving a different problem than "
-    "coordination.past_niches.",
+    "not listed in brief.rejected_niches.",
     "product_criterion_unverifiable": "A required criterion needs an available check. Do not "
     "require physical verification, nor visual verification when "
     "coordination.visual_review_available is false.",

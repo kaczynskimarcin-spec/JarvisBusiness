@@ -751,7 +751,10 @@ def test_an_opening_larger_than_the_allowed_part_is_not_ordered():
     check_ordered_functions(ProductSpec.model_validate(order))
 
 
-def test_a_new_campaign_does_not_repeat_an_earlier_product(factory, settings, free_sources):
+@pytest.mark.parametrize("only_repeats", [False, True])
+def test_a_new_campaign_does_not_repeat_an_earlier_product(
+    factory, settings, free_sources, only_repeats
+):
     from app.niche_search import repeats
 
     assert repeats("bench cable clip", ["desk cable clip"])
@@ -759,6 +762,22 @@ def test_a_new_campaign_does_not_repeat_an_earlier_product(factory, settings, fr
     assert not repeats("cable organizer", ["desk cable clip"])
     assert not repeats("shelf bracket spacer", ["desk cable clip", "bench cable clip"])
     settings, luna = live(settings), Luna()
+    if only_repeats:
+        luna.changes["niches"] = lambda context: {
+            "findings": [
+                {
+                    "niche": "desk cable clip",
+                    "customer": "Makers",
+                    "need": "Unknown",
+                    "opportunity": "One small part",
+                    "category": "utility_3d",
+                    "evidence_ids": [],
+                    "score": None,
+                    "confidence": "low",
+                    "unknowns": [],
+                }
+            ]
+        }
     wid = start(factory, settings)
     with factory.begin() as s:
         root = s.get(Workflow, wid)
@@ -775,15 +794,19 @@ def test_a_new_campaign_does_not_repeat_an_earlier_product(factory, settings, fr
                 idempotency_key="an earlier campaign",
             )
         )
-    run(factory, settings, wid, luna, ticks=30)
+    _, stages = run(factory, settings, wid, luna, ticks=30)
     seen = dict(luna.seen)
-    assert seen["niches"]["coordination"]["past_niches"] == ["small cable clip"]
-    for stage in ("niches", "research"):
+    second = "-2" if only_repeats else ""
+    assert ("niches-2" in stages) is only_repeats
+    for stage in ("niches", "niches" + second, "research" + second):
+        # The register belongs to the host: the researcher never reads what was made before.
+        assert "small cable clip" not in json.dumps(seen[stage])
         assert not seen[stage].get("agent_memory") and not seen[stage].get("shared_experience")
     with factory() as s:
         brief = s.get(Workflow, wid).brief
         assert "cable clip breaks" not in [item["niche"] for item in brief["candidates"]]
-        assert "cable clip breaks" not in brief.get("rejected_niches", [])
+        dropped = "desk cable clip" if only_repeats else "cable clip breaks"
+        assert dropped in brief["rejected_niches"]
 
 
 def test_a_niche_without_a_cited_source_gives_way_to_the_next_ones(factory, settings, free_sources):

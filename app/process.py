@@ -99,8 +99,7 @@ NICHES = Stage(
     "common English words, no brand names. Set category to the matching product type. No sources "
     "exist yet, so cite none and set selected_niche to null: the host now searches public "
     "sources for every niche you name: question sites about home repair, woodworking, household "
-    "tricks, 3D printing and software. Choose everyday problems people really ask about there. "
-    "coordination.past_niches were already made: name problems with other objects, not a variant.",
+    "tricks, 3D printing and software. Choose everyday problems people really ask about there.",
 )
 RESEARCH = Stage(
     "research",
@@ -295,8 +294,9 @@ def next_stages(brief, tasks, results):
             return [NICHES]
         if named >= NICHE_SETS:
             raise Outcome("no_supported_niche")
-        goal = NICHES.goal + " No public source supported the niches in brief.rejected_niches; "
-        goal += "choose different, more common problems in the words people use for them."
+        goal = NICHES.goal + " The niches in brief.rejected_niches were dropped: already made or "
+        goal += "without a public source. Choose problems with quite different objects, common "
+        goal += "ones, in the words people use for them."
         return [replace(NICHES, key=f"niches-{named + 1}", goal=goal)]
 
     research = max((key for key in results if key.startswith("research")), default="research")
@@ -637,7 +637,7 @@ def producible():
 
 
 def past_niches(session, workflow):
-    """What real earlier campaigns already made; Mock tests repeat themselves on purpose."""
+    """The host's own register of what real campaigns already chose. No agent ever receives it."""
     if workflow.provider == "mock":
         return []
     chosen = Workflow.brief["selected_niche"].astext
@@ -678,7 +678,6 @@ def coordination(session, workflow, task):
         value["production"] = producible()
     if task.key.startswith("niches"):
         value["step"] = "name_candidates"
-        value["past_niches"] = past_niches(session, workflow)
     elif task.kind == "research":
         value["step"] = "compare_candidates"
         value["candidates"] = [
@@ -1245,14 +1244,25 @@ def advise_owner(session, workflow, task, job, result):
 def name_candidates(session, workflow, result):
     candidates = niche_search.candidates_from(result.get("findings", []))
     rejected = set(workflow.brief.get("rejected_niches", []))
-    past = past_niches(session, workflow)
-    candidates = [
-        item
-        for item in candidates
-        if item["niche"] not in rejected and not niche_search.repeats(item["niche"], past)
-    ]
+    candidates = [item for item in candidates if item["niche"] not in rejected]
     if not candidates:
         raise DomainError("niche_candidates_required", 422)
+    past = past_niches(session, workflow)
+    repeated = [item["niche"] for item in candidates if niche_search.repeats(item["niche"], past)]
+    if repeated:
+        # With nothing new left, the next set of niches gets its chance.
+        candidates = [item for item in candidates if item["niche"] not in repeated]
+        workflow.brief = {
+            **workflow.brief,
+            "rejected_niches": workflow.brief.get("rejected_niches", []) + repeated,
+        }
+        audit(
+            session,
+            "research.repeated_niches_dropped",
+            workflow.id,
+            actor="worker",
+            details={"niches": repeated},
+        )
     workflow.brief = {
         key: value
         for key, value in {**workflow.brief, "candidates": candidates}.items()
