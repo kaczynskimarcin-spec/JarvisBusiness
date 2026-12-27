@@ -232,10 +232,6 @@ tbody tr:hover {
 .sidebar-bottom {
   color: #a5b5c9;
 }
-.command-center {
-  --cc-mint: #a0e3c9;
-  --cc-muted: #7f90a8;
-}
 .cc-toolbar {
   display: flex;
   align-items: center;
