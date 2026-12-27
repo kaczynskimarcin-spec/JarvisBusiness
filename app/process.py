@@ -9,7 +9,6 @@ here: the owner decides about it separately.
 
 import copy
 import json
-import random
 import uuid
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
@@ -19,7 +18,6 @@ from sqlalchemy import func, select
 
 from app import niche_search
 from app.agent_schemas import AgentJobCreate
-from app.capabilities import load_config
 from app.design_geometry import described
 from app.errors import DomainError
 from app.models import (
@@ -101,9 +99,7 @@ NICHES = Stage(
     "common English words, no brand names. Set category to the matching product type. No sources "
     "exist yet, so cite none and set selected_niche to null: the host now searches public "
     "sources for every niche you name: question sites about home repair, woodworking, household "
-    "tricks, 3D printing and software. Choose everyday problems people really ask about there. "
-    "Spread the niches over different parts of life, for example desk, kitchen, plants, games, "
-    "hobbies, workshop and gifts, and prefer things people would also enjoy looking at.",
+    "tricks, 3D printing and software. Choose everyday problems people really ask about there.",
 )
 RESEARCH = Stage(
     "research",
@@ -161,11 +157,9 @@ ORDER = Stage(
     "and make a criterion required only when production.checks can confirm it. Put in "
     "required_text only labels that will appear in the file itself. "
     "Reduce the risks named by both assessments where possible. Leave the design itself to the "
-    "Creator. For a solid, make it a product people choose for its looks as well: coordination."
-    "form_ideas lists general directions; name in the goal one distinctive form that suits this "
-    "use, taken from them, mixed or your own. It may be a figure, a faceted, twisted, rounded or "
-    "strictly minimal body. It must stay original, without known characters or brands, and must "
-    "never weaken the function. " + FITS,
+    "Creator. For a solid, say in the goal why this customer would choose and pay for it instead "
+    "of the solutions named in the research, and add one criterion of dimension aesthetics, "
+    "checked by design_review, that its form must meet; do not prescribe the form. " + FITS,
     2,
     "planning",
 )
@@ -211,7 +205,9 @@ QUALITY = Stage(
     "to change. Use unverifiable for anything nobody here can check, such as opening Excel, "
     "printing or customer tests; it is recorded as a risk and is never a reason for a correction. "
     "functional_fits are the host's own measurements of the ordered functions. A size stated in "
-    "the description or instructions that contradicts the measurements is a fault: name both.",
+    "the description or instructions that contradicts the measurements is a fault: name both. "
+    "Judge an aesthetics criterion by the bodies in the design, not by its rationale: a form that "
+    "does not give the customer the ordered reason to choose it is a fault.",
 )
 ACCEPTANCE = Stage(
     "acceptance",
@@ -651,12 +647,6 @@ def producible():
     }
 
 
-def form_ideas(workflow_id):
-    """A few general directions, different for each campaign, so that parts do not look alike."""
-    ideas = load_config("form_ideas.json")["ideas"]
-    return random.Random(str(workflow_id)).sample(ideas, 6)
-
-
 def niche_category(brief):
     """The kind of product the chosen niche was compared as; the order must keep it."""
     from app.product_engine import DEFAULT_DELIVERABLE
@@ -724,8 +714,6 @@ def coordination(session, workflow, task):
         value["step"] = "product_order"
         if category := niche_category(brief):
             value["production"]["categories"] = [category]
-        if task.key == ORDER.key and "utility_3d" in value["production"]["categories"]:
-            value["form_ideas"] = form_ideas(workflow.id)
     elif task.key == "questions":
         value["step"] = "review_order"
     if task.key == FINAL_ORDER.key:
@@ -1156,7 +1144,7 @@ def admit(session, workflow, task, settings, *, retry_of=None):
         workflow_id=str(workflow.id),
         stage=task.key,
         timeout_seconds=min(
-            240 if task.kind == "creation" else 120,
+            300 if task.kind == "creation" else 120,
             max(0.2, (workflow.deadline - session.scalar(select(func.now()))).total_seconds()),
         ),
     )

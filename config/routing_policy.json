@@ -5,7 +5,7 @@
     "model_profile": "economy",
     "purpose": "temporary_integration_tests_not_verified_business_quality",
     "allow_escalation": false,
-    "role_reasoning_effort": {"product_creator": "low"}
+    "role_reasoning_effort": {"product_creator": "high"}
   },
   "baseline": {
     "version": "v1",
@@ -31,7 +31,7 @@
     "role_output_tokens": {
       "manager": 8192, "independent_reviewer": 8192,
       "market_research": 4096, "financial_analyst": 4096,
-      "product_creator": 8192, "quality": 4096,
+      "product_creator": 32768, "quality": 4096,
       "marketing": 4096, "performance": 4096, "learning": 16384
     }
   },

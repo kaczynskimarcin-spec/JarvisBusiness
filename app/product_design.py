@@ -283,7 +283,9 @@ class ProductDesign(StrictModel):
     rationale: str = Field(min_length=10, max_length=1000)
     concepts: list[ProductConcept] = Field(default_factory=list, max_length=3)
     selected_concept: Name | None = None
-    revision_notes: list[str] = Field(default_factory=list, max_length=8)
+    revision_notes: list[Annotated[str, Field(min_length=1, max_length=400)]] = Field(
+        default_factory=list, max_length=8
+    )
     preferred_adapters: list[Name] = Field(default_factory=list, max_length=8)
     solid: SolidDesign | None = None
     fit_locations: list[FitLocation] = Field(default_factory=list, max_length=4)
@@ -301,8 +303,6 @@ class ProductDesign(StrictModel):
             or (not self.concepts and self.selected_concept is not None)
         ):
             raise ValueError("Compare at least two unique concepts and select one")
-        if any(not item or len(item) > 400 for item in self.revision_notes):
-            raise ValueError("Revision notes must be bounded")
         nodes = {item.id for item in self.solid.nodes} if self.solid else set()
         if len({item.fit for item in self.fit_locations}) != len(self.fit_locations) or any(
             item.node and item.node not in nodes for item in self.fit_locations

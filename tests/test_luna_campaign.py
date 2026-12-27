@@ -57,7 +57,7 @@ LIMITS = {
     "marketing": ("0.01024", 4096),
     "market-research": ("0.12288", 4096),
     "performance": ("0.01024", 4096),
-    "product-creator": ("0.24576", 8192),
+    "product-creator": ("0.24576", 32768),
     "quality": ("0.1024", 4096),
 }
 NICHE = "repairable cable management clips"

@@ -152,6 +152,14 @@ def test_blank_lines_do_not_void_an_order():
     assert AcceptanceChecks(required_text=["", " ", "Title"]).required_text == ["Title"]
 
 
+def test_the_schema_itself_bounds_a_revision_note():
+    """Three campaigns lost a paid answer to a limit the model was never shown."""
+    from app.product_design import ProductDesign
+
+    notes = ProductDesign.model_json_schema()["properties"]["revision_notes"]["items"]
+    assert (notes["minLength"], notes["maxLength"]) == (1, 400)
+
+
 def test_an_ordered_part_cannot_be_answered_without_a_body():
     from app.agent_schemas import structured_schema
     from app.product_response import DesignProductOutput

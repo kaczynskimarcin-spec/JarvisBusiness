@@ -100,11 +100,13 @@ produktu wybranej niszy (część 3D nie zmieni się w dokument), a narzędzia d
 Kształty (`app/solid_shapes.py`): oprócz prostych brył Twórca ma do wyboru `rounded_box`,
 `ellipsoid`, `extrude` (sylwetka, skręt, zwężenie), `revolve` (profil toczony), `hull`, `ring`
 i `row`. Zaokrąglenia są opcją, nie regułą. Figurka lub ozdoba ma funkcję `stand`: host mierzy
-płaską podstawę i kąt przewrócenia. Manager dostaje sześć ogólnych pomysłów na formę z
-`config/form_ideas.json`, innych w każdej kampanii; cudzych postaci i marek nie wolno kopiować.
+płaską podstawę i kąt przewrócenia. Host nie podsuwa pomysłów: Manager z badań ustala, dlaczego
+klient miałby wybrać tę część, Twórca sam wymyśla i porównuje różne formy, a Quality ocenia
+wybraną. Cudzych postaci i marek nie wolno kopiować.
 Część zawsze buduje OpenSCAD (STEP: CadQuery, tylko proste bryły), a Blender dokłada dwa zdjęcia
 gotowego pliku. Przy części 3D odpowiedź bez bryły jest niemożliwa już w schemacie.
-W profilu testowym tylko Twórca ma niski poziom namysłu (`role_reasoning_effort`); limit kosztu bez zmian.
+W profilu testowym tylko Twórca ma wysoki poziom namysłu (`role_reasoning_effort`). Namysł liczy
+się do limitu odpowiedzi, dlatego Twórca potrzebuje 32768 tokenów; limit aktywuje właściciel.
 
 Bryła musi być jednym połączonym kawałkiem (`one_piece`). Gdy nie jest, Product Creator dostaje
 w poprawce liczbę kawałków, ich położenie i odstępy zmierzone w pliku.
