@@ -192,6 +192,50 @@ def capture_terminal_research(factory):
                 )
 
 
+def record_campaign(session, workflow, status, code):
+    """The same free report, written before a campaign closes so Learning can read it."""
+    from app.team_memory import remember
+
+    key = f"workflow:{workflow.id}:postmortem:closing"
+    report = {
+        **campaign_postmortem(session, workflow),
+        "terminal_status": status,
+        "controller_error": code,
+    }
+    remember(
+        session,
+        key,
+        "outcome",
+        {
+            "summary": f"{status}: {code or 'terminal campaign'}",
+            "record_state": "simulation" if report["simulation"] else "confirmed",
+            "verification": "host_campaign_facts_not_causal_analysis",
+            "campaign_review": {
+                **report,
+                "revision": "closing",
+                "analysis_status": "pending_authorized_learning",
+            },
+        },
+        workflow_id=workflow.id,
+        simulation=report["simulation"],
+    )
+    return session.scalar(select(SharedExperience.id).where(SharedExperience.event_key == key))
+
+
+def settle_report(session, workflow):
+    """Bind the closing report to the final state, so the same ending is not reported twice."""
+    session.flush()
+    row = session.scalar(
+        select(SharedExperience).where(
+            SharedExperience.event_key == f"workflow:{workflow.id}:postmortem:closing"
+        )
+    )
+    if row:
+        version = session.scalar(select(terminal_revision()).where(Workflow.id == workflow.id))
+        review = {**row.content["campaign_review"], "revision": version}
+        row.content = {**row.content, "campaign_review": review}
+
+
 def campaign_postmortem(session, workflow):
     """Facts, blocked opportunities and hypotheses remain separate; no inferred sales."""
     from collections import Counter

@@ -18,7 +18,7 @@ from app.models import (
     Workflow,
     WorkflowStage,
 )
-from app.process import PROCESS
+from app.process import CLOSING_PHASES, PROCESS
 from app.registry import audit
 
 MESSAGES = {
@@ -289,6 +289,9 @@ def retry_guard(session, workflow, job, *, automatic=False):
         from app.campaign_policy import autonomous_policy
 
         config = autonomous_policy(session, workflow)
+        if not automatic and task.phase in CLOSING_PHASES:
+            # The campaign already has its result; its report waits for a strategy review.
+            raise DomainError("retry_not_supported", 403)
         if (
             automatic
             and config
@@ -368,7 +371,9 @@ def controller_ready(session, workflow):
         return False
     current_ids = set(
         session.scalars(
-            select(WorkflowStage.job_id).where(WorkflowStage.workflow_id == workflow.id)
+            select(WorkflowStage.job_id)
+            .join(TeamTask, TeamTask.job_id == WorkflowStage.job_id)
+            .where(WorkflowStage.workflow_id == workflow.id, TeamTask.phase.not_in(CLOSING_PHASES))
         )
     )
     if len(jobs) >= workflow.max_steps or any(
@@ -478,7 +483,10 @@ def state(session, workflow, settings):
         except DomainError:
             autonomous = None
         for stage, job in rows:
-            if job.status != "failed":
+            if job.status != "failed" or (
+                stage.stage in {"learning", "learning_review"}
+                and workflow.brief.get("purpose") != "strategy"
+            ):
                 continue
             try:
                 retry_guard(session, workflow, job)

@@ -247,6 +247,11 @@ def advance_workflows(factory, settings):
                 from app.controller_runtime import failure_code
 
                 code = failure_code(exc)
+                if "closing" in workflow.brief:
+                    from app.process import finish
+
+                    finish(session, workflow, "failed", code)  # Keeps the decided result.
+                    continue
                 workflow.status, workflow.error_code = "failed", code
                 if getattr(exc, "routing_diagnostics", None):
                     workflow.brief = {

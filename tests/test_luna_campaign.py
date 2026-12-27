@@ -28,6 +28,7 @@ from app.models import (
     Job,
     ModelRoute,
     ResearchPortfolio,
+    SharedExperience,
     SourceObservation,
     TeamTask,
     Workflow,
@@ -38,6 +39,7 @@ from app.product_response import response_contract
 from app.queue import claim_job, finish_job
 from app.response_binding import lesson_sources
 from app.role_contracts import CONTRACTS
+from app.team_memory import experiences
 from app.workflow_controls import resume_guard
 from app.workflow_schemas import WorkflowCreate
 from app.workflows import advance_workflows, create_workflow, refresh_costs
@@ -363,6 +365,7 @@ def report(session, workflow):
     )
 
 
+LESSON = ["learning", "learning_review"]
 FULL = [
     "niches",
     "research",
@@ -373,6 +376,7 @@ FULL = [
     "product",
     "quality",
     "acceptance",
+    *LESSON,
 ]
 
 
@@ -386,7 +390,7 @@ def test_cautious_luna_leads_from_an_objective_to_an_accepted_product(
         workflow = s.get(Workflow, wid)
         assert workflow.status == "completed", report(s, workflow)
         assert sorted(stages) == sorted(FULL) and stages[:3] == FULL[:3]
-        assert stages[-4:] == FULL[-4:]
+        assert stages[-6:] == FULL[-6:]
         # The researcher's niches were searched, never the text of the objective.
         assert {adapter for adapter, _ in free_sources} >= {"hn", "github.repositories"}
         assert not any("english-speaking" in query for _, query in free_sources)
@@ -411,7 +415,7 @@ def test_cautious_luna_leads_from_an_objective_to_an_accepted_product(
         assert not s.scalar(select(Approval).where(Approval.status == "pending"))
         spent = s.scalar(select(func.sum(CostEntry.amount)))
         assert workflow.spent_usd == spent <= Decimal("0.25")
-        assert len(requests) == s.scalar(select(func.count()).select_from(CostEntry)) == 9
+        assert len(requests) == s.scalar(select(func.count()).select_from(CostEntry)) == 11
         root = s.scalar(select(ResearchPortfolio))
         assert len(root.state["candidates"]) == 4 and root.state["frontier"] == []
         for request in requests:
@@ -431,7 +435,7 @@ def test_only_a_hard_blocker_stops_before_production(
     with factory() as s:
         workflow = s.get(Workflow, wid)
         assert (workflow.status, workflow.error_code) == ("stopped", "blocked_" + reason)
-        assert sorted(stages) == sorted(FULL[:5])
+        assert sorted(stages) == sorted([*FULL[:5], *LESSON])
         assert s.scalar(select(func.count()).select_from(Artifact)) == 0
 
 
@@ -463,7 +467,8 @@ def test_broken_sources_never_hold_the_campaign(factory, settings, monkeypatch, 
     with factory() as s:
         workflow = s.get(Workflow, wid)
         # One more set of niches is tried, then the campaign ends honestly and cheaply.
-        assert stages == ["niches", "research", "niches-2", "research-2"], report(s, workflow)
+        tried = ["niches", "research", "niches-2", "research-2"]
+        assert stages == [*tried, *LESSON], report(s, workflow)
         assert (workflow.status, workflow.error_code) == ("stopped", "no_supported_niche")
         first, second = (
             {item["niche"] for item in luna.seen[i][1]["coordination"]["candidates"]}
@@ -499,6 +504,7 @@ def test_quality_and_manager_can_each_send_the_product_back(factory, settings, f
             "product-r2",
             "quality-r2",
             "acceptance-r2",
+            *LESSON,  # Two full corrections and the lesson use exactly the 16 allowed steps.
         ]
         seen = dict(luna.seen)
         assert seen["product-r1"]["feedback"]["issues"][0] == issue
@@ -518,7 +524,7 @@ def test_corrections_end_at_the_limit(factory, settings, free_sources):
     with factory() as s:
         workflow = s.get(Workflow, wid)
         assert (workflow.status, workflow.error_code) == ("failed", "product_revision_limit")
-        assert stages[-1] == "quality-r2"
+        assert stages[-3:] == ["quality-r2", *LESSON]
 
 
 def test_owner_niches_and_recipe_skip_the_steps_they_replace(factory, settings, free_sources):
@@ -533,6 +539,86 @@ def test_owner_niches_and_recipe_skip_the_steps_they_replace(factory, settings, 
         assert workflow.status == "completed", report(s, workflow)
         assert sorted(stages) == sorted(set(FULL) - {"niches", "order"})
         assert workflow.brief["selected_niche"] == "drawer divider sizes"
+
+
+def test_learning_reviews_the_finished_campaign_and_waits_for_the_owner(
+    factory, settings, free_sources
+):
+    settings, luna = live(settings), Luna(learning_review=lambda _: {"recommendation": "proceed"})
+    wid = start(factory, settings)
+    run(factory, settings, wid, luna)
+    seen = dict(luna.seen)
+    offered = seen["learning"]["learning_analysis"]["campaign_reviews"]
+    assert [item["workflow_id"] for item in offered] == [str(wid)]
+    assert offered[0]["terminal_status"] == "completed"
+    checked = seen["learning_review"]["learning"]
+    assert checked["lessons"] and checked["campaign_report"]["workflow_id"] == str(wid)
+    for _ in range(2):
+        capture_terminal_campaigns(factory)
+    with factory() as s:
+        workflow = s.get(Workflow, wid)
+        assert workflow.status == "completed", report(s, workflow)
+        assert "closing" not in workflow.brief
+        rows = s.scalars(select(SharedExperience)).all()
+        reports = [row for row in rows if row.content.get("campaign_review")]
+        assert len(reports) == 1  # The host's later capture does not repeat the same ending.
+        assert reports[0].content["campaign_review"]["analysis_status"] == "reviewed"
+        lessons = [row for row in rows if "change_scope" in row.content]
+        assert lessons and not any(row.content["owner_approved"] for row in lessons)
+        # Agents of the next campaign get a lesson only after the owner's approval.
+        text = lessons[0].content["summary"]
+        assert text not in str(experiences(s, agent_id="manager", limit=50))
+        lessons[0].content = {
+            **lessons[0].content,
+            "owner_approved": True,
+            "review_verdict": "approve",
+            "record_state": "confirmed",
+        }
+        s.flush()
+        assert text in str(experiences(s, agent_id="manager", limit=2))
+        s.rollback()
+
+
+@pytest.mark.parametrize("stage", ["learning", "learning_review"])
+def test_a_failed_lesson_never_changes_the_campaign_result(factory, settings, free_sources, stage):
+    settings, luna = live(settings), Luna()
+    wid = start(factory, settings)
+
+    def respond(claim):
+        if claim.snapshot["stage"] == stage:
+            return "{}", "completed"
+        return luna(claim)
+
+    requests = []
+    for _ in range(120):
+        step(factory, settings, respond, requests)
+        with factory() as s:
+            if s.get(Workflow, wid).status != "running":
+                break
+    with factory() as s:
+        workflow = s.get(Workflow, wid)
+        assert (workflow.status, workflow.error_code) == ("completed", None), report(s, workflow)
+        assert "closing" not in workflow.brief and s.scalar(select(Artifact)).qa["passed"]
+
+
+def test_a_failed_campaign_is_also_reviewed_by_learning(factory, settings, free_sources):
+    settings, luna = live(settings), Luna()
+    wid = start(factory, settings)
+    requests, stages = [], []
+
+    def respond(claim):
+        stages.append(claim.snapshot["stage"])
+        return ("{}", "completed") if stages[-1] == "finance" else luna(claim)
+
+    for _ in range(120):
+        step(factory, settings, respond, requests)
+        with factory() as s:
+            if s.get(Workflow, wid).status != "running":
+                break
+    with factory() as s:
+        workflow = s.get(Workflow, wid)
+        assert workflow.status == "failed" and workflow.error_code.startswith("task_failed:")
+        assert stages[-2:] == LESSON, report(s, workflow)
 
 
 def test_strategy_review_fits_current_limits_on_luna(factory, settings):
@@ -569,6 +655,8 @@ def test_bad_or_cut_answer_is_repaired_once_then_stops(factory, settings, free_s
 
     def broken(claim):
         text, _ = luna(claim)
+        if claim.snapshot["stage"] in LESSON:
+            return text, "completed"
         if fault == "cut":
             return text[:200], "incomplete"
         value = json.loads(text)
@@ -578,9 +666,9 @@ def test_bad_or_cut_answer_is_repaired_once_then_stops(factory, settings, free_s
             value["selected_niche"] = "a niche nobody compared"
         return json.dumps(value), "completed"
 
-    for _ in range(20):
+    for _ in range(40):
         step(factory, settings, broken, requests)
-    assert len(requests) == 2
+    assert len(requests) == 2 + len(LESSON)  # The failure itself is reviewed, never retried.
     feedback = json.loads(requests[1]["input"][0]["content"][0]["text"])["coordination"][
         "recovery_feedback"
     ]
@@ -597,12 +685,12 @@ def test_bad_or_cut_answer_is_repaired_once_then_stops(factory, settings, free_s
     with factory() as s:
         workflow = s.get(Workflow, wid)
         assert workflow.status == "failed"
-        # Both paid attempts count towards the campaign limit and nothing stays reserved.
+        # All paid attempts count towards the campaign limit and nothing stays reserved.
         spent = s.scalar(select(func.sum(CostEntry.amount)))
         campaign = s.scalar(select(BudgetAccount).where(BudgetAccount.key.like("campaign:%")))
         assert workflow.spent_usd == campaign.spent_usd == spent > 0 and campaign.held_usd == 0
         assert campaign.limit_usd == Decimal("0.25")
-        assert s.scalar(select(func.count()).select_from(CostEntry)) == 2
+        assert s.scalar(select(func.count()).select_from(CostEntry)) == 4
         assert not s.scalar(select(BudgetReservation).where(BudgetReservation.status == "held"))
 
 

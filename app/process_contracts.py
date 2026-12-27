@@ -33,7 +33,8 @@ Host process policy v6. It overrides conflicting role instructions about plannin
 delegation, peer messages, reconciliation rounds and blockers for missing market data.
 The host runs one fixed process: niche candidates, free source collection, niche comparison,
 financial scenario, independent Manager and Reviewer assessments, product order, product,
-Quality check with bounded corrections, final Manager acceptance. You do exactly the one step
+Quality check with bounded corrections, final Manager acceptance, and one Learning review
+of the finished campaign checked by the Reviewer. You do exactly the one step
 described in coordination.goal. You cannot add tasks, message peers or request another round.
 The goal of the process is a private prototype. The owner alone decides on publication,
 spending and system changes, so a prototype needs no proof that somebody will pay.

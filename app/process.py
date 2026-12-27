@@ -29,6 +29,7 @@ from app.models import (
     Job,
     ResearchPortfolio,
     Run,
+    SharedExperience,
     TaskDependency,
     TeamTask,
     Workflow,
@@ -48,6 +49,7 @@ UNFINISHED = {"product_revision_limit", "visual_review_not_available"}
 # Host bookkeeping that would only cost tokens in an agent's input.
 INTERNAL_BRIEF = {
     "candidates",
+    "closing",
     "economics",
     "execution_blocker",
     "experiment_plan",
@@ -183,6 +185,27 @@ LEARNING_REVIEW = Stage(
     3,
     after=("performance", "learning"),
 )
+# After its result is decided, every autonomous campaign ends with one lesson about itself.
+CAMPAIGN_LESSON = replace(
+    LEARNING,
+    goal="Review the one finished campaign in learning_analysis.campaign_reviews. Say what went "
+    "well, what went wrong or was wasted, and why, citing its source jobs. Propose at most two "
+    "concrete, measurable changes for the next campaign, or none when the facts do not support "
+    "one. There are no sales yet, so conclude only about the work itself, never about demand.",
+    phase="initial_learning",
+    after=(),
+)
+CAMPAIGN_LESSON_REVIEW = replace(
+    LEARNING_REVIEW,
+    goal="Independently check the proposed lessons in learning against learning.campaign_report. "
+    "Return proceed only when the recorded facts support them. The owner alone activates a "
+    "change; the finished campaign result is not under review.",
+    phase="learning_review",
+    after=("learning",),
+)
+CLOSING_PHASES = {CAMPAIGN_LESSON.phase, CAMPAIGN_LESSON_REVIEW.phase}
+# Nothing more may be spent, or reasoned about, after these endings.
+NO_LESSON = {"workflow_deadline", "workflow_cost_uncertain", "workflow_budget_exceeded"}
 
 
 class Outcome(Exception):
@@ -589,6 +612,24 @@ def build_context(session, workflow, task):
         )
         if task.kind == "learning":
             context["feedback"] = brief["feedback"]
+        return fitting(session, task, context)
+
+    if task.phase in CLOSING_PHASES:
+        context["brief"] = {
+            key: brief[key]
+            for key in ("title", "objective", "purpose", "learning_report_ids", "integration_test")
+            if key in brief
+        }
+        if task.phase == "learning_review":
+            row = session.get(SharedExperience, uuid.UUID(brief["learning_report_ids"][0]))
+            context.update(
+                learning={
+                    **results["learning"],
+                    "campaign_report": row.content["campaign_review"],
+                },
+                sources=[],
+                scope="Independent evaluation of proposed changes",
+            )
         return fitting(session, task, context)
 
     context["niches"] = [item["niche"] for item in brief.get("candidates", [])] or brief["niches"]
@@ -1215,6 +1256,7 @@ def settle(session, workflow, settings):
     from app.campaign_policy import autonomous_policy
     from app.workflow_controls import repairable_response, retry
 
+    closing = "closing" in workflow.brief
     for task in tasks_for(session, workflow):
         if not task.job_id or task.processed:
             continue
@@ -1224,17 +1266,27 @@ def settle(session, workflow, settings):
                 with session.begin_nested():
                     accept_result(session, workflow, task, job)
             except DomainError as exc:
-                if not reject_answer(session, workflow, task, job, exc):
+                if closing and task.phase not in CLOSING_PHASES:
+                    task.status, task.processed = "failed", True
+                elif not reject_answer(session, workflow, task, job, exc):
                     finish(session, workflow, "failed", exc.code)
                     return False
         if job.status != "failed":
             continue
-        redesign = correctable_design(session, workflow, task, job)
+        # A step that was still running when the result was decided is only recorded.
+        leftover = closing and task.phase not in CLOSING_PHASES
+        redesign = leftover or correctable_design(session, workflow, task, job)
         if not redesign and repairable_response(autonomous_policy(session, workflow), task, job):
             if any(row.status == "running" for row in workflow_jobs(session, workflow)):
                 return False
-            with session.begin_nested():
-                retry(session, workflow, job, settings, automatic=True)
+            try:
+                with session.begin_nested():
+                    retry(session, workflow, job, settings, automatic=True)
+            except DomainError as exc:
+                if not closing:
+                    raise
+                finish(session, workflow, "failed", exc.code)
+                return False
             continue
         task.status, task.processed = "failed", True
         remember(
@@ -1260,7 +1312,30 @@ def settle(session, workflow, settings):
 
 
 def finish(session, workflow, status, code=None):
+    """End the campaign. The decided result is kept while Learning still reviews it."""
+    closing = workflow.brief.get("closing")
+    if closing:
+        if code:
+            audit(
+                session,
+                "learning.campaign_lesson_incomplete",
+                workflow.id,
+                actor="worker",
+                details={"code": code},
+            )
+        status, code = closing["status"], closing["code"]
+        workflow.brief = {key: value for key, value in workflow.brief.items() if key != "closing"}
+        for task in tasks_for(session, workflow):
+            if task.phase in CLOSING_PHASES and task.status == "pending":
+                task.status, task.processed = "failed", True
+    elif lesson_possible(session, workflow, code):
+        workflow.brief = {**workflow.brief, "closing": {"status": status, "code": code}}
+        return
     workflow.status, workflow.error_code = status, code[:64] if code else None
+    if closing:
+        from app.learning_analysis import settle_report
+
+        settle_report(session, workflow)
     simulation = workflow.provider == "mock"
     if status == "completed":
         remember(
@@ -1288,6 +1363,46 @@ def finish(session, workflow, status, code=None):
     )
 
 
+def lesson_possible(session, workflow, code):
+    """Only inside the owner's autonomous grant and what is left of its limits."""
+    from app.campaign_policy import autonomous_policy
+
+    if workflow.brief.get("purpose") == "strategy" or code in NO_LESSON:
+        return False
+    if any(task.phase in CLOSING_PHASES for task in tasks_for(session, workflow)):
+        return False
+    jobs = workflow_jobs(session, workflow)
+    if not jobs or len(jobs) + 2 > workflow.max_steps:
+        return False
+    if workflow.provider != "mock" and not remaining_cost(session, workflow):
+        return False
+    try:
+        return bool(autonomous_policy(session, workflow))
+    except DomainError:
+        return False
+
+
+def close(session, workflow, settings):
+    """Learning, then its independent review. Any failure here leaves the result untouched."""
+    from app.learning_analysis import record_campaign
+
+    done = results_for(session, tasks_for(session, workflow))
+    if "learning_review" in done:
+        finish(session, workflow, "completed")
+        return
+    try:
+        with session.begin_nested():
+            if "learning" in done:
+                stage = CAMPAIGN_LESSON_REVIEW
+            else:
+                stage, ending = CAMPAIGN_LESSON, workflow.brief["closing"]
+                report_id = record_campaign(session, workflow, ending["status"], ending["code"])
+                workflow.brief = {**workflow.brief, "learning_report_ids": [str(report_id)]}
+            admit(session, workflow, create_task(session, workflow, stage), settings)
+    except DomainError as exc:
+        finish(session, workflow, "failed", exc.code)
+
+
 # --- one controller tick ------------------------------------------------------------------
 
 
@@ -1298,6 +1413,9 @@ def advance(session, workflow, settings):
     if not settle(session, workflow, settings):
         return
     if over_budget(session, workflow):
+        return
+    if "closing" in workflow.brief:
+        close(session, workflow, settings)
         return
     prepare_search(session, workflow)
     if niche_search.step(session, workflow):
@@ -1369,6 +1487,10 @@ def expected_steps(workflow, tasks):
             planned |= {"product", "quality", "acceptance"}
             if not brief.get("generation"):
                 planned.add("order")
+        if "closing" in brief or (
+            brief.get("autonomous") and workflow.status in {"running", "paused"}
+        ):
+            planned |= {"learning", "learning_review"}
     revised = max((task.revision for task in tasks), default=0)
     keys = {task.key for task in tasks} | planned
     if revised and "acceptance" not in {task.key for task in tasks}:

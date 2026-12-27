@@ -303,8 +303,24 @@ def test_autonomous_recovery_is_bounded_and_never_retries_uncertain_cost(
     )
     advance_workflows(factory, settings)
     with factory() as s:
+        w = s.get(Workflow, wid)
+        assert w.brief["closing"]["status"] == "failed" and w.status == "running"
+        assert s.get(Job, second.job_id).status == "failed"
+    # The lesson about the failure gets no better treatment: one repair, then the result stands.
+    for _ in range(2):
+        advance_workflows(factory, settings)
+        lesson = claim_job(factory, "recovery-fixture", settings=settings)
+        assert lesson.snapshot["stage"] == "learning"
+        finish_job(
+            factory,
+            lesson,
+            {"status": "failed", "error_code": "invalid_structured_output", "usage": {}},
+        )
+    advance_workflows(factory, settings)
+    with factory() as s:
+        assert s.get(Workflow, wid).error_code == "task_failed:invalid_structured_output"
         assert s.get(Workflow, wid).status == "failed"
-        assert s.scalar(select(func.count()).select_from(Job)) == 2
+        assert s.scalar(select(func.count()).select_from(Job)) == 4
         assert s.scalar(select(func.count()).select_from(Approval)) == 0
         from app.workflow_controls import retry_guard
 
@@ -395,7 +411,7 @@ def test_all_nine_roles_across_campaign_commerce_and_learning(
     with factory.begin() as s:
         w = s.get(Workflow, wid)
         assert w.status == "completed", w.error_code
-        assert len(observed) == 6
+        assert len(observed) == (7 if autonomous else 6)  # Learning needs the whole grant.
         pair = s.scalars(
             select(TeamTask).where(
                 TeamTask.workflow_id == wid, TeamTask.phase == "initial_assessment"
