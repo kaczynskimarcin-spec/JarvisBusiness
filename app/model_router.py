@@ -187,7 +187,10 @@ def choose_route(session, agent, request, prompt, output_schema, *, visual=None,
         input_limit = min(
             route.max_input_tokens, request.max_input_tokens or route.max_input_tokens
         )
-        if size + image_tokens > input_limit:
+        # The byte count stays the money reservation. As a token count it is about four times
+        # too high for JSON and English text, so half of it is still a safe capacity check.
+        tokens = size if route.provider == "mock" else size // 2
+        if tokens + image_tokens > input_limit:
             rejections["input_limit"] += 1
             continue
         input_upper_bound = size + image_tokens

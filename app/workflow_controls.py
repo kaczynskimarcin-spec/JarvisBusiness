@@ -423,6 +423,15 @@ def state(session, workflow, settings):
         else:
             actions.append({"action": "delete", "label": "Usuń kampanię"})
     if workflow.status == "completed":
+        if workflow.brief.get("open_issues"):
+            blockers.append(
+                {
+                    "code": "product_has_open_issues",
+                    "title": "Kampania zakończona. Ostatnia wersja produktu ma jeszcze uwagi.",
+                    "solution": "Wykorzystano limit poprawek. Uwagi: "
+                    + " | ".join(workflow.brief["open_issues"]),
+                }
+            )
         return {
             "actions": actions,
             "blockers": blockers,

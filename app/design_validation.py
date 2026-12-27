@@ -190,6 +190,17 @@ def check_sheet_case(sheet, case):
     input_keys = {column.key for column in sheet.columns if column.kind == "number"}
     if set(values) - input_keys:
         return False
+    values = sheet_values(sheet, values)
+    calculated = {column.key for column in sheet.columns if column.kind == "calculated"}
+    return all(
+        item.key in calculated
+        and values.get(item.key) == (Decimal(str(item.value)) if item.value is not None else None)
+        for item in case.expected
+    )
+
+
+def sheet_values(sheet, inputs):
+    values = dict(inputs)
     for column in sheet.columns:
         if column.kind != "calculated":
             continue
@@ -204,9 +215,4 @@ def check_sheet_case(sheet, case):
                 "divide": lambda left=left, right=right: left / right,
             }[column.operation]()
             values[column.key] = result.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
-    calculated = {column.key for column in sheet.columns if column.kind == "calculated"}
-    return all(
-        item.key in calculated
-        and values.get(item.key) == (Decimal(str(item.value)) if item.value is not None else None)
-        for item in case.expected
-    )
+    return values

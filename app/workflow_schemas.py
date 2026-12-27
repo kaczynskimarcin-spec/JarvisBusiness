@@ -28,7 +28,7 @@ class WorkflowCreate(StrictModel):
     research_mode: Literal["cached", "public_hn"] = "cached"
     purpose: Literal["experiment", "research", "strategy"] = "experiment"
     generation: ProductSpec | None = None
-    max_revision_rounds: int = Field(default=2, ge=0, le=3)
+    max_revision_rounds: int = Field(default=3, ge=0, le=3)
     # Accepted from existing clients and saved lessons; the fixed process does not use them.
     orchestration: Literal["adaptive", "legacy"] = "adaptive"
     max_conflict_rounds: int = Field(default=3, ge=1, le=3)

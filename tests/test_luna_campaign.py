@@ -7,6 +7,7 @@ from decimal import Decimal
 
 import httpx2
 import pytest
+from fastapi.testclient import TestClient
 from pydantic import SecretStr
 from sqlalchemy import func, select
 
@@ -14,8 +15,10 @@ from app.agent_schemas import Decision, evidence_bound_schema
 from app.approvals import decide
 from app.bootstrap import seed
 from app.capabilities import load_config
+from app.errors import DomainError
 from app.execution import dispatch
 from app.learning_analysis import capture_terminal_campaigns
+from app.main import create_app
 from app.mock_agents import execute
 from app.models import (
     Agent,
@@ -36,11 +39,12 @@ from app.models import (
 from app.openai_provider import OpenAIProvider
 from app.product_engine import prepare_product
 from app.product_response import response_contract
+from app.products import acceptance_digest
 from app.queue import claim_job, finish_job
 from app.response_binding import lesson_sources
 from app.role_contracts import CONTRACTS
 from app.team_memory import experiences
-from app.workflow_controls import resume_guard
+from app.workflow_controls import resume_guard, state
 from app.workflow_schemas import WorkflowCreate
 from app.workflows import advance_workflows, create_workflow, refresh_costs
 
@@ -78,7 +82,9 @@ def live(settings, budget="0.5"):
     )
 
 
-def start(factory, settings, *, cost="0.25", niches=(), generation=None, purpose="experiment"):
+def start(
+    factory, settings, *, cost="0.25", niches=(), generation=None, purpose="experiment", steps=16
+):
     with factory.begin() as s:
         seed(s)
         for agent in s.scalars(select(Agent)):
@@ -97,7 +103,7 @@ def start(factory, settings, *, cost="0.25", niches=(), generation=None, purpose
                 niches=list(niches),
                 provider="openai",
                 max_cost_usd=Decimal(cost),
-                max_steps=16,
+                max_steps=steps,
                 autonomous=True,
                 start_paused=True,
                 purpose=purpose,
@@ -281,6 +287,27 @@ class Luna:
         if stage in self.changes:
             value.update(self.changes[stage](context))
         return contract.model_validate(value).model_dump_json(), "completed"
+
+
+def faulty(context, issue, verdict="fail"):
+    """Quality points at one criterion of the order; the rest passes on the stored files."""
+    contract = context["product"]["review_contract"]
+    refs = [ref for ref in contract["evidence"] if ref.startswith(("file:", "design:"))][:4]
+    refs += [ref for ref in contract["evidence"] if ref.startswith("measurement:")][:2]
+    return {
+        "verdict": "fail",
+        "issues": [issue],
+        "requirement_reviews": [
+            {
+                "criterion_id": item["id"],
+                "verdict": verdict if index == 0 else "pass",
+                "evidence_refs": refs,
+                "explanation": "Judged from the stored files only",
+                "correction": "Explain the scale" if index == 0 else "",
+            }
+            for index, item in enumerate(contract["criteria"])
+        ],
+    }
 
 
 def lesson(analysis):
@@ -483,11 +510,13 @@ def test_broken_sources_never_hold_the_campaign(factory, settings, monkeypatch, 
         assert {item["status"] for item in workflow.brief["search"]["log"]} == {status}
 
 
-def test_quality_and_manager_can_each_send_the_product_back(factory, settings, free_sources):
+def test_quality_and_manager_can_each_send_the_product_back(
+    factory, pg_engine, settings, free_sources
+):
     settings = live(settings)
     issue = {"severity": "major", "description": "The scale is not explained"}
     luna = Luna(
-        quality=lambda _: {"verdict": "fail", "issues": [issue]},
+        quality=lambda context: faulty(context, issue),
         **{
             "acceptance-r1": lambda _: {
                 "recommendation": "reject",
@@ -515,6 +544,7 @@ def test_quality_and_manager_can_each_send_the_product_back(factory, settings, f
         assert seen["product-r1"]["feedback"]["issues"][0] == issue
         assert "readable scale" in json.dumps(seen["product-r2"]["feedback"]["final_acceptance"])
         assert s.scalar(select(func.count()).select_from(Artifact)) == 3
+        last = s.scalar(select(Artifact).order_by(Artifact.created_at.desc()).limit(1)).id
         # A real correction outgrew the input limit: it repeated the market material and the
         # same design three times. The order is settled, so only what must change is sent.
         for key in ("product-r1", "product-r2"):
@@ -525,21 +555,102 @@ def test_quality_and_manager_can_each_send_the_product_back(factory, settings, f
         assert not {"sources", "research", "file_checks"} & set(seen["acceptance-r2"])
         assert seen["acceptance-r2"]["quality"]["verdict"] == "pass"
         assert seen["acceptance-r2"]["artifact_qa"]["passed"]
+    # Three versions are one product in the panel: only the newest is listed.
+    with TestClient(create_app(settings, pg_engine)) as client:
+        headers = {"Authorization": "Bearer " + settings.api_token.get_secret_value()}
+        listed = client.get("/v1/products", headers=headers).json()
+        assert [item["id"] for item in listed] == [str(last)]
+        history = client.get(f"/v1/products/{last}/versions", headers=headers).json()
+        assert len(history) == 3
 
 
-def test_corrections_end_at_the_limit(factory, settings, free_sources):
+def test_what_nobody_can_check_is_a_risk_and_not_a_correction(factory, settings, free_sources):
     settings = live(settings)
-    issue = {"severity": "major", "description": "The scale is not explained"}
-    bad = {
-        key: lambda _: {"verdict": "fail", "issues": [issue]}
-        for key in ("quality", "quality-r1", "quality-r2")
-    }
+    doubt = {"severity": "major", "description": "Nobody printed the part or opened it in Excel"}
+    luna = Luna(quality=lambda context: faulty(context, doubt, "unverifiable"))
     wid = start(factory, settings)
-    _, stages = run(factory, settings, wid, Luna(**bad))
+    _, stages = run(factory, settings, wid, luna)
     with factory() as s:
         workflow = s.get(Workflow, wid)
-        assert (workflow.status, workflow.error_code) == ("failed", "product_revision_limit")
-        assert stages[-3:] == ["quality-r2", *LESSON]
+        assert workflow.status == "completed", report(s, workflow)
+        assert "product-r1" not in stages
+        result = next(
+            job.result for job in s.scalars(select(Job)) if job.agent_id == "quality" and job.result
+        )
+        assert (result["agent_verdict"], result["verdict"]) == ("fail", "pass")
+        assert result["product_review"]["unverified_risks"] == ["clear_use"]
+        # The doubt itself stays visible for the Manager's and the owner's decision.
+        assert result["issues"] == [{**doubt, "severity": "minor", "recorded_as": "risk"}]
+        assert doubt["description"] in json.dumps(dict(luna.seen)["acceptance"]["quality"])
+        # A default size that nobody ordered once failed a correct part.
+        assert dict(luna.seen)["quality"]["product"]["dimensions"] is None
+
+
+def test_quality_sees_the_stored_workbook_and_its_calculated_rows():
+    from types import SimpleNamespace
+
+    from app.dynamic_products import sheet_files
+    from app.product_specs import ProductSpec
+    from app.quality_evidence import file_contents
+
+    columns = [
+        {"key": "hours", "label": "Hours", "kind": "number"},
+        {"key": "rate", "label": "Rate", "kind": "number"},
+        {
+            "key": "amount",
+            "label": "Amount",
+            "kind": "calculated",
+            "operation": "multiply",
+            "operands": ["hours", "rate"],
+        },
+    ]
+    raw = {
+        "template": "declarative-product-v1",
+        "selection": "explicit",
+        "formats": ["xlsx"],
+        "requirements": {"category": "template", "deliverables": ["xlsx"]},
+        "design_brief": {"goal": "Track billable hours", "customer": "Freelancers"},
+        "design": {"rationale": "One table is enough here", "sheet": {"columns": columns}},
+    }
+    spec = ProductSpec.model_validate(raw)
+    files = [
+        SimpleNamespace(name=name, content=content) for name, content in sheet_files(spec).items()
+    ]
+    seen = file_contents(files, spec.model_dump(mode="json"))["workbook.xlsx"]
+    assert seen["sheets"][0]["headers"] == ["Hours", "Rate", "Amount"]
+    assert seen["sheets"][0]["first_row_formulas"]["Amount"].startswith("=IF(")
+    blank, filled = seen["calculated_examples"]
+    assert blank == {"inputs": "blank", "results": {"Amount": "blank"}}
+    assert filled["results"] == {"Amount": "6.0000"}
+    broken = [SimpleNamespace(name="workbook.xlsx", content=b"not a workbook")]
+    assert file_contents(broken, {}) == {"workbook.xlsx": {"unreadable": True}}
+
+
+@pytest.mark.parametrize("decision", ["proceed", "reject"])
+def test_after_three_corrections_the_campaign_ends_with_the_last_version(
+    factory, settings, free_sources, decision
+):
+    settings = live(settings)
+    issue = {"severity": "major", "description": "The scale is not explained"}
+    answers = {
+        key: lambda context: faulty(context, issue)
+        for key in ("quality", "quality-r1", "quality-r2", "quality-r3")
+    }
+    answers["acceptance-r3"] = lambda _: {"recommendation": decision, "reasons": ["No scale"]}
+    wid, luna = start(factory, settings, steps=20), Luna(**answers)
+    _, stages = run(factory, settings, wid, luna)
+    with factory() as s:
+        workflow = s.get(Workflow, wid)
+        assert (workflow.status, workflow.error_code) == ("completed", None), report(s, workflow)
+        assert stages[-4:] == ["quality-r3", "acceptance-r3", *LESSON]
+        assert "product-r4" not in stages
+        # The faults are not hidden: they stay with the result, and publication stays closed.
+        assert workflow.brief["open_issues"][0] == issue["description"]
+        shown = state(s, workflow, settings)["blockers"]
+        assert issue["description"] in shown[0]["solution"]
+        last = s.scalar(select(Artifact).order_by(Artifact.created_at.desc()).limit(1))
+        with pytest.raises(DomainError, match="product_quality_required"):
+            acceptance_digest(s, last)
 
 
 def test_owner_niches_and_recipe_skip_the_steps_they_replace(factory, settings, free_sources):

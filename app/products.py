@@ -8,7 +8,7 @@ from datetime import timedelta
 
 from fastapi import APIRouter, Depends, Header, Response
 from pydantic import Field
-from sqlalchemy import func, select
+from sqlalchemy import String, cast, func, select
 from sqlalchemy.orm import defer
 
 from app.agent_schemas import AgentJobCreate, StrictModel
@@ -186,7 +186,8 @@ def quality_context(session, artifact_id):
         "lineage": lineage(artifact),
         "title": artifact.manifest.get("title", artifact.name),
         "formats": generation.get("formats", ["html"]),
-        "dimensions": generation.get("dimensions"),
+        # Recipe defaults; nobody ordered them for a product with its own design brief.
+        "dimensions": None if generation.get("design_brief") else generation.get("dimensions"),
         "simulation": artifact.manifest.get("simulation"),
         "recipe_version": artifact.manifest.get("recipe_version"),
         "provenance": [str(value)[:150] for value in artifact.manifest.get("provenance", [])[:3]],
@@ -196,7 +197,10 @@ def quality_context(session, artifact_id):
         "usage_instructions": artifact.manifest.get("usage_instructions", ""),
         "experiment": artifact.manifest.get("experiment"),
     }
+    from app.quality_evidence import file_contents
     from app.quality_gate import review_contract
+
+    product["contents"] = file_contents(stored_files(session, artifact_id), generation)
 
     product["review_contract"] = review_contract(product, files)
     return product, summary
@@ -303,6 +307,17 @@ def router(factory, settings, owner):
 
     @api.get("/products")
     def products(deleted: bool = False):
+        """One entry per product: its newest version; older ones are in /versions."""
+        from sqlalchemy.orm import aliased
+
+        newer = aliased(Artifact)
+        superseded = (
+            select(newer.id)
+            .where(
+                newer.manifest["lineage"]["parent_artifact_id"].astext == cast(Artifact.id, String)
+            )
+            .exists()
+        )
         with factory() as s:
             return [
                 product_view(s, a)
@@ -311,7 +326,8 @@ def router(factory, settings, owner):
                     .where(
                         Artifact.manifest["dashboard_deleted_at"].astext.is_not(None)
                         if deleted
-                        else Artifact.manifest["dashboard_deleted_at"].astext.is_(None)
+                        else Artifact.manifest["dashboard_deleted_at"].astext.is_(None),
+                        ~superseded,
                     )
                     .order_by(Artifact.created_at.desc(), Artifact.id.desc())
                     .limit(100)

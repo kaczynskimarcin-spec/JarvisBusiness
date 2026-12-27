@@ -56,6 +56,7 @@ INTERNAL_BRIEF = {
     "experiment_plan_hash",
     "feedback",
     "generation",
+    "open_issues",
     "owner_stopped_at",
     "performance",
     "product_order",
@@ -134,7 +135,9 @@ ORDER = Stage(
     "planning",
     "Write the product order for the Product Creator in product_order: one small, original "
     "product for the selected niche that coordination.production can make. State the goal, the "
-    "customer, the deliverables and 2 to 5 criteria that can be checked from the stored files. "
+    "customer, the deliverables and 2 to 5 criteria. Order only what production.limits allows, "
+    "and make a criterion required only when production.checks can confirm it. Put in "
+    "required_text only labels that will appear in the file itself. "
     "Reduce the risks named by both assessments where possible. Leave the design itself to the "
     "Creator.",
     2,
@@ -155,8 +158,11 @@ QUALITY = Stage(
     "quality",
     "quality",
     "quality",
-    "Check the stored product against its order and every review criterion. Pass it only when the "
-    "evidence shows it; otherwise return concrete corrections for the Creator.",
+    "Check the stored product against its order and every review criterion. product.contents is "
+    "read by the host from the stored files; cite it as evidence. Use fail only for a fault you "
+    "can point to in the evidence and the Creator can correct in the file, and say exactly what "
+    "to change. Use unverifiable for anything nobody here can check, such as opening Excel, "
+    "printing or customer tests; it is recorded as a risk and is never a reason for a correction.",
 )
 ACCEPTANCE = Stage(
     "acceptance",
@@ -168,6 +174,11 @@ ACCEPTANCE = Stage(
     "publication decision, not a reason to reject.",
     3,
     "acceptance",
+)
+LAST_VERSION = (
+    "All corrections are used and Quality still reports faults. Judge the last version as it is: "
+    "return proceed when it is a useful private result despite them, otherwise reject. Name every "
+    "unresolved fault in risks. The campaign ends either way; the owner decides what happens next."
 )
 PERFORMANCE = Stage(
     "performance",
@@ -218,8 +229,8 @@ NO_LESSON = {"workflow_deadline", "workflow_cost_uncertain", "workflow_budget_ex
 class Outcome(Exception):
     """The process has a final result; `code` is None when it completed."""
 
-    def __init__(self, code=None):
-        self.code = code
+    def __init__(self, code=None, open_issues=()):
+        self.code, self.open_issues = code, list(open_issues)
 
 
 # --- the workflow -------------------------------------------------------------------------
@@ -271,21 +282,29 @@ def next_stages(brief, tasks, results):
 
 
 def product_stages(brief, tasks, results, ordered):
-    """Make, check, correct within the limit, then accept."""
+    """Make, check, correct within the limit, then accept the last version as it is."""
+    from app.quality_gate import quality_passed
+
     products = [task for task in tasks if task.kind == "creation"]
     if not products:
         return [replace(PRODUCT, after=ordered)]
     latest = max(products, key=lambda task: task.revision)
-    revision, suffix = latest.revision, f"-r{latest.revision}" if latest.revision else ""
+    used, limit = latest.revision, revision_limit(brief)
     if latest.status == "failed":
         # Only a settled design error reaches this point; other failures stop the campaign.
-        return [correction(brief, revision, (latest.key,), {"design_failure_of": str(latest.id)})]
+        if used < limit:
+            return [correction(used, (latest.key,), {"design_failure_of": str(latest.id)})]
+        made = [task for task in products if task.status == "succeeded"]
+        if not made:
+            raise Outcome("product_revision_limit")
+        latest = max(made, key=lambda task: task.revision)
+    suffix = f"-r{latest.revision}" if latest.revision else ""
     quality = results.get("quality" + suffix)
     if quality is None:
-        return [replace(QUALITY, key="quality" + suffix, after=(latest.key,), revision=revision)]
-    checked = (latest.key, "quality" + suffix)
-    from app.quality_gate import quality_passed
-
+        return [
+            replace(QUALITY, key="quality" + suffix, after=(latest.key,), revision=latest.revision)
+        ]
+    checked, goal = (latest.key, "quality" + suffix), ACCEPTANCE.goal
     if not quality_passed(quality):
         visual = quality.get("visual_review", {})
         if (
@@ -294,29 +313,47 @@ def product_stages(brief, tasks, results, ordered):
             and visual.get("images")
         ):
             raise Outcome("visual_review_not_available")
-        return [correction(brief, revision, checked)]
+        if used < limit:
+            return [correction(used, checked)]
+        goal = LAST_VERSION
     acceptance = results.get("acceptance" + suffix)
     if acceptance is None:
         return [
-            replace(ACCEPTANCE, key="acceptance" + suffix, after=checked, revision=revision),
+            replace(
+                ACCEPTANCE,
+                key="acceptance" + suffix,
+                goal=goal,
+                after=checked,
+                revision=latest.revision,
+            )
         ]
     blocker = hard_blocker(acceptance)
     if blocker:
         raise Outcome("blocked_" + blocker)
+    if acceptance.get("recommendation") == "reject" and used < limit:
+        return [correction(used, (*checked, "acceptance" + suffix))]
+    raise Outcome(open_issues=open_issues(quality, acceptance))
+
+
+def open_issues(quality, acceptance):
+    """What the last version still lacks when the corrections are used up."""
+    from app.quality_gate import quality_passed
+
+    found = []
+    if not quality_passed(quality):
+        found += [item["description"] for item in quality.get("issues") or []]
     if acceptance.get("recommendation") == "reject":
-        return [correction(brief, revision, (*checked, "acceptance" + suffix))]
-    raise Outcome()
+        found += acceptance.get("reasons") or ["The Manager did not accept the last version"]
+    return [text[:300] for text in found[:5]]
 
 
 def revision_limit(brief):
-    spec = brief.get("generation") or brief.get("product_order") or {}
-    own = (spec.get("design_brief") or {}).get("max_revision_rounds", 3)
-    return min(brief.get("max_revision_rounds", 2), own)
+    limit = brief.get("max_revision_rounds", 2)
+    own = (brief.get("generation") or {}).get("design_brief") or {}  # The owner's own recipe.
+    return min(limit, own.get("max_revision_rounds", limit))
 
 
-def correction(brief, revision, after, extra=None):
-    if revision >= revision_limit(brief):
-        raise Outcome("product_revision_limit")
+def correction(revision, after, extra=None):
     return replace(
         PRODUCT,
         key=f"product-r{revision + 1}",
@@ -541,7 +578,14 @@ def producible():
         "deliverables": outputs,
         "categories": [key for key, value in DEFAULT_DELIVERABLE.items() if value in outputs],
         "limits": "Bounded solids, spreadsheets, simple drawings, text documents and inactive "
-        "n8n drafts; no photography, custom code or external services",
+        "n8n drafts; no photography, custom code or external services. A spreadsheet is exactly "
+        "one sheet: up to 12 labelled columns and equal rows, where a calculated column adds, "
+        "subtracts, multiplies or divides two earlier columns of the same row. It has no totals, "
+        "second sheet, instructions text, dropdowns or conditional formats. A solid and its "
+        "source carry no text or labels; notes belong in the product description",
+        "checks": "The host reads the stored files: sheet names, headers, formulas and one blank "
+        "and one filled example row; text of documents and drawings; size, volume and "
+        "watertightness of solids. Nobody prints, opens Excel or tests with customers",
     }
 
 
@@ -1484,6 +1528,8 @@ def advance(session, workflow, settings):
             with session.begin_nested():
                 admit(session, workflow, task, settings)
     except Outcome as outcome:
+        if outcome.open_issues:
+            workflow.brief = {**workflow.brief, "open_issues": outcome.open_issues}
         status = "failed" if outcome.code in UNFINISHED else "stopped"
         finish(session, workflow, status if outcome.code else "completed", outcome.code)
     except DomainError as exc:

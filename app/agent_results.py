@@ -143,13 +143,19 @@ def persist_result(session, job, outcome):
         from app.visual_quality import record_visual
 
         record_visual(result, outcome, snapshot)
-        from app.quality_gate import quality_passed, record_product_review
+        from app.quality_gate import (
+            private_prototype_verdict,
+            quality_passed,
+            record_product_review,
+        )
 
         if context.get("artifact_id"):
             from app.products import quality_context
 
             product, _ = quality_context(session, uuid.UUID(context["artifact_id"]))
             record_product_review(result, product)
+            if snapshot.get("team_task_id"):
+                private_prototype_verdict(result)
 
         if not quality_passed(result):
             result["verdict"] = "fail"

@@ -60,7 +60,40 @@ def review_contract(product, files):
         for key, value in item.get("details", {}).items():
             if key in {"dimensions_mm", "volume_mm3", "reference_cases_checked"}:
                 evidence[f"measurement:{name}:{key}"] = value
+    # The contents themselves are in product.contents; this only makes them citable.
+    for name in product.get("contents") or {}:
+        evidence[f"content:{name}"] = "product.contents"
     return {"criteria": criteria, "evidence": evidence}
+
+
+def private_prototype_verdict(result):
+    """A campaign product goes back only for a demonstrated fault the Creator can correct.
+
+    What nobody here can check is a risk for the owner, like missing proof of payment.
+    """
+    review = result.get("product_review") or {}
+    visual = result.get("visual_review") or {}
+    if (
+        not review.get("criteria")
+        or review.get("citation_error")
+        or not result["file_checks"].get("passed")
+        or (visual.get("required") and not visual.get("passed"))
+        or any(issue["severity"] == "critical" for issue in result["issues"])
+        or any(
+            row["required"] and (row["verdict"] == "fail" or not row["reviewed"])
+            for row in review["criteria"]
+        )
+    ):
+        return
+    unverified = [row["id"] for row in review["criteria"] if row["verdict"] == "unverifiable"]
+    result["agent_verdict"], result["verdict"] = result["verdict"], "pass"
+    result["issues"] = [
+        {**issue, "severity": "minor", "recorded_as": "risk"}
+        if issue["severity"] == "major"
+        else issue
+        for issue in result["issues"]
+    ]
+    result["product_review"] = {**review, "passed": True, "unverified_risks": unverified}
 
 
 def record_product_review(result, product):
@@ -90,7 +123,7 @@ def record_product_review(result, product):
                 and any(ref.startswith("file:") for ref in refs)
             )
         elif method in {"measurement", "file_check"}:
-            prefix = "measurement:" if method == "measurement" else "file:"
+            prefix = "measurement:" if method == "measurement" else ("file:", "content:")
             supported = supported and any(ref.startswith(prefix) for ref in refs)
         elif method == "visual":
             supported = result.get("visual_review", {}).get("passed", False)
@@ -118,6 +151,7 @@ def record_product_review(result, product):
             {
                 **criterion,
                 "verdict": verdict,
+                "reviewed": bool(row) and criterion["id"] not in duplicate,
                 "explanation": row.get("explanation", "Required evaluation not supplied"),
                 "correction": row.get("correction", ""),
                 "evidence_refs": refs,
