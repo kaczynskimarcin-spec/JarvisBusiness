@@ -38,7 +38,7 @@ Uruchomienie trybu z prawdziwym AI samo niczego nie wydaje: każda kampania wyma
 | `requirements/`, `docker/` | Zależności i start bazy |
 | `docs/` | Dokumentacja |
 
-Foldery `artifacts/`, `.venv/`, `.tools/` i `.env` są tylko lokalne, nie trafiają na GitHub.
+`artifacts/` (kopie bazy), `.venv/` i `.env` są tylko lokalne, nie trafiają na GitHub.
 
 ## Dokumentacja
 
