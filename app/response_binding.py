@@ -4,8 +4,6 @@ Every rule here mirrors a host check that runs after the paid call. The checks s
 the schema only stops a strict response from choosing something the host would then reject.
 """
 
-import copy
-
 NULL = {"type": "null"}
 
 
@@ -30,16 +28,6 @@ def limit_items(array, values):
         array["maxItems"] = 0
 
 
-def share(defs, name, *varying):
-    """Variants of one shape refer to its common fields once, which keeps the schema small."""
-    properties = defs[name]["properties"]
-    for field, value in properties.items():
-        if field not in varying and "$ref" not in value:
-            defs[f"{name}_{field}"] = value
-            properties[field] = {"$ref": f"#/$defs/{name}_{field}"}
-    return defs[name]
-
-
 def bind_response(schema, context):
     defs = schema.get("$defs", {})
     coordination = context.get("coordination") or {}
@@ -48,7 +36,7 @@ def bind_response(schema, context):
         bind_unavailable_vision(defs)
     if "review_contract" in (context.get("product") or {}):
         bind_quality(schema, defs, context)
-    if (context.get("learning_analysis") or {}).get("improvement_targets"):
+    if (context.get("learning_analysis") or {}).get("lesson_recipients"):
         bind_learning(defs, context["learning_analysis"])
     prune(schema)
 
@@ -137,66 +125,22 @@ def bind_quality(schema, defs, context):
 def lesson_sources(analysis):
     """The only job references a lesson may cite; shared with the host check."""
     found = {item["id"] for item in analysis.get("source_jobs", [])}
-    found.update(item["job_id"] for item in analysis.get("business", []))
     found.update(
         item["job_id"] for item in analysis.get("production", {}).get("recent_versions", [])
     )
-    for group in analysis.get("model_observations", {}).get("groups", []):
-        found.update(group.get("source_job_ids", []))
     for report in analysis.get("campaign_reviews", []):
         found.update(item["id"] for item in report.get("source_jobs", []))
     return found
 
 
 def bind_learning(defs, analysis):
-    from app.learning_contracts import SETTING_KEYS
-
-    targets = analysis["improvement_targets"]
-    agents = targets.get("instructions", {})
-    improvement, lesson = fields(defs, "Improvement"), defs.get("Lesson")
-    if improvement and agents:
-        improvement["agent_id"] = choice(agents)
-    plan = defs.get("ImprovementPlan")
-    if not lesson or not plan:
+    lesson, sources = fields(defs, "Lesson"), lesson_sources(analysis)
+    if not lesson:
         return
-    sources = lesson_sources(analysis)
-    limit_items(lesson["properties"]["target_agents"], set(agents))
-    lesson["properties"]["source_job_ids"]["items"] = {"$ref": "#/$defs/LessonSource"}
-    share(defs, "Lesson", "scope", "proposal_index", "change")
-    share(defs, "ImprovementPlan", "scope", "target", "baseline_version", "settings")
-    share(defs, "ProposedSetting", "key")
-    variants = []
-    for scope, keys in SETTING_KEYS.items():
-        baseline = set(agents.values()) if scope == "instructions" else {targets.get(scope)}
-        baseline.discard(None)
-        proposal = copy.deepcopy(plan)
-        change = proposal["properties"]
-        change["scope"] = choice({scope})
-        change["settings"]["maxItems"] = len(keys)
-        if baseline:
-            change["baseline_version"] = choice(baseline)
-        if scope == "instructions" and agents:
-            change["target"] = choice(agents)
-        setting = copy.deepcopy(defs["ProposedSetting"])
-        setting["properties"]["key"] = choice(keys)
-        change["settings"]["items"] = {"$ref": f"#/$defs/Setting_{scope}"}
-        variant = copy.deepcopy(lesson)
-        row = variant["properties"]
-        row["scope"] = choice({scope})
-        reference = {"$ref": f"#/$defs/Plan_{scope}"}
-        required = scope in {"instructions", "routing", "tools"}
-        if required and not baseline:
-            continue
-        row["change"] = (
-            reference if required else {"anyOf": [reference, NULL]} if baseline else dict(NULL)
-        )
-        if scope == "instructions":
-            row["proposal_index"] = {"type": "integer", "minimum": 0, "maximum": 2}
-        defs[f"Plan_{scope}"], defs[f"Setting_{scope}"] = proposal, setting
-        variants.append(variant)
-    # Providers bound the total enum size; a shorter list only narrows the choice.
-    defs["LessonSource"] = choice(sorted(sources)[:200]) if sources else {"type": "string"}
-    defs["Lesson"] = {"anyOf": variants}
+    limit_items(lesson["target_agents"], set(analysis["lesson_recipients"]))
+    if sources:
+        # Providers bound the total enum size; a shorter list only narrows the choice.
+        lesson["source_job_ids"]["items"] = choice(sorted(sources)[:200])
 
 
 def bind_lessons_without_sources(schema, analysis):

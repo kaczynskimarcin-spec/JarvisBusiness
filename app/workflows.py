@@ -12,9 +12,7 @@ from app.research import normalize
 
 
 def create_workflow(session, request, key):
-    excluded = (
-        {"change_version_id", "change_variant"} if request.change_version_id is None else set()
-    )
+    excluded = set()
     if not request.start_paused:
         excluded.add("start_paused")
     if not request.objective:
@@ -44,14 +42,6 @@ def create_workflow(session, request, key):
     from app.capabilities import fingerprint, load_config
 
     brief["strategy_version"] = fingerprint(load_config("business_strategy.json"))
-    from app.learning_changes import bundle
-
-    changes = bundle(session, "manager", request.change_version_id, request.change_variant)
-    process = changes.get("process")
-    if process:
-        for field, value in process["patch"].items():
-            brief[field] = min(brief[field], value)
-        brief["change_versions"] = {"process": process}
     brief["niches"] = list(dict.fromkeys(normalize(value)[:128] for value in request.niches))
     if not all(brief["niches"]):
         raise DomainError("empty_niche", 422)

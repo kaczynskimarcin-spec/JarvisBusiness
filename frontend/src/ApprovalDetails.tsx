@@ -45,7 +45,6 @@ export function useApprovalContext(
       }
       if (p.agent_id && /^[a-z][a-z0-9_.-]*$/.test(p.agent_id) && p.prompt_id)
         add(`agents/${p.agent_id}/prompts`, "prompts");
-      if (uuid(p.change_id)) add("learning/changes", "changes");
       if (uuid(p.lesson_id)) {
         add("learning/lessons?simulation=false&limit=100", "lessons");
         add("learning/lessons?simulation=true&limit=100", "lessons");

@@ -170,12 +170,6 @@ def test_real_mock_workflow_emits_transactional_handoffs_without_anchoring(facto
         assert data["independent_first_inputs_equal"] is True
         assert data["selected_workflow"]["completed_stages"] == 8
         assert data["selected_workflow"]["total_stages"] == 8
-        assert (
-            data["campaign"]["screened"]
-            == data["campaign"]["analyzed"]
-            == data["campaign"]["products"]
-            == 0
-        )
         assert data["metrics"]["spent_usd"] == "0E-8"
         assert data["agents"][0]["usage"].get("openai") is None
         assert all(

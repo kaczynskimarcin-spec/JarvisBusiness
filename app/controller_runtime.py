@@ -44,10 +44,6 @@ def advance_controller(name, factory, settings):
         from app.commerce_coordination import advance_commerce
 
         advance_commerce(factory, settings)
-    elif name == "evaluations":
-        from app.evaluations import advance_evaluations
-
-        advance_evaluations(factory, settings)
     elif name == "commerce_feedback":
         from app.commerce_feedback import advance_feedback
 
@@ -70,7 +66,6 @@ def advance_controllers(factory, settings):
         "commerce",
         "commerce_feedback",
         "campaign_learning",
-        "evaluations",
         "recovery",
     ):
         run_controller(name, lambda current=name: advance_controller(current, factory, settings))

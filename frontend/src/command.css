@@ -634,47 +634,6 @@ tbody tr:hover {
   background: transparent;
   border-color: transparent;
 }
-.campaign-strip {
-  display: grid;
-  grid-template-columns: 1fr 1.4fr;
-  gap: 15px 40px;
-  align-items: center;
-}
-.campaign-strip h2 {
-  font-size: 19px;
-}
-.campaign-strip p {
-  font-size: 10px;
-  color: #8da0b9;
-  margin: 9px 0 0;
-}
-.campaign-strip > small {
-  grid-column: 1/-1;
-  font-size: 9px;
-  color: #6e849f;
-}
-.campaign-stages {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 25px;
-}
-.campaign-stages > div > span {
-  font-size: 10px;
-  color: #9aabc2;
-}
-.campaign-stages strong {
-  display: block;
-  font-size: 26px;
-  margin: 8px 0;
-  color: #dce9f4;
-  font-weight: 600;
-  letter-spacing: -1px;
-}
-.campaign-stages strong small {
-  font-size: 13px;
-  font-weight: 400;
-  color: #647e9c;
-}
 progress {
   appearance: none;
   display: block;
@@ -876,8 +835,7 @@ progress::-moz-progress-bar {
 .infrastructure .subtle {
   font-size: 9px;
 }
-.agent-dialog,
-.create-dialog {
+.agent-dialog {
   position: fixed;
   background: #111b29;
   color: #c7d5e8;
@@ -896,8 +854,7 @@ progress::-moz-progress-bar {
   overflow: auto;
   animation: drawer-in 0.18s ease-out;
 }
-.agent-dialog::backdrop,
-.create-dialog::backdrop {
+.agent-dialog::backdrop {
   background: #03070dbb;
   backdrop-filter: blur(4px);
 }
@@ -1054,28 +1011,6 @@ progress::-moz-progress-bar {
   line-height: 1.7;
   font-size: 11px;
 }
-.create-dialog {
-  border-radius: 14px;
-  padding: 30px;
-  width: 460px;
-  max-width: 94vw;
-}
-.create-dialog h2 {
-  font-size: 22px;
-}
-.create-dialog p {
-  font-size: 12px;
-  color: #9aafca;
-  line-height: 1.9;
-}
-.create-dialog label {
-  margin: 25px 0;
-}
-.create-dialog .actions {
-  display: flex;
-  gap: 10px;
-  justify-content: flex-end;
-}
 .cc-loading {
   padding: 55px;
   min-height: 220px;
@@ -1139,9 +1074,6 @@ progress::-moz-progress-bar {
   .cc-events {
     display: block;
   }
-  .campaign-strip {
-    gap: 20px;
-  }
   .collaboration-panel .agent-map {
     min-width: 780px;
   }
@@ -1156,12 +1088,6 @@ progress::-moz-progress-bar {
   }
   .shell > main {
     padding: 24px 20px;
-  }
-  .campaign-strip {
-    grid-template-columns: 1fr;
-  }
-  .campaign-stages {
-    gap: 18px;
   }
   .sync-status small {
     display: none;
@@ -1256,19 +1182,6 @@ progress::-moz-progress-bar {
   .event-footer {
     font-size: 9px;
   }
-  .campaign-strip {
-    padding: 20px 18px;
-    gap: 20px;
-  }
-  .campaign-strip h2 {
-    font-size: 18px;
-  }
-  .campaign-stages strong {
-    font-size: 25px;
-  }
-  .campaign-stages > div > span {
-    font-size: 9px;
-  }
   .decision-pair {
     grid-template-columns: 1fr;
   }
@@ -1316,9 +1229,6 @@ progress::-moz-progress-bar {
   }
   .agent-dialog {
     width: 96vw;
-  }
-  .create-dialog {
-    padding: 25px;
   }
   .drawer-metrics strong {
     font-size: 22px;

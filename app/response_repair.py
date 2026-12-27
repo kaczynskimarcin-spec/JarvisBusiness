@@ -30,19 +30,11 @@ RESULT_HINTS = {
     "jobs listed in that same report.",
     "dynamic_design_required": "Return generation.design with a complete bounded design.",
     "evidence_not_in_input": "Cite only ids listed in sources of this request.",
-    "improvement_baseline_not_in_host_context": "Copy baseline_version for the chosen scope from "
-    "learning_analysis.improvement_targets.",
-    "instruction_baseline_not_in_host_context": "For an instructions change, target must equal "
-    "the agent of the referenced proposal and baseline_version its value in "
-    "learning_analysis.improvement_targets.instructions.",
-    "instruction_candidate_required": "A lesson with scope instructions needs proposal_index of "
-    "the matching item in proposals; otherwise choose another scope.",
     "invalid_structured_output": "Follow the violated rule in "
     "provider_diagnostics.validation_errors at the given location.",
     "lesson_evidence_not_in_host_context": "Cite only job ids supplied in learning_analysis.",
-    "lesson_proposal_not_found": "proposal_index must point to an existing item in proposals.",
     "lesson_recipient_not_in_host_context": "Choose target_agents only from "
-    "learning_analysis.improvement_targets.instructions.",
+    "learning_analysis.lesson_recipients.",
     "openai_incomplete": "The previous answer was cut off at its output limit. Return a much "
     "shorter complete answer: fewer list items and brief texts.",
     "product_concept_technology_unavailable": "Choose a concept whose adapters are available in "

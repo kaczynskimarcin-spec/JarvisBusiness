@@ -162,8 +162,6 @@ class ToolInvocation(StrictModel):
 
 class AgentJobCreate(StrictModel):
     max_input_tokens: int | None = Field(default=None, ge=4096, le=65536)
-    change_version_id: UUID | None = None
-    change_variant: Literal["baseline", "candidate"] = "candidate"
     agent_id: Slug
     text: str = Field(min_length=1, max_length=65536)
     complexity: int = Field(default=1, ge=1, le=3)

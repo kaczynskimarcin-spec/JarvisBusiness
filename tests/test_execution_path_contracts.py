@@ -79,7 +79,6 @@ def test_controller_failure_does_not_skip_other_controllers(monkeypatch, caplog)
         "commerce",
         "commerce_feedback",
         "campaign_learning",
-        "evaluations",
         "recovery",
     ]
     assert "private-payload-marker" not in caplog.text
@@ -147,7 +146,7 @@ def test_all_nine_sdk_output_contracts_and_unknown_input_rejection(role):
         INPUT_CONTRACTS[role].model_validate({"grant_owner_access": True})
 
 
-def test_test_learning_lessons_and_changes_cannot_be_activated_as_real(factory, settings):
+def test_test_learning_lessons_cannot_be_activated_as_real(factory, settings):
     from app.learning_memory import persist_lessons, request_lesson_activation
 
     with factory.begin() as s:
@@ -160,32 +159,13 @@ def test_test_learning_lessons_and_changes_cannot_be_activated_as_real(factory, 
             "route": {**job.execution_snapshot["route"], "provider": "openai"},
             "integration_test": True,
         }
-        plan = {
-            "scope": "strategy",
-            "target": "manager",
-            "baseline_version": "test-baseline",
-            "settings": [{"key": "niche_selection", "value": "Require independent demand sources"}],
-            "metrics": [
-                {
-                    "name": "quality_score",
-                    "direction": "increase",
-                    "target": 1,
-                    "minimum_samples": 3,
-                    "measurement": "Independent source coverage",
-                }
-            ],
-            "evaluation_plan": ["Compare controlled test cohorts"],
-            "rollback_plan": "Restore the previously approved baseline",
-        }
         result = {
-            "proposals": [],
             "lessons": [
                 {
                     "conclusion": "Integration fixtures cannot establish business evidence",
                     "recommendation": "Collect independent real observations before activation",
                     "source_job_ids": [str(job.id)],
                     "scope": "strategy",
-                    "change": plan,
                 }
             ],
         }
@@ -196,14 +176,12 @@ def test_test_learning_lessons_and_changes_cannot_be_activated_as_real(factory, 
             {
                 "learning_analysis": {
                     "source_jobs": [{"id": str(job.id)}],
-                    "improvement_targets": {"strategy": "test-baseline"},
                 }
             },
-            [],
         )
         s.flush()
         rows = s.scalars(select(SharedExperience).where(SharedExperience.job_id == job.id)).all()
-        assert {row.kind for row in rows} == {"lesson", "improvement"}
+        assert {row.kind for row in rows} == {"lesson"}
         assert all(row.simulation and row.content["record_state"] == "simulation" for row in rows)
         lesson = next(row for row in rows if row.kind == "lesson")
         with pytest.raises(DomainError, match="real_independent_lesson_review_required"):

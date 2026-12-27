@@ -137,17 +137,7 @@ class PerformanceOutput(StrictModel):
     uncertainties: list[str]
 
 
-class Improvement(StrictModel):
-    agent_id: str
-    hypothesis: str
-    proposed_instruction: str
-    evaluation_cases: list[str] = Field(min_length=20, max_length=30)
-    expected_benefit: str
-    risks: list[str]
-
-
 class LearningOutput(StrictModel):
-    proposals: list[Improvement] = Field(max_length=3)
     evidence_summary: str
     limitations: list[str]
     lessons: list[Lesson] = Field(default_factory=list, max_length=4)

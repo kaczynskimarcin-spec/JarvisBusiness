@@ -20,7 +20,6 @@ def test_test_profile_forces_one_model_for_every_role_and_phase():
                     role["role"],
                     complexity,
                     phase,
-                    {"preferred_model_profile": "decision"},
                 ) == (["economy"], "economy")
 
 
@@ -37,7 +36,7 @@ def test_test_assignment_does_not_mutate_balanced_baseline():
     routing_policy()
     assert load_config("routing_policy.json")["baseline"] == baseline
     original["active_profile"] = "balanced"
-    assert profile_order(original, "independent_reviewer", 3, "standalone", {}) == (
+    assert profile_order(original, "independent_reviewer", 3, "standalone") == (
         ["decision"],
         "decision",
     )

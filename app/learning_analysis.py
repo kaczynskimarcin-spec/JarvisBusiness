@@ -3,10 +3,9 @@
 import json
 import uuid
 from datetime import timedelta
-from decimal import Decimal
 from pathlib import Path
 
-from sqlalchemy import DateTime, String, cast, func, or_, select
+from sqlalchemy import String, cast, func, or_, select
 from sqlalchemy.dialects.postgresql import aggregate_order_by
 
 from app.models import (
@@ -14,11 +13,9 @@ from app.models import (
     Artifact,
     CostEntry,
     Job,
-    LearningProposal,
     ResearchPortfolio,
     Run,
     SharedExperience,
-    SourceObservation,
     TaskConflict,
     Workflow,
 )
@@ -410,105 +407,9 @@ def pending_campaign_reviews(session, *, simulation, report_ids=()):
     ]
 
 
-def improvement_history(session, *, simulation):
-    rows = session.scalars(
-        select(SharedExperience)
-        .where(
-            SharedExperience.kind == "improvement",
-            SharedExperience.simulation.is_(simulation),
-        )
-        .order_by(SharedExperience.created_at.desc(), SharedExperience.id.desc())
-        .limit(6)
-    ).all()
-    changes = [
-        {
-            "id": str(row.id),
-            "plan": row.content.get("plan"),
-            "active": row.content.get("active", False),
-            "rolled_back": row.content.get("rolled_back", False),
-            "evaluation": {
-                key: row.content.get("evaluation", {}).get(key)
-                for key in (
-                    "passed",
-                    "simulation",
-                    "criteria",
-                    "critical_regression",
-                    "final_review",
-                )
-            },
-        }
-        for row in rows
-    ]
-    prompts = session.scalars(
-        select(LearningProposal)
-        .join(Job, Job.id == LearningProposal.source_job_id)
-        .where(
-            Job.execution_snapshot["route"]["provider"].astext == "mock"
-            if simulation
-            else Job.execution_snapshot["route"]["provider"].astext != "mock"
-        )
-        .order_by(LearningProposal.created_at.desc(), LearningProposal.id.desc())
-        .limit(6)
-    ).all()
-    return changes + [
-        {
-            "id": str(row.id),
-            "scope": "instructions",
-            "agent": row.agent_id,
-            "prompt_id": str(row.prompt_id),
-            "review_verdict": row.review_verdict,
-            "evaluation": {
-                key: row.evaluation.get(key)
-                for key in (
-                    "passed",
-                    "simulation",
-                    "criteria",
-                    "final_review",
-                    "business",
-                    "critical_regression",
-                    "rolled_back",
-                    "criteria_results",
-                    "quality_gain",
-                    "baseline_prompt_id",
-                    "grading",
-                )
-            },
-            "measured_comparison": {
-                "pairs": len(row.evaluation.get("measurements", [])),
-                **{
-                    key: str(
-                        sum(
-                            (
-                                Decimal(str(item[key]))
-                                for item in row.evaluation.get("measurements", [])
-                                if item.get(key) is not None
-                            ),
-                            Decimal(0),
-                        )
-                    )
-                    if row.evaluation.get("measurements")
-                    and all(item.get(key) is not None for item in row.evaluation["measurements"])
-                    else None
-                    for key in (
-                        "baseline_cost_usd",
-                        "candidate_cost_usd",
-                        "baseline_seconds",
-                        "candidate_seconds",
-                    )
-                },
-            },
-        }
-        for row in prompts
-    ]
-
-
 def team_analysis(session, *, simulation=False, days=30, campaign_review_ids=()):
-    from app.capabilities import fingerprint
     from app.commerce_engine import commerce_summary
     from app.commerce_results import sales_metrics
-    from app.learning_changes import scope_hash
-    from app.model_measurements import model_report
-    from app.model_router import policy_fingerprint
     from app.research_engine import research_summary
 
     now = session.scalar(select(func.now()))
@@ -517,7 +418,6 @@ def team_analysis(session, *, simulation=False, days=30, campaign_review_ids=())
         Job.execution_snapshot["integration_test"].as_boolean().is_distinct_from(True),
         Run.started_at >= now - timedelta(days=days),
         Run.finished_at.is_not(None),
-        Job.execution_snapshot["evaluation"].as_boolean().is_distinct_from(True),
         Job.execution_snapshot["team_phase"].astext.is_distinct_from("communication"),
         Run.provider == "mock" if simulation else Run.provider != "mock",
     ]
@@ -568,7 +468,6 @@ def team_analysis(session, *, simulation=False, days=30, campaign_review_ids=())
         .join(Job, Job.id == Run.job_id)
         .where(*criteria, Job.execution_snapshot["role"].astext == "quality")
     ).one()
-    business = business_summary(session, now - timedelta(days=days)) if not simulation else []
     conflicts = session.execute(
         select(TaskConflict.status, func.count(), func.max(TaskConflict.round))
         .join(Workflow, Workflow.id == TaskConflict.workflow_id)
@@ -603,27 +502,18 @@ def team_analysis(session, *, simulation=False, days=30, campaign_review_ids=())
         }
     )
     return {
-        "improvement_targets": {
-            "instructions": {
-                agent.id: str(agent.active_prompt_id)
-                for agent in session.scalars(
-                    select(Agent)
-                    .where(Agent.active_prompt_id.is_not(None))
-                    .order_by(Agent.id)
-                    .limit(50)
-                )
-            },
-            "routing": policy_fingerprint(session),
-            "tools": scope_hash(session, "tools"),
-            "process": scope_hash(session, "process"),
-            "strategy": fingerprint(strategy),
-        },
+        "lesson_recipients": list(
+            session.scalars(
+                select(Agent.id)
+                .where(Agent.active_prompt_id.is_not(None))
+                .order_by(Agent.id)
+                .limit(50)
+            )
+        ),
         "window_days": days,
         "campaign_reviews": pending_campaign_reviews(
             session, simulation=simulation, report_ids=campaign_review_ids
         ),
-        "improvement_history": improvement_history(session, simulation=simulation),
-        "model_observations": model_report(session, simulation=simulation, days=days),
         "commerce": commerce,
         "production": production_summary(
             session, simulation=simulation, since=now - timedelta(days=days)
@@ -668,60 +558,14 @@ def team_analysis(session, *, simulation=False, days=30, campaign_review_ids=())
             "id": strategy["id"],
             "version": strategy["version"],
             "priorities": strategy["priority_products"],
-            "funnel": "100 -> 10 -> 3",
         },
         "file_quality": {"passed": quality[0], "failed": quality[1]},
-        "business": business,
         "strategy_status": "observations_only"
-        if business or commerce["sales"]["groups"]
+        if commerce["sales"]["groups"]
         else "insufficient_business_evidence",
-        "limitations": "Job samples and business groups bounded; aggregates include all team runs. "
+        "limitations": "Job samples bounded; aggregates include all team runs. "
         "Owner-attested observations do not establish causal uplift.",
     }
-
-
-def business_summary(session, since):
-    rows = session.scalars(
-        select(SourceObservation)
-        .where(
-            SourceObservation.evidence_type == "owner_sales",
-            SourceObservation.provenance["learning_outcome"]["schema"].astext == "v1",
-            cast(
-                SourceObservation.provenance["learning_outcome"]["period_end"].astext,
-                DateTime(timezone=True),
-            )
-            >= since,
-        )
-        .order_by(SourceObservation.retrieved_at.desc(), SourceObservation.id.desc())
-        .limit(100)
-    ).all()
-    observations = []
-    for row in rows[:6]:
-        data = row.provenance["learning_outcome"]
-        observations.append(
-            {
-                "source_id": str(row.id),
-                **{
-                    key: data[key]
-                    for key in (
-                        "product",
-                        "platform",
-                        "currency",
-                        "variant",
-                        "period_start",
-                        "period_end",
-                        "job_id",
-                        "sales",
-                    )
-                },
-                "observed_net": str(
-                    Decimal(data["revenue"]) - Decimal(data["cost"]) - Decimal(data["refunds"])
-                ),
-                "verification": "owner_attested",
-            }
-        )
-    # Never pool overlapping periods, currencies, variants or independently sampled experiments.
-    return observations
 
 
 def production_summary(session, *, simulation, since):
@@ -730,7 +574,6 @@ def production_summary(session, *, simulation, since):
         Artifact.created_at >= since,
         Artifact.manifest["simulation"].as_boolean().is_(True if simulation else False),
         cohort == "mock" if simulation else cohort != "mock",
-        Job.execution_snapshot["evaluation"].as_boolean().is_distinct_from(True),
     ]
     total, passed = session.execute(
         select(func.count(), func.count().filter(Artifact.qa["passed"].as_boolean().is_(True)))
@@ -762,7 +605,6 @@ def production_summary(session, *, simulation, since):
             Job.execution_snapshot["role"].astext == "product_creator",
             Job.execution_snapshot["integration_test"].as_boolean().is_distinct_from(True),
             cohort == "mock" if simulation else cohort != "mock",
-            Job.execution_snapshot["evaluation"].as_boolean().is_distinct_from(True),
         )
         .group_by(Job.error_code)
         .order_by(func.count().desc())
@@ -798,14 +640,8 @@ def compact_analysis(analysis):
     """Retain totals and error counts while bounding model context separately from API reports."""
     commerce = analysis.get("commerce", {"offers": [], "sales": {"groups": []}})
     return {
-        "improvement_targets": analysis["improvement_targets"],
+        "lesson_recipients": analysis["lesson_recipients"],
         "campaign_reviews": analysis.get("campaign_reviews", []),
-        "improvement_history": analysis.get("improvement_history", []),
-        "model_observations": {
-            **analysis["model_observations"],
-            "groups": analysis["model_observations"]["groups"][:12],
-            "context_groups_omitted": max(0, len(analysis["model_observations"]["groups"]) - 12),
-        },
         "production": {
             **analysis["production"],
             "recent_versions": analysis["production"]["recent_versions"][:3],
@@ -829,7 +665,6 @@ def compact_analysis(analysis):
         "recurring_errors": analysis["recurring_errors"][:3],
         "source_jobs": analysis["source_jobs"][:6],
         "file_quality": analysis["file_quality"],
-        "business": analysis["business"][:2],
         "strategy_status": analysis["strategy_status"],
         "strategy": analysis["strategy"],
         "conflicts": analysis["conflicts"],

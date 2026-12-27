@@ -167,14 +167,6 @@
 .command-shell .event-row time { color: #5c6b85; font-size: 8px; }
 .command-shell .event-footer { flex-wrap: wrap; gap: 9px; padding-top: 13px; border-color: #242b3f; font-size: 8px; color: #5f6e86; }
 .command-shell .event-footer button { color: #a08bcf; font-size: 9px; }
-.command-shell .campaign-strip { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); align-items: center; padding: 22px 24px; gap: 22px; border-color: #38304e; background: linear-gradient(110deg, #151426, #101821); }
-.command-shell .campaign-strip h2 { margin-top: 7px; font-size: 20px; }
-.command-shell .campaign-strip p { color: #7e879f; font-size: 10px; }
-.command-shell .campaign-stages { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 25px; }
-.command-shell .campaign-stages > div > span { font-size: 10px; color: #929cb3; }
-.command-shell .campaign-stages strong { color: #d5c6f4; font-size: 28px; font-weight: 500; }
-.command-shell .campaign-stages strong small { color: #6e658c; font-size: 13px; }
-.command-shell .campaign-strip > small { grid-column: 1 / -1; color: #717e96; font-size: 9px; }
 .command-shell .decision-pair { gap: 12px; }
 .command-shell .decision-pair > article { padding: 17px; background: #0d1320; border: 1px solid #2c3046; border-radius: 9px; }
 .command-shell .decision-pair h3 { font-size: 13px; color: #c9c4e3; }
@@ -184,7 +176,7 @@
 .command-shell .infra-row { border-color: #252b3e; color: #8c99b1; font-size: 11px; }
 .command-shell .infra-state.online { color: #77cdb3; }
 .command-shell .infra-state.online i { background: #77cdb3; }
-.command-shell .agent-dialog, .command-shell .create-dialog { background: #101624; border-color: #3b3355; color: #cbd4e4; }
+.command-shell .agent-dialog { background: #101624; border-color: #3b3355; color: #cbd4e4; }
 .command-shell .drawer-tabs [aria-selected="true"] { color: #c8b3ff; border-color: #9a7fe4; }
 .command-shell .is-stale .agent-node.state-running { border-color: #3c4458; box-shadow: none; }
 .command-shell .is-stale .agent-node .node-status, .command-shell .is-stale .map-legend { opacity: 0.45; }
@@ -201,8 +193,6 @@
   .command-shell > aside { width: 192px; padding-inline: 10px; }
   .command-shell > main { padding: 20px 18px 28px; }
   .command-shell .header-actions .workspace-session { display: none; }
-  .command-shell .campaign-strip { grid-template-columns: minmax(0, 1fr); }
-  .command-shell .campaign-stages { min-width: 260px; flex: 1; }
 }
 
 @media (max-width: 800px) {
@@ -240,11 +230,6 @@
   .command-shell .map-footnote { flex-direction: column; gap: 3px; }
   .command-shell .cc-events { padding: 20px 15px 14px; }
   .command-shell .event-list { max-height: 260px; }
-  .command-shell .campaign-strip { padding: 20px 18px; gap: 18px; }
-  .command-shell .campaign-stages { min-width: 0; width: 100%; flex-basis: 100%; gap: 15px; }
-  .command-shell .campaign-stages > div { min-width: 0; }
-  .command-shell .campaign-stages > div > span { font-size: 9px; }
-  .command-shell .campaign-stages strong { font-size: 25px; }
   .command-shell .decision-pair { grid-template-columns: minmax(0, 1fr); }
 }
 
@@ -263,9 +248,6 @@
 .command-shell .collaboration-panel { padding: 18px 16px 12px; }
 .command-shell .cc-toolbar { margin-bottom: 12px; }
 .command-shell .collaboration-panel .section-title { margin-bottom: 13px; }
-.command-shell .campaign-strip { padding: 17px 20px; gap: 12px 22px; }
-.command-shell .campaign-strip h2 { margin-top: 0; font-size: 18px; }
-.command-shell .campaign-strip p { margin-bottom: 0; }
 .command-shell details.infrastructure { align-self: start; }
 .command-shell details.infrastructure > summary { color: #b7bfd1; font-size: 12px; }
 .command-shell details.infrastructure[open] > summary { margin-bottom: 14px; }

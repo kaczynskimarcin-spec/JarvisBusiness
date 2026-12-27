@@ -191,7 +191,7 @@ LEARNING = Stage(
     "learning",
     "learning",
     "learning",
-    "Derive improvement proposals only from the supplied history and observed results.",
+    "Derive lessons only from the supplied history and observed results.",
     3,
     after=("performance",),
 )
@@ -199,7 +199,7 @@ LEARNING_REVIEW = Stage(
     "learning_review",
     "independent_reviewer",
     "reconciliation",
-    "Independently challenge the proposed lessons and instruction changes.",
+    "Independently challenge the proposed lessons.",
     3,
     after=("performance", "learning"),
 )
@@ -1030,10 +1030,6 @@ def admit(session, workflow, task, settings, *, retry_of=None):
             cap = Decimal("0")
     request = AgentJobCreate(
         agent_id=task.agent_id,
-        change_version_id=workflow.brief.get("change_version_id")
-        if task.agent_id == "manager"
-        else None,
-        change_variant=workflow.brief.get("change_variant", "candidate"),
         text=json.dumps(context, ensure_ascii=False),
         provider=workflow.provider,
         complexity=task.specification.get("complexity", 1),

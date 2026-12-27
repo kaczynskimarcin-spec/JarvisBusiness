@@ -180,7 +180,6 @@ def execute(snapshot, text):
         }
     elif role == "learning":
         result = {
-            "proposals": [],
             "evidence_summary": "Offline history cannot demonstrate business improvement.",
             "limitations": [
                 "Do not activate changes from simulated performance; collect real feedback first"
@@ -196,9 +195,7 @@ def execute(snapshot, text):
                 ],
                 "ineffective_strategies": [],
                 "missed_opportunities": report.get("unexploited_opportunities", [])[:4],
-                "recommendations": [
-                    "Use independent review and a measured baseline/candidate trial"
-                ],
+                "recommendations": ["Compare the next campaign with this one"],
                 "uncertainties": [
                     "MOCK reflection does not establish a causal or business conclusion"
                 ],

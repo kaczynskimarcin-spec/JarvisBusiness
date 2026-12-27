@@ -8,12 +8,10 @@ from app.agent_schemas import AgentJobCreate, Decision
 from app.approvals import decide
 from app.bootstrap import seed
 from app.errors import DomainError
-from app.evaluations import EvaluationGrade, EvaluationGrades, EvaluationStart, grade, start
 from app.execution import enqueue_agent
 from app.mock_agents import execute
-from app.models import LearningProposal, Workflow
+from app.models import Workflow
 from app.queue import claim_job, finish_job
-from app.registry import request_activation
 from app.research import collect_hn, normalize
 from app.workflow_schemas import WorkflowCreate
 from app.workflows import advance_workflows, create_workflow
@@ -174,10 +172,10 @@ def test_verified_lessons_are_targeted_and_withdrawal_removes_them(factory):
     from app.team_memory import experiences, remember
 
     with factory.begin() as s:
-        for key, state, target in [
-            ("verified", "confirmed", "quality"),
-            ("hypothesis", "hypothesis", "quality"),
-            ("other-agent", "confirmed", "marketing"),
+        for key, approved, target in [
+            ("approved", True, "quality"),
+            ("not-approved", False, "quality"),
+            ("other-agent", True, "marketing"),
         ]:
             remember(
                 s,
@@ -185,14 +183,14 @@ def test_verified_lessons_are_targeted_and_withdrawal_removes_them(factory):
                 "lesson",
                 {
                     "summary": "Synthetic accepted lesson fixture",
-                    "record_state": state,
+                    "record_state": "hypothesis",
                     "review_verdict": "approve",
-                    "owner_approved": True,
+                    "owner_approved": approved,
                     "target_agents": [target],
                 },
             )
         rows = experiences(s, agent_id="quality")
-        assert len(rows) == 1 and rows[0]["record_state"] == "confirmed"
+        assert len(rows) == 1 and rows[0]["record_state"] == "hypothesis"
         item = s.get(SharedExperience, uuid.UUID(rows[0]["id"]))
         item.content = {**item.content, "withdrawn": True}
         s.flush()
@@ -202,7 +200,7 @@ def test_verified_lessons_are_targeted_and_withdrawal_removes_them(factory):
 def test_verified_lesson_context_survives_optional_context_reduction():
     from app.context_fitting import optional_context_variants
 
-    lesson = {"id": "fixture", "kind": "lesson", "record_state": "confirmed"}
+    lesson = {"id": "fixture", "kind": "lesson", "owner_approved": True}
     variants = list(
         optional_context_variants({"shared_experience": [lesson], "agent_memory": [{}]})
     )
@@ -296,69 +294,54 @@ def test_explicit_campaign_review_selection_preserves_the_source_cohort(factory)
         assert len(selected) == 1 and selected[0]["simulation"] is True
 
 
-def test_learning_history_exposes_measured_baseline_without_claiming_causality(factory, settings):
-    from app.learning_analysis import improvement_history
+def test_a_lesson_may_only_address_agents_known_to_the_host():
     from app.learning_memory import validate_lessons
 
-    with factory.begin() as s:
-        seed(s)
-        source, _ = enqueue_agent(
-            s, AgentJobCreate(agent_id="learning", text="{}"), "history-source", settings
+    source = str(uuid.uuid4())
+    lesson = {
+        "conclusion": "A synthetic lesson requiring independent checks",
+        "recommendation": "Verify stored artifacts before approving a product",
+        "source_job_ids": [source],
+        "target_agents": ["quality"],
+    }
+    analysis = {"source_jobs": [{"id": source}], "lesson_recipients": ["quality"]}
+    validate_lessons({"lessons": [lesson]}, {"learning_analysis": analysis})
+    with pytest.raises(DomainError, match="lesson_recipient_not_in_host_context"):
+        validate_lessons(
+            {"lessons": [{**lesson, "target_agents": ["unknown-agent"]}]},
+            {"learning_analysis": analysis},
         )
-        from app.agent_schemas import PromptCreate
-        from app.registry import create_prompt
 
-        prompt = create_prompt(
+
+def test_an_owner_approved_lesson_reaches_the_agents_and_can_be_withdrawn(factory):
+    from app.learning_memory import request_lesson_activation, withdraw_lesson
+    from app.models import SharedExperience
+    from app.team_memory import experiences, remember
+
+    with factory.begin() as s:
+        remember(
             s,
-            "quality",
-            PromptCreate(
-                content="Synthetic quality instructions with bounded evidence requirements",
-                change_note="Local fixture, never activate",
-            ),
-        )
-        proposal = LearningProposal(
-            id=uuid.uuid4(),
-            source_job_id=source.id,
-            agent_id="quality",
-            prompt_id=prompt.id,
-            hypothesis="Compare measured verification quality",
-            evaluation={
-                "passed": False,
-                "simulation": True,
-                "quality_gain": 0.1,
-                "baseline_prompt_id": "fixture-baseline",
-                "criteria_results": {"cost": True},
-                "measurements": [
-                    {
-                        "baseline_cost_usd": 0.04,
-                        "candidate_cost_usd": 0.02,
-                        "baseline_seconds": 4,
-                        "candidate_seconds": 3,
-                    }
-                ],
+            "reviewed-lesson",
+            "lesson",
+            {
+                "summary": "Check the clearance before the first version",
+                "lesson_index": 0,
+                "review_verdict": "approve",
+                "reviewer_job_id": str(uuid.uuid4()),
+                "owner_approved": False,
+                "target_agents": ["product-creator"],
             },
         )
-        s.add(proposal)
+        lesson = s.scalar(select(SharedExperience).where(SharedExperience.kind == "lesson"))
+        assert experiences(s, agent_id="product-creator") == []
+        approval = request_lesson_activation(s, lesson.id, 3600)
         s.flush()
-        history = improvement_history(s, simulation=True)
-        assert history[0]["measured_comparison"]["baseline_cost_usd"] == "0.04"
-        assert history[0]["evaluation"]["passed"] is False
-        assert history[0]["evaluation"]["baseline_prompt_id"] == "fixture-baseline"
-        with pytest.raises(DomainError, match="lesson_recipient_not_in_host_context"):
-            validate_lessons(
-                {
-                    "proposals": [],
-                    "lessons": [
-                        {
-                            "conclusion": "A synthetic lesson requiring independent checks",
-                            "recommendation": "Verify stored artifacts before approving a product",
-                            "source_job_ids": [str(source.id)],
-                            "target_agents": ["unknown-agent"],
-                        }
-                    ],
-                },
-                {"learning_analysis": {"source_jobs": [{"id": str(source.id)}]}},
-            )
+        assert experiences(s, agent_id="product-creator") == []  # A request is not a consent.
+        decide(s, approval.id, Decision(decision="approve", reason="Synthetic owner consent"))
+        assert len(experiences(s, agent_id="product-creator")) == 1
+        withdraw_lesson(s, lesson.id, "Synthetic withdrawal")
+        s.flush()
+        assert experiences(s, agent_id="product-creator") == []
 
 
 def test_evidence_research_objective_and_metrics_do_not_invent_niches_or_prices(factory):
@@ -448,63 +431,6 @@ def test_scheduled_purposes_never_create_unapproved_products(
         assert s.get(Workflow, workflow_id).status == "completed"
         assert s.scalar(select(func.count()).select_from(WorkflowStage)) == expected_stages
         assert s.scalar(select(func.count()).select_from(Artifact)) == 0
-
-
-def test_twenty_case_learning_comparison_cannot_activate_from_mock(factory, settings):
-    with factory.begin() as s:
-        seed(s)
-        job, _ = enqueue_agent(
-            s, AgentJobCreate(agent_id="learning", text="{}"), "learning-fixture", settings
-        )
-    claim = claim_job(factory, "learning-worker", settings=settings)
-    outcome = execute(claim.snapshot, claim.payload["text"])
-    outcome["result"]["proposals"] = [
-        {
-            "agent_id": "manager",
-            "hypothesis": "Require explicit missing-evidence statements",
-            "proposed_instruction": "Preserve boundaries; identify missing evidence.",
-            "evaluation_cases": [f"Missing evidence case {i}" for i in range(20)],
-            "expected_benefit": "Fewer unsupported conclusions",
-            "risks": ["Extra verbosity"],
-        }
-    ]
-    assert finish_job(factory, claim, outcome)
-    with factory.begin() as s:
-        proposal = s.scalar(select(LearningProposal))
-        proposal_id = proposal.id
-        start(s, proposal.id, EvaluationStart(), settings)
-    count = 0
-    while run := claim_job(factory, "evaluation-worker", settings=settings):
-        assert finish_job(factory, run, execute(run.snapshot, run.payload["text"]))
-        count += 1
-    assert count == 40
-    with factory.begin() as s:
-        proposal = s.get(LearningProposal, proposal_id)
-        grades = EvaluationGrades(
-            grades=[
-                EvaluationGrade(
-                    baseline_job_id=uuid.UUID(p["baseline"]),
-                    candidate_job_id=uuid.UUID(p["candidate"]),
-                    baseline_score=1,
-                    candidate_score=2,
-                    critical_regression=False,
-                    evidence_note="Synthetic fixture grading; not real quality evidence",
-                )
-                for p in proposal.evaluation["pairs"]
-            ]
-        )
-        grade(s, proposal_id, grades)
-        assert proposal.evaluation["simulation"] and not proposal.evaluation["passed"]
-        proposal.review_verdict = "approve"
-        approval = request_activation(s, "manager", proposal.prompt_id, 3600)
-        approval_id = approval.id
-    with (
-        pytest.raises(DomainError, match="current_independent_post_evaluation_review_required"),
-        factory.begin() as s,
-    ):
-        decide(
-            s, approval_id, Decision(decision="approve", reason="must still fail for mock evidence")
-        )
 
 
 def test_an_unusable_measurement_does_not_hold_back_the_provider(factory):

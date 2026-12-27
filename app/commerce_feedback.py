@@ -48,7 +48,6 @@ def attribution(session, offer):
             "provider": job.execution_snapshot.get("route", {}).get("provider"),
             "routing": job.execution_snapshot.get("route", {}).get("decision"),
             "tools": job.execution_snapshot.get("capabilities", {}).get("selected_tools", []),
-            "change_versions": job.execution_snapshot.get("change_versions", {}),
             "recommendation": (job.result or {}).get("recommendation"),
             "quality_verdict": (job.result or {}).get("verdict"),
         }
@@ -77,7 +76,6 @@ def attribution(session, offer):
         else None,
         "strategy": workflow.brief.get("research_hypothesis", {}) if workflow else {},
         "strategy_version": workflow.brief.get("strategy_version") if workflow else None,
-        "workflow_change_versions": workflow.brief.get("change_versions", {}) if workflow else {},
         "economics": workflow.brief.get("research_economics", {}) if workflow else {},
         "decisions": trace,
         "trace_truncated": truncated,

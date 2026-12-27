@@ -1,10 +1,8 @@
 import json
 import uuid
 
-from app.agent_schemas import PromptCreate
 from app.errors import DomainError
-from app.models import AgentMemory, LearningProposal, SourceObservation
-from app.registry import create_prompt
+from app.models import AgentMemory, SourceObservation
 from app.tools import calculate_finance
 
 
@@ -61,9 +59,6 @@ def financial_scenario(result, context):
 
 
 def persist_result(session, job, outcome):
-    from app.learning_changes import validate_bundle
-
-    validate_bundle(session, job)
     result = outcome["result"]
     snapshot = job.execution_snapshot
     if snapshot.get("integration_test"):
@@ -75,23 +70,6 @@ def persist_result(session, job, outcome):
     if not agent.enabled or agent.policy_revision != snapshot["policy_revision"]:
         raise DomainError("policy_changed_during_execution", 403)
     role = snapshot["role"]
-    if snapshot.get("evaluation"):
-        result["simulation"] = snapshot["route"]["provider"] == "mock" or snapshot.get(
-            "integration_test", False
-        )
-        session.add(
-            AgentMemory(
-                agent_id=job.agent_id,
-                job_id=job.id,
-                content={
-                    "role": role,
-                    "evaluation": True,
-                    "result": result,
-                    "prompt_id": snapshot["prompt_id"],
-                },
-            )
-        )
-        return
     refs = result.get("evidence_ids", []) + [
         ref for finding in result.get("findings", []) for ref in finding.get("evidence_ids", [])
     ]
@@ -169,31 +147,7 @@ def persist_result(session, job, outcome):
 
         persist_campaign_reviews(session, job, result, context)
         validate_lessons(result, context)
-        proposals = []
-        for proposal in result["proposals"]:
-            prompt = create_prompt(
-                session,
-                proposal["agent_id"],
-                PromptCreate(
-                    content=proposal["proposed_instruction"],
-                    change_note=proposal["hypothesis"][:1000],
-                ),
-            )
-            candidate = LearningProposal(
-                id=uuid.uuid4(),
-                source_job_id=job.id,
-                agent_id=proposal["agent_id"],
-                prompt_id=prompt.id,
-                hypothesis=proposal["hypothesis"],
-                evaluation={
-                    "passed": False,
-                    "cases": proposal["evaluation_cases"],
-                    "status": "requires_controlled_baseline_candidate_runs",
-                },
-            )
-            session.add(candidate)
-            proposals.append(candidate)
-        persist_lessons(session, job, result, context, proposals)
+        persist_lessons(session, job, result, context)
     # Simulation is persisted explicitly, including in memory and API results.
     result["simulation"] = snapshot["route"]["provider"] == "mock" or snapshot.get(
         "integration_test", False

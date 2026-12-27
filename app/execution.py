@@ -23,9 +23,7 @@ def enqueue_agent(
     key,
     settings,
     *,
-    evaluation_prompt=None,
     team_task=None,
-    evaluation_deadline=None,
     campaign_id=None,
 ):
     from app.tools import validate_tools
@@ -36,8 +34,6 @@ def enqueue_agent(
         for name in ("required_competencies", "required_model_capabilities", "minimum_quality")
         if not getattr(request, name)
     }
-    if request.change_version_id is None:
-        omitted_defaults.update({"change_version_id", "change_variant"})
     if request.max_input_tokens is None:
         omitted_defaults.add("max_input_tokens")
     digest = hashlib.sha256(request.model_dump_json(exclude=omitted_defaults).encode()).hexdigest()
@@ -94,20 +90,9 @@ def enqueue_agent(
         team_task.specification.get("tool_choices") if team_task else None,
         task_kind=team_task.kind if team_task else None,
     )
-    from app.learning_changes import bundle
-
-    changes = bundle(session, agent.id, request.change_version_id, request.change_variant)
-    if changes.get("tools") and not (team_task and team_task.phase == "initial_assessment"):
-        from app.capabilities import select_tools
-
-        tool_profile["selected_tools"] = select_tools(
-            agent,
-            changes["tools"]["patch"]["preferred_tools"],
-        )
     if team_task and team_task.phase == "initial_assessment":
         tool_profile["selected_tools"] = []
-    prompt_id = evaluation_prompt or agent.active_prompt_id
-    prompt = session.get(PromptVersion, prompt_id) if prompt_id else None
+    prompt = session.get(PromptVersion, agent.active_prompt_id) if agent.active_prompt_id else None
     if prompt is not None and prompt.agent_id != agent.id:
         raise DomainError("prompt_agent_mismatch", 403)
     if prompt is None:
@@ -120,7 +105,7 @@ def enqueue_agent(
     input_contract = INPUT_CONTRACTS.get(agent.role)
     production_plan, production_hash, product_parent = None, None, None
     visual_input = None
-    if input_contract and evaluation_prompt is None:
+    if input_contract:
         try:
             context = json.loads(request.text)
             input_contract.model_validate(context)
@@ -235,7 +220,6 @@ def enqueue_agent(
         ):
             memory_query = select(AgentMemory).where(
                 AgentMemory.agent_id == agent.id,
-                AgentMemory.content["evaluation"].as_boolean().is_distinct_from(True),
             )
             if request.provider != "mock":
                 memory_query = memory_query.where(
@@ -366,9 +350,6 @@ def enqueue_agent(
 
     campaign_id = resolve(session, request, campaign_id)
     campaign_scope = admit(session, campaign_id, request) if campaign_id else None
-    from app.learning_changes import admit_pilot
-
-    admit_pilot(session, request.change_version_id, request, key)
     snapshot = {
         "agent_id": agent.id,
         "role": agent.role,
@@ -388,13 +369,7 @@ def enqueue_agent(
         "permissions": agent.permissions,
         "workflow_id": request.workflow_id,
         "stage": request.stage,
-        "evaluation": evaluation_prompt is not None,
-        "evaluation_deadline": evaluation_deadline.isoformat() if evaluation_deadline else None,
         "omitted_context": omitted_context,
-        "change_versions": changes,
-        "change_pilot": {"id": str(request.change_version_id), "variant": request.change_variant}
-        if request.change_version_id
-        else None,
     }
     if campaign_scope:
         snapshot["campaign"] = campaign_scope
@@ -406,14 +381,6 @@ def enqueue_agent(
             snapshot["integration_test"] = bool(
                 workflow_configuration.brief.get("integration_test")
             )
-            snapshot["workflow_change_versions"] = workflow_configuration.brief.get(
-                "change_versions", {}
-            )
-            if workflow_configuration.brief.get("change_version_id"):
-                snapshot["workflow_change_pilot"] = {
-                    "id": workflow_configuration.brief["change_version_id"],
-                    "variant": workflow_configuration.brief.get("change_variant", "candidate"),
-                }
     if visual_input:
         snapshot["visual_input"] = visual_input
     if team_task is not None:
@@ -425,12 +392,7 @@ def enqueue_agent(
             coordination_policy_hash=policy_hash,
             omitted_context=omitted_context,
         )
-    if (
-        campaign_scope
-        and not snapshot["evaluation"]
-        and not snapshot.get("change_pilot")
-        and not snapshot.get("workflow_change_pilot")
-    ):
+    if campaign_scope:
         from app.campaign_policy import policy, portfolio
 
         if policy(portfolio(session, campaign_scope["id"])).autonomous:
@@ -450,7 +412,7 @@ def enqueue_agent(
     )
     session.add(job)
     session.flush()
-    if agent.role == "learning" and not snapshot["evaluation"]:
+    if agent.role == "learning":
         from app.learning_memory import reserve_campaign_reviews
 
         reserve_campaign_reviews(session, job, json.loads(request.text))
@@ -509,10 +471,6 @@ def validate_execution(session, job, settings, *, paid_dispatch=False):
     from app.visual_quality import validate_visual
 
     validate_visual(session, snapshot)
-    if snapshot.get("evaluation_deadline") and datetime.fromisoformat(
-        snapshot["evaluation_deadline"]
-    ) <= session.scalar(select(func.now())):
-        raise DomainError("evaluation_deadline", 403)
     if snapshot.get("team_task_id"):
         from app.process import validate_task_execution
 
@@ -558,11 +516,8 @@ def validate_execution(session, job, settings, *, paid_dispatch=False):
     if route.get("decision"):
         from app.model_router import policy_fingerprint
 
-        if route["decision"]["policy_hash"] != policy_fingerprint(session):
+        if route["decision"]["policy_hash"] != policy_fingerprint():
             raise DomainError("routing_policy_changed", 403)
-    from app.learning_changes import validate_bundle
-
-    validate_bundle(session, job)
     from app.models import ModelRoute
 
     current_route = session.get(ModelRoute, route["id"])
@@ -613,12 +568,6 @@ def prepare_run(session, job, run, settings):
     if snapshot.get("campaign"):
         remaining = (
             datetime.fromisoformat(snapshot["campaign"]["deadline"])
-            - session.scalar(select(func.now()))
-        ).total_seconds()
-        job.timeout_seconds = min(float(job.timeout_seconds), max(0.2, remaining))
-    if snapshot.get("evaluation_deadline"):
-        remaining = (
-            datetime.fromisoformat(snapshot["evaluation_deadline"])
             - session.scalar(select(func.now()))
         ).total_seconds()
         job.timeout_seconds = min(float(job.timeout_seconds), max(0.2, remaining))

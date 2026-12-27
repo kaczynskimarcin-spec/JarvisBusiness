@@ -79,7 +79,7 @@ def optional_context_variants(context):
                 if not (
                     field == "shared_experience"
                     and item.get("kind") == "lesson"
-                    and item.get("record_state") == "confirmed"
+                    and item.get("owner_approved")
                 )
             ]
             if not removable:
@@ -125,16 +125,6 @@ def optional_context_variants(context):
         omitted.append("learning_detail_excerpts")
         context["coordination"]["omitted_context"] = list(omitted)
         yield copy.deepcopy(context), list(omitted)
-        observations = analysis.get("model_observations", {})
-        while len(observations.get("groups", [])) > 1:
-            observations["groups"].pop()
-            observations["context_groups_omitted"] = (
-                observations.get("context_groups_omitted", 0) + 1
-            )
-            if "learning_optional_model_cohorts" not in omitted:
-                omitted.append("learning_optional_model_cohorts")
-            context["coordination"]["omitted_context"] = list(omitted)
-            yield copy.deepcopy(context), list(omitted)
         while len(analysis.get("source_jobs", [])) > 1:
             analysis["source_jobs"].pop()
             if "learning_job_samples" not in omitted:

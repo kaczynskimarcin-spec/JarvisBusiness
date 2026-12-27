@@ -46,7 +46,7 @@ def enforce_routing_model(route):
             raise DomainError("test_routing_model_forbidden", 403)
 
 
-def profile_order(policy, role, complexity, phase, patch):
+def profile_order(policy, role, complexity, phase):
     if policy.get("active_profile") == "test":
         alias = policy["test_profile"]["model_profile"]
         return [alias], alias  # Learning and critical-phase rules cannot escalate TEST.
@@ -63,8 +63,6 @@ def profile_order(policy, role, complexity, phase, patch):
     )
     if critical:
         primary = "decision"
-    elif patch.get("preferred_model_profile") in rule["allowed"]:
-        primary = patch["preferred_model_profile"]
     eligible = [
         name
         for name in (["decision"] if critical else rule["allowed"])

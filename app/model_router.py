@@ -13,11 +13,7 @@ from app.errors import DomainError
 from app.models import Job, ModelRoute
 
 
-def policy_fingerprint(session=None):
-    if session is not None:
-        from app.learning_changes import scope_hash
-
-        return scope_hash(session, "routing")
+def policy_fingerprint():
     return fingerprint(
         {
             "policy": load_config("routing_policy.json"),
@@ -27,37 +23,24 @@ def policy_fingerprint(session=None):
     )
 
 
-def measured_quality(session, agent, provider, prompt_id, complexity, since, **cohort):
-    from app.model_measurements import quality_by_model
-
-    return quality_by_model(session, agent, provider, prompt_id, complexity, since, **cohort)
-
-
 def choose_route(session, agent, request, prompt, output_schema, *, visual=None, task_phase=None):
     from app.routing_baseline import routing_policy
 
     policy = routing_policy()
-    from app.learning_changes import bundle
-
-    changes = bundle(session, agent.id, request.change_version_id, request.change_variant)
-    if changes.get("routing"):
-        policy["weights"] = changes["routing"]["patch"].get("weights", policy["weights"])
     catalog = load_config("models.json")
     validate_competencies(agent, request.required_competencies)
     complexity = max(request.complexity, policy["role_min_complexity"].get(agent.role, 1))
     from app.routing_baseline import profile_order
 
     phase = task_phase or "standalone"  # Host-owned TeamTask, never model/source text.
-    profiles, preferred = profile_order(
-        policy, agent.role, complexity, phase, changes.get("routing", {}).get("patch", {})
-    )
+    profiles, preferred = profile_order(policy, agent.role, complexity, phase)
     required = set(request.required_competencies) | set(
         load_config("capabilities.json")["roles"].get(agent.role, [])[:1]
     )
     model_capabilities = {"structured_outputs", *request.required_model_capabilities}
     if visual and visual["images"]:
         model_capabilities.add("vision")
-    profile_hash = policy_fingerprint(session)
+    profile_hash = policy_fingerprint()
     routes = session.scalars(
         select(ModelRoute).where(
             ModelRoute.enabled.is_(True),
@@ -67,17 +50,6 @@ def choose_route(session, agent, request, prompt, output_schema, *, visual=None,
         )
     ).all()
     now = session.scalar(select(func.now()))
-    observed_quality = measured_quality(
-        session,
-        agent,
-        request.provider,
-        prompt.id,
-        complexity,
-        now - timedelta(days=policy["history_days"]),
-        phase=phase,
-        instruction_hash=hashlib.sha256(prompt.content.encode()).hexdigest(),
-        schema_hash=fingerprint(structured_schema(output_schema)),
-    )
     # One finalized observation per job; retries cannot inflate reliability or quality.
     history = session.scalars(
         select(Job)
@@ -86,7 +58,6 @@ def choose_route(session, agent, request, prompt, output_schema, *, visual=None,
             Job.status.in_(["succeeded", "failed"]),
             Job.created_at >= now - timedelta(days=policy["history_days"]),
             Job.execution_snapshot["route"]["provider"].astext == request.provider,
-            Job.execution_snapshot["evaluation"].as_boolean().is_(False),
         )
         .order_by(Job.created_at.desc())
         .limit(policy["history_window"])
@@ -124,10 +95,7 @@ def choose_route(session, agent, request, prompt, output_schema, *, visual=None,
         ):
             rejections["capabilities"] += 1
             continue
-        prior = Decimal(str(profile.get("quality_prior", policy["quality_prior"])))
-        observed = observed_quality.get(route.model, {})
-        measured = observed if observed.get("samples", 0) >= policy["minimum_history"] else {}
-        quality = measured.get("score", prior)
+        quality = Decimal(str(profile.get("quality_prior", policy["quality_prior"])))
         if quality < Decimal(str(request.minimum_quality)):
             rejections["quality"] += 1
             continue
@@ -229,9 +197,7 @@ def choose_route(session, agent, request, prompt, output_schema, *, visual=None,
             "required_competencies": sorted(required),
             "required_model_capabilities": sorted(model_capabilities),
             "quality": str(quality),
-            "quality_basis": "owner_checks_on_reviewed_cases" if measured else "configured_prior",
-            "quality_samples": measured.get("samples", 0),
-            "observed_quality_samples": observed.get("samples", 0),
+            "quality_basis": "configured_prior",
             "reliability": str(reliability),
             "history_samples": len(samples),
             "score": str(score),

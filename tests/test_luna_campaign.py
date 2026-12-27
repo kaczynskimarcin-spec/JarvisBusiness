@@ -317,23 +317,6 @@ def lesson(analysis):
         "source_job_ids": [sorted(lesson_sources(analysis))[0]],
         "scope": "process",
         "target_agents": ["manager"],
-        "change": {
-            "scope": "process",
-            "target": "manager",
-            "baseline_version": analysis["improvement_targets"]["process"],
-            "settings": [{"key": "handoff_contract", "value": "List supplied ids"}],
-            "metrics": [
-                {
-                    "name": "cost_usd",
-                    "direction": "decrease",
-                    "target": 1,
-                    "minimum_samples": 5,
-                    "measurement": "Known cost per accepted answer",
-                }
-            ],
-            "evaluation_plan": ["Compare paired steps"],
-            "rollback_plan": "Restore the previous handoff contract version",
-        },
     }
 
 
@@ -738,7 +721,7 @@ def test_learning_reviews_the_finished_campaign_and_waits_for_the_owner(
         reports = [row for row in rows if row.content.get("campaign_review")]
         assert len(reports) == 1  # The host's later capture does not repeat the same ending.
         assert reports[0].content["campaign_review"]["analysis_status"] == "reviewed"
-        lessons = [row for row in rows if "change_scope" in row.content]
+        lessons = [row for row in rows if "lesson_index" in row.content]
         assert lessons and not any(row.content["owner_approved"] for row in lessons)
         # Agents of the next campaign get a lesson only after the owner's approval.
         text = lessons[0].content["summary"]
@@ -747,7 +730,6 @@ def test_learning_reviews_the_finished_campaign_and_waits_for_the_owner(
             **lessons[0].content,
             "owner_approved": True,
             "review_verdict": "approve",
-            "record_state": "confirmed",
         }
         s.flush()
         assert text in str(experiences(s, agent_id="manager", limit=2))

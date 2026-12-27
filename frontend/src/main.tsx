@@ -144,7 +144,7 @@ function App() {
       "artifacts",
     ];
     const values = await Promise.all(
-      keys.map((key) => request(key)),
+      keys.map((key) => request(key === "learning" ? "learning/lessons" : key)),
     );
     const refreshed = Object.fromEntries(
       keys.map((key, i) => [key, values[i]]),
@@ -395,7 +395,7 @@ function App() {
               routes: "Modele, dostawcy i reguły wyboru",
               prompts: "Wersje instrukcji, aktywacja i rollback",
               budgets: "Koszty, rezerwacje i limity",
-              learning: "Wnioski i propozycje ulepszeń",
+              learning: "Czego zespół nauczył się z kampanii",
               audit: "Historia operacji i decyzji",
               system: "Tryb pracy i konfiguracja usług",
             };
@@ -897,22 +897,34 @@ function App() {
         )}
         {page === "learning" && (
           <section className="panel">
-            <h2>Doskonalenie oparte na dowodach</h2>
+            <h2>Wnioski z kampanii</h2>
             <p className="subtle">
-              Learning tworzy kandydatów. Reviewer ocenia niezależnie. Dopiero
-              pomiary porównawcze i właściciel mogą dopuścić aktywację.
+              Po kampanii Learning zapisuje wnioski, a recenzent je sprawdza. Zatwierdzony wniosek
+              agenci dostaną w kolejnych kampaniach. Możesz go w każdej chwili wycofać.
             </p>
             {data.learning.length === 0 ? (
-              <Empty text="Brak uzasadnionych propozycji. Brak danych nie jest dowodem poprawy." />
+              <Empty text="Brak wniosków. Pojawią się po zakończonej kampanii." />
             ) : (
-              data.learning.map((p) => (
-                <article key={p.id} className="approval-card">
-                  <h3>{p.agent_id}</h3>
-                  <p>{p.hypothesis}</p>
-                  <Badge value={p.review_verdict} />
-                  <Json value={p.evaluation} />
-                </article>
-              ))
+              data.learning.map((l) => {
+                const c = l.content;
+                const state = c.withdrawn ? "Wycofany" : c.owner_approved ? "W użyciu" : c.review_verdict === "approve" ? "Czeka na Twoją decyzję" : c.review_verdict === "reject" ? "Odrzucony przez recenzenta" : "Czeka na recenzenta";
+                return (
+                  <article key={l.id} className="approval-card">
+                    <h3>{c.summary}</h3>
+                    {l.recommendation && <p>{l.recommendation}</p>}
+                    <p className="subtle">{state} · {date(l.created_at)}{c.target_agents?.length ? " · dla: " + c.target_agents.map((id: string) => data.agents.find((a) => a.id === id)?.name || id).join(", ") : ""}</p>
+                    {!c.withdrawn && !c.owner_approved && c.review_verdict === "approve" && (
+                      <button className="primary" disabled={ownerWrite} onClick={() => action(async () => {
+                        const approval = await request("learning/lessons/" + l.id + "/activation", {});
+                        await request("approvals/" + approval.id + "/decision", { decision: "approve", reason: "Właściciel zatwierdził wniosek w panelu." });
+                      })}>Zatwierdź wniosek</button>
+                    )}
+                    {!c.withdrawn && c.owner_approved && (
+                      <button disabled={ownerWrite} onClick={() => action(() => request("learning/lessons/" + l.id + "/withdraw", { reason: "Właściciel wycofał wniosek w panelu." }))}>Wycofaj</button>
+                    )}
+                  </article>
+                );
+              })
             )}
           </section>
         )}

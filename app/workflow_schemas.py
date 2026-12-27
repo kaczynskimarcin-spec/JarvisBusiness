@@ -1,6 +1,5 @@
 from decimal import Decimal
 from typing import Literal
-from uuid import UUID
 
 from pydantic import Field, model_validator
 
@@ -13,8 +12,6 @@ from app.research_contracts import MarketSignal
 class WorkflowCreate(StrictModel):
     autonomous: bool = False
     start_paused: bool = False
-    change_version_id: UUID | None = None
-    change_variant: Literal["baseline", "candidate"] = "candidate"
     title: str = Field(min_length=3, max_length=128)
     niches: list[str] = Field(default_factory=list, max_length=10)
     objective: str = Field(default="", max_length=1000)

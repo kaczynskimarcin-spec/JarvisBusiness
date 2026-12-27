@@ -171,6 +171,8 @@ def experiences(
         criteria = [SharedExperience.simulation.is_(True)]
     criteria.append(SharedExperience.content["rolled_back"].as_boolean().is_distinct_from(True))
     criteria.append(SharedExperience.content["withdrawn"].as_boolean().is_distinct_from(True))
+    # Leftovers of the removed A/B comparisons carry no knowledge for agents.
+    criteria.append(SharedExperience.kind != "improvement")
     if not include_hypotheses:
         criteria.append(
             or_(
@@ -178,7 +180,6 @@ def experiences(
                 (
                     SharedExperience.content["owner_approved"].as_boolean().is_(True)
                     & (SharedExperience.content["review_verdict"].astext == "approve")
-                    & (SharedExperience.content["record_state"].astext == "confirmed")
                 ),
             )
         )
@@ -226,7 +227,6 @@ def experiences(
             "record_state": record_state(row),
             "verification": row.content.get("verification", "unclassified_history"),
             "owner_approved": row.content.get("owner_approved", False),
-            "confirmation_scope": row.content.get("confirmation_scope", []),
             "simulation": row.simulation,
             "summary": row.content.get("summary", "")[:400],
             "measurement": row.content.get("measurement", {}),
@@ -246,6 +246,4 @@ def experiences(
             if 0 <= index < len(lessons):
                 item["recommendation"] = lessons[index]["recommendation"]
                 item["source_job_ids"] = row.content.get("source_job_ids", [])
-                if lessons[index].get("change"):
-                    item["change_proposal"] = lessons[index]["change"]
     return result

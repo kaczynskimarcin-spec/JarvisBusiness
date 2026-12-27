@@ -22,7 +22,6 @@ from app.agent_schemas import (
 from app.approvals import decide
 from app.budget import ensure_account, settle
 from app.errors import DomainError
-from app.evaluations import EvaluationGrades, EvaluationStart
 from app.execution import enqueue_agent
 from app.models import (
     Agent,
@@ -34,7 +33,6 @@ from app.models import (
     BudgetReservation,
     CostEntry,
     Job,
-    LearningProposal,
     ModelRoute,
     PromptVersion,
     Run,
@@ -629,29 +627,5 @@ def router(factory, settings, authorize, owner):
                     "Content-Security-Policy": "default-src 'none'; sandbox",
                 },
             )
-
-    @api.get("/learning")
-    def learning():
-        with factory() as s:
-            return [
-                view(row)
-                for row in s.scalars(
-                    select(LearningProposal).order_by(LearningProposal.created_at.desc()).limit(100)
-                )
-            ]
-
-    @api.post("/learning/{proposal_id}/evaluate", dependencies=owner_only)
-    def evaluate_proposal(proposal_id: uuid.UUID, request: EvaluationStart):
-        from app.evaluations import start
-
-        with factory.begin() as s:
-            return view(start(s, proposal_id, request, settings))
-
-    @api.post("/learning/{proposal_id}/grades", dependencies=owner_only)
-    def grade_proposal(proposal_id: uuid.UUID, request: EvaluationGrades):
-        from app.evaluations import grade
-
-        with factory.begin() as s:
-            return view(grade(s, proposal_id, request))
 
     return api

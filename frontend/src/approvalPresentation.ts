@@ -80,36 +80,6 @@ const profiles: Record<string, Profile> = {
     caution:
       "Wymagana kontrola regulaminu, opłat, licencji i praw do produktu.",
   },
-  learning_change_pilot: {
-    title: "Test ulepszenia",
-    goal: "Zezwól na ograniczone porównanie obecnej i proponowanej konfiguracji.",
-    scope: "Ewaluacja wersji bazowej i kandydata według zapisanych kryteriów.",
-    limits: [
-      "Test nie aktywuje zmiany na stałe.",
-      "Obowiązuje niezależne review i limit kosztów pilota.",
-    ],
-    caution:
-      "Wyniki testowe nie dowodzą poprawy rzeczywistych wyników biznesowych.",
-  },
-  learning_change_activation: {
-    title: "Wdrożenie ulepszenia",
-    goal: "Aktywuj wersjonowane ulepszenie po ewaluacji.",
-    scope:
-      "Zmiana wskazanego obszaru systemu: strategii, procesu, routingu, narzędzi lub instrukcji.",
-    limits: [
-      "Tylko zatwierdzony zakres i wersja; zachowany mechanizm rollbacku.",
-    ],
-    caution:
-      "Efekt zależy od porównywalności ewaluacji i rzeczywistych warunków pracy.",
-  },
-  learning_change_rollback: {
-    title: "Przywrócenie konfiguracji",
-    goal: "Wycofaj wskazane ulepszenie i przywróć poprzednią konfigurację.",
-    scope: "Rollback wybranej wersji konfiguracji.",
-    limits: ["Dotyczy wyłącznie wersji wskazanej w zgodzie."],
-    caution:
-      "Rollback konfiguracji nie cofa wykonanych zadań ani poniesionych kosztów.",
-  },
   learning_lesson: {
     title: "Przyjęcie wniosku",
     goal: "Udostępnij sprawdzony wniosek w pamięci zespołu.",
@@ -128,13 +98,6 @@ profiles.budget = profiles.budget_change = {
   scope: "Zmiana limitu dla zakresu opisanego we wniosku.",
   limits: ["Sama zgoda nie oznacza wykorzystania środków."],
   caution: "Brak kompletnej wyceny wymaga weryfikacji przed podjęciem decyzji.",
-};
-const scopes: Record<string, string> = {
-  instructions: "Instrukcje",
-  strategy: "Strategia",
-  process: "Proces pracy",
-  routing: "Dobór modeli",
-  tools: "Dobór narzędzi",
 };
 const recommendations: Record<string, string> = {
   proceed: "Kontynuować",
@@ -157,9 +120,6 @@ const reasons: Record<string, string> = {
   prompt_activation: "Przygotowano wersję instrukcji, która wymaga zatwierdzenia przed użyciem.",
   collaboration_resolution: "Zespół przekazał właścicielowi decyzję, której nie rozstrzygnął samodzielnie.",
   commerce_publication: "Działanie na platformie sprzedażowej wymaga zgody właściciela.",
-  learning_change_pilot: "Proponowane ulepszenie wymaga ograniczonej ewaluacji przed ewentualną aktywacją.",
-  learning_change_activation: "Przygotowano wersję ulepszenia do decyzji właściciela; wyniki oceny podano poniżej, jeśli są dostępne.",
-  learning_change_rollback: "Przygotowano wycofanie wskazanej wersji konfiguracji.",
   learning_lesson: "Wniosek zespołu wymaga zgody przed udostępnieniem w kolejnych zadaniach.",
 };
 const effects: Record<string, [string, string]> = {
@@ -170,9 +130,6 @@ const effects: Record<string, [string, string]> = {
   prompt_activation: ["Aktywuje wskazaną wersję instrukcji dla nowych zadań.", "Wskazana wersja nie zostanie aktywowana. Obecne instrukcje pozostają w użyciu."],
   collaboration_resolution: ["Pozwala kontrolerowi zastosować dokładnie opisane rozstrzygnięcie.", "Nie autoryzuje proponowanego rozstrzygnięcia ani dalszych działań w jego zakresie."],
   commerce_publication: ["Autoryzuje wskazane działanie właściciela na platformie. Sama zgoda nie wykonuje automatycznej publikacji ani płatności.", "Wskazane działanie na platformie nie otrzyma autoryzacji. Oferta pozostaje zapisana."],
-  learning_change_pilot: ["Autoryzuje ograniczony test porównawczy w zapisanym budżecie; nie aktywuje ulepszenia na stałe.", "Test nie otrzyma autoryzacji. Aktualna konfiguracja pozostaje w użyciu."],
-  learning_change_activation: ["Umożliwia aktywację dokładnie ocenionej wersji przez istniejący mechanizm zmian; zachowuje możliwość wycofania.", "Ta wersja ulepszenia nie otrzyma zgody na aktywację."],
-  learning_change_rollback: ["Autoryzuje przywrócenie wskazanej konfiguracji; nie cofa wykonanych zadań ani kosztów.", "Nie autoryzuje wycofania tej wersji konfiguracji."],
   learning_lesson: ["Autoryzuje udostępnienie wskazanego wniosku zgodnie z mechanizmem pamięci zespołu.", "Wniosek nie otrzyma tej zgody na wykorzystanie; zapis i historia pozostają."],
 };
 const reasonLabels: Record<string, string> = {
@@ -255,14 +212,10 @@ export function describeApproval(approval: Row, context: ApprovalContext) {
     );
   const artifact = find("artifacts", p.artifact_id);
   const prompt = find("prompts", p.prompt_id);
-  const proposal = (context.learning || []).find(
-    (r) => r.prompt_id === p.prompt_id,
-  );
-  const change = find("changes", p.change_id)?.content;
   const lesson = find("lessons", p.lesson_id);
   const offer = find("offers", p.offer_id);
   const product = find("products", p.artifact_id);
-  const agentId = p.agent_id || change?.target || job?.agent_id;
+  const agentId = p.agent_id || job?.agent_id;
   const agent = find("agents", agentId);
   const readable = (value: string) => value.replace(uuidPattern, (id) => {
     const item = find("products", id) || find("artifacts", id);
@@ -285,12 +238,6 @@ export function describeApproval(approval: Row, context: ApprovalContext) {
   );
   add("Model", p.model);
   add("Wersja instrukcji", prompt?.version ?? p.instruction_version);
-  add("Obszar zmiany", scopes[change?.scope]);
-  if (typeof change?.evaluation?.passed === "boolean")
-    add(
-      "Ewaluacja ulepszenia",
-      change.evaluation.passed ? "Kryteria spełnione" : "Kryteria niespełnione",
-    );
   add("Oferta", offer?.snapshot?.facts?.title);
   add("Platforma", offer?.platform);
   const stages = workflow?.stages || [];
@@ -376,7 +323,6 @@ export function describeApproval(approval: Row, context: ApprovalContext) {
   let usd = number(
     p.max_cost_usd ??
       p.execution?.max_cost_usd ??
-      change?.pilot?.max_total_cost_usd ??
       p.limit_usd,
   );
   if (usd === null && approval.kind === "workflow_product")
@@ -402,8 +348,6 @@ export function describeApproval(approval: Row, context: ApprovalContext) {
   const noCall = [
     "product_acceptance",
     "prompt_activation",
-    "learning_change_activation",
-    "learning_change_rollback",
     "learning_lesson",
   ].includes(approval.kind);
   if (noCall && usd === null && pln === null) {
@@ -444,8 +388,6 @@ export function describeApproval(approval: Row, context: ApprovalContext) {
     p.manager_job,
     p.reviewer_job,
     p.reviewer_job_id,
-    change?.reviewer_job_id,
-    proposal?.evaluation?.reviewer_job_id,
     lesson?.content?.reviewer_job_id,
     approval.job_id,
     ...offerJobs.map((j: Row) => j.id),
@@ -468,8 +410,6 @@ export function describeApproval(approval: Row, context: ApprovalContext) {
         : [
               p.reviewer_job,
               p.reviewer_job_id,
-              change?.reviewer_job_id,
-              proposal?.evaluation?.reviewer_job_id,
               lesson?.content?.reviewer_job_id,
             ].includes(id)
           ? "independent-reviewer"
