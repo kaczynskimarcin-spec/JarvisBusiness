@@ -182,7 +182,7 @@ test("command center: backend handoffs, owner decision and results", async ({
     .toBe("completed");
   const done = await workflow(page, flow.id);
   expect(done.gate_approval_id).toBeTruthy();
-  expect(done.stages).toHaveLength(8);
+  expect(done.stages).toHaveLength(9);
   expect(
     done.stages.every((s: any) => s.job.result.simulation === true),
   ).toBeTruthy();
