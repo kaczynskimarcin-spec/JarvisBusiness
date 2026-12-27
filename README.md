@@ -138,7 +138,7 @@ samo uruchomienie kontenera nie autoryzuje wywołania.
 ## Struktura i dokumentacja
 
 Nowe kampanie przechodzą stały proces: nisze → źródła → porównanie → finanse → oceny →
-zlecenie → produkt → jakość → akceptacja. [Opis procesu](docs/agent-collaboration.md)
+zlecenie → produkt → jakość → akceptacja → Learning. [Opis procesu](docs/agent-collaboration.md)
 podaje warunki zatrzymania. Wcześniejsze kampanie pozostają do odczytu.
 
 `app/` — API, registry, router, budżety, approval, role, workflow, providerzy i narzędzia.

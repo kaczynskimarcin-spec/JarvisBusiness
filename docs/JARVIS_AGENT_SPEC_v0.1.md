@@ -12,7 +12,8 @@ wynikach. Manager wydaje konkretne zlecenie, Product Creator tworzy pliki, Quali
 sprawdza i odsyła do poprawy albo przepuszcza, a Manager dokonuje końcowej akceptacji.
 Brak dowodu ceny lub płatności jest ryzykiem i nie blokuje prywatnego prototypu (decyzja
 właściciela, może się zmienić). Blokuje tylko brak potrzeby, prawa, bezpieczeństwo lub
-niewykonalność. Poprawki: domyślnie 2, najwyżej 3. Publikacja, płatne wykonanie i aktywacja
+niewykonalność. Poprawki: domyślnie 2, najwyżej 3. Po ustaleniu wyniku Learning wyciąga
+wnioski z kampanii, Reviewer je sprawdza, a właściciel zatwierdza. Publikacja, płatne wykonanie i aktywacja
 instrukcji nadal wymagają osobnych zgód właściciela.
 
 Szczegóły: [przebieg kampanii](agent-collaboration.md) i

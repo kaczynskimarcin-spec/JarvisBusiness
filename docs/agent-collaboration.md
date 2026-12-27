@@ -24,7 +24,9 @@ flowchart TD
  Q -- "usterki" --> P
  Q --> A["acceptance: końcowa ocena Managera"]
  A -- "poprawki" --> P
- A --> W["Właściciel decyduje o publikacji"]
+ A --> L["learning: wnioski z tej kampanii"]
+ L --> LV["learning_review: niezależna kontrola wniosków"]
+ LV --> W["Właściciel decyduje o publikacji i wnioskach"]
 ```
 
 - Nisze podane przez właściciela pomijają `niches`; gotowe zlecenie generowania pomija `order`.
@@ -32,6 +34,20 @@ flowchart TD
   `max_revision_rounds`: domyślnie **2**, najwyżej **3**.
 - Cel `research` kończy się po ocenach. Cel `strategy` ma etapy performance → learning →
   learning_review. Marketing i pomiar sprzedaży należą do modułu Commerce, nie do kampanii.
+
+## Learning po każdej kampanii
+
+Gdy wynik autonomicznej kampanii jest już ustalony (także porażka lub zatrzymanie przez
+proces), host zapamiętuje go w `brief.closing`, zapisuje bezpłatny raport i uruchamia
+Learning, a potem Reviewera. Dopiero wtedy kampania dostaje swój końcowy status.
+
+- Błąd, brak budżetu, kroków albo trasy dla Learningu nie zmienia wyniku kampanii ani produktu.
+- Learning nie rusza po ręcznym zatrzymaniu, po terminie, po niepewnym lub przekroczonym
+  koszcie i bez autonomicznej zgody. Raport czeka wtedy na kampanię `strategy`.
+- Oba kroki zużywają ten sam limit kosztu i kroków. Pełna kampania z dwiema poprawkami
+  i Learningiem to 16 kroków; formularz proponuje 18.
+- Wnioski trafiają do agentów następnych kampanii dopiero po pozytywnej kontroli Reviewera
+  i zatwierdzeniu przez właściciela. Bez sprzedaży dotyczą tylko przebiegu pracy.
 
 ## Wyszukiwanie źródeł
 
