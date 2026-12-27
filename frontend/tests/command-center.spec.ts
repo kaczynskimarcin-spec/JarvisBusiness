@@ -67,7 +67,7 @@ test("command center: all nine agents, tabs, navigation and no historical animat
   expect(errors).toEqual([]);
 });
 
-/** Creates a compatibility campaign: fixed stages with an owner gate before production. */
+/** Creates a campaign outside the autonomous scope: owner niches with a separate owner gate before production. */
 async function createGated(page: Page, title: string) {
   return (
     await page.request.post("/v1/workflows", {
@@ -92,7 +92,7 @@ async function openProcess(page: Page, id: string) {
   return panel;
 }
 
-test("command center: a campaign without evidence starts on request and stops honestly", async ({
+test("command center: a campaign without evidence starts on request and waits for the owner before production", async ({
   page,
 }) => {
   test.skip(!token || !owner, "Requires isolated Mock caller and owner tokens");
@@ -119,10 +119,15 @@ test("command center: a campaign without evidence starts on request and stops ho
   expect(created.status).toBe("paused"); // Creating a campaign never starts it.
   await panel.getByRole("button", { name: "Uruchom kampanię" }).click();
   await expect
-    .poll(async () => (await workflow(page, created.id)).error_code, {
+    .poll(async () => (await workflow(page, created.id)).status, {
       timeout: 90000,
     })
-    .toBe("new_evidence_required");
+    .toBe("waiting_approval");
+  const stages = (await workflow(page, created.id)).stages.map(
+    (s: any) => s.stage,
+  );
+  expect(stages).toContain("order");
+  expect(stages).not.toContain("product"); // Nothing is produced without the owner's decision.
 });
 
 test("command center: backend handoffs, owner decision and results", async ({
@@ -175,7 +180,7 @@ test("command center: backend handoffs, owner decision and results", async ({
     .toBe("completed");
   const done = await workflow(page, flow.id);
   expect(done.gate_approval_id).toBeTruthy();
-  expect(done.stages).toHaveLength(11);
+  expect(done.stages).toHaveLength(8);
   expect(
     done.stages.every((s: any) => s.job.result.simulation === true),
   ).toBeTruthy();
