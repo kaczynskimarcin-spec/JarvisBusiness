@@ -17,6 +17,10 @@ test("dashboard: login, agents and permission-safe campaign form", async ({
   await expect(
     page.getByRole("heading", { name: "Independent Reviewer", exact: true }),
   ).toBeVisible();
+  await openConfiguration(page, "Wnioski i rozwój");
+  await expect(
+    page.getByRole("heading", { name: "Wnioski z kampanii" }),
+  ).toBeVisible();
   await openSection(page, "Kampanie");
   await page.getByText("＋ Utwórz kampanię").click();
   await page.getByLabel("Nazwa", { exact: true }).fill("Without owner");

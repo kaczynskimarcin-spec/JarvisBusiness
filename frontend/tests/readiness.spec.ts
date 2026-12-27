@@ -11,11 +11,6 @@ test("readiness: real dashboard and backend without launching jobs", async ({
     page.getByRole("heading", { name: "Independent Reviewer", exact: true }),
   ).toBeVisible();
   await openConfiguration(page, "Research");
-  await expect(
-    page.getByRole("heading", {
-      name: "Oceny kampanii · niezależne decyzje",
-    }),
-  ).toBeVisible();
   await page.getByText("Źródła i narzędzia researchu", { exact: false }).click();
   await expect(page.getByLabel("Nisze researchu")).toBeVisible();
   if (process.env.JARVIS_E2E_REAL_RESEARCH === "1") {
