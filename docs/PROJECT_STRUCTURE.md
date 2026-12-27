@@ -87,8 +87,6 @@ frontend/                     Istniejący React/TypeScript, interfejs Command OS
   src/login.css               Osobny ekran logowania, bez zmian
 docs/                         Specyfikacja, architektura i historyczne odbiory
 tests/, scripts/, n8n/         Istniejąca walidacja i obsługa środowiska
-scripts/verify_team_migration.py
-                              Ograniczony drill migracji na kopii DEV w test-db
 ```
 
 Granica wykonania pozostaje w `execution.py` i `queue.py`: propozycja modelu nie uruchamia
