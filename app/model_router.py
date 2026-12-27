@@ -264,7 +264,8 @@ def choose_route(session, agent, request, prompt, output_schema, *, visual=None,
         "max_output_tokens": output_limit,
         "price_valid_until": route.price_valid_until.isoformat(),
         "reservation_usd": str(estimate),
-        "reasoning_effort": policy.get("baseline", {})
+        "reasoning_effort": policy.get("role_reasoning_effort", {}).get(agent.role)
+        or policy.get("baseline", {})
         .get("reasoning_effort", {})
         .get(decision["selected_profile"], metadata.get("reasoning_effort")),
         "vision": vision,

@@ -30,6 +30,8 @@ def routing_policy():
         ),
     }
     policy["baseline"]["reasoning_effort"][alias] = "none"
+    # Designing a solid needs some thought even from the smallest model; the cost cap is unchanged.
+    policy["role_reasoning_effort"] = policy["test_profile"].get("role_reasoning_effort", {})
     return policy
 
 

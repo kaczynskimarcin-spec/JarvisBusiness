@@ -23,6 +23,12 @@ def test_test_profile_forces_one_model_for_every_role_and_phase():
                 ) == (["economy"], "economy")
 
 
+def test_only_the_creator_thinks_first_in_the_test_profile():
+    policy = routing_policy()
+    assert policy["role_reasoning_effort"] == {"product_creator": "low"}
+    assert policy["baseline"]["reasoning_effort"]["economy"] == "none"
+
+
 def test_dispatch_blocks_expensive_snapshots_but_preserves_mock():
     enforce_routing_model({"provider": "mock", "model": "mock-v1"})
     enforce_routing_model({"provider": "openai", "model": "gpt-6-luna"})

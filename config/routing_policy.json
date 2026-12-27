@@ -4,7 +4,8 @@
   "test_profile": {
     "model_profile": "economy",
     "purpose": "temporary_integration_tests_not_verified_business_quality",
-    "allow_escalation": false
+    "allow_escalation": false,
+    "role_reasoning_effort": {"product_creator": "low"}
   },
   "baseline": {
     "version": "v1",

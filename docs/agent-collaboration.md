@@ -104,6 +104,7 @@ płaską podstawę i kąt przewrócenia. Manager dostaje sześć ogólnych pomys
 `config/form_ideas.json`, innych w każdej kampanii; cudzych postaci i marek nie wolno kopiować.
 Część zawsze buduje OpenSCAD (STEP: CadQuery, tylko proste bryły), a Blender dokłada dwa zdjęcia
 gotowego pliku. Przy części 3D odpowiedź bez bryły jest niemożliwa już w schemacie.
+W profilu testowym tylko Twórca ma niski poziom namysłu (`role_reasoning_effort`); limit kosztu bez zmian.
 
 Bryła musi być jednym połączonym kawałkiem (`one_piece`). Gdy nie jest, Product Creator dostaje
 w poprawce liczbę kawałków, ich położenie i odstępy zmierzone w pliku.
