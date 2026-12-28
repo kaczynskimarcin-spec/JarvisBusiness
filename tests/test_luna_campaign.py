@@ -718,6 +718,29 @@ def test_a_correction_that_breaks_a_sound_version_does_not_replace_it():
     assert end.value.open_issues == ["Nie do sprzedaży: Plain. [najlepsza wersja: 2]"]
 
 
+def test_the_best_looking_usable_version_stays_when_the_corrections_are_used_up():
+    from types import SimpleNamespace
+
+    from app.process import product_stages
+
+    def task(key, n, kind="creation"):
+        return SimpleNamespace(key=f"{key}-r{n}", kind=kind, status="succeeded", revision=n)
+
+    products = [task("product", n) for n in (0, 1, 2)]
+    results = {"quality": {"verdict": "fail", "issues": [], "file_checks": {"passed": False}}}
+    results["look-manager"] = {"recommendation": "research_more", "appeal": 9}
+    for n, appeal in ((1, 6), (2, 4)):
+        results[f"quality-r{n}"] = {"verdict": "fail", "file_checks": {"passed": True}}
+        results[f"look-manager-r{n}"] = {"recommendation": "research_more", "appeal": appeal}
+    looks = [task("look-manager", n, "assessment") for n in (1, 2)]
+    # A broken file never wins, however nice; and nobody decides before the last look is in.
+    (stage,) = product_stages({"team_review": True}, products + looks, results, ())
+    assert stage.key == "acceptance-r1" and stage.after[0] == "product-r1"
+    del results["look-manager-r2"]
+    stages = product_stages({"team_review": True}, products + looks[:1], results, ())
+    assert [stage.key for stage in stages] == ["look-manager-r2"]
+
+
 @pytest.mark.parametrize("broken", [False, True])
 def test_the_first_design_sees_real_objects_and_never_waits_for_them(
     factory, settings, free_sources, monkeypatch, broken

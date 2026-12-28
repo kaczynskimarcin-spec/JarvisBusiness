@@ -7,7 +7,8 @@
     "allow_escalation": false,
     "role_reasoning_effort": {"product_creator": "high"},
     "role_models": {
-      "product_creator": {"model": "analysis", "reasoning_effort": "medium"},
+      "product_creator": {"model": "decision", "reasoning_effort": "medium"},
+      "manager": {"model": "visual", "reasoning_effort": "none"},
       "market_research": {"model": "visual", "reasoning_effort": "none"},
       "quality": {"model": "visual", "reasoning_effort": "none"}
     }

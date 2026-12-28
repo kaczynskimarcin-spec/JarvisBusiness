@@ -58,21 +58,25 @@ def body_contains(sculpture, points):
     return inside
 
 
-LID = [[-0.52, 0], [-0.3, 0.26], [0, 0.36], [0.3, 0.26], [0.52, 0], [0.3, -0.24], [0, -0.32]]
-LID += [[-0.3, -0.24], [-0.52, 0]]
-CLOSED = [[-0.5, -0.1], [-0.27, 0.12], [0, 0.2], [0.27, 0.12], [0.5, -0.1]]
-SMILE = [[-0.5, 0.16], [-0.28, -0.06], [0, -0.14], [0.28, -0.06], [0.5, 0.16]]
-NOSE = [[-0.28, 0.16], [0.28, 0.16], [0, -0.22], [-0.28, 0.16]]
+BROW = [[-0.56, 0.02], [-0.36, 0.34], [0, 0.48], [0.36, 0.34], [0.56, 0.02]]
+CLOSED = [[-0.5, 0.12], [-0.28, -0.1], [0, -0.18], [0.28, -0.1], [0.5, 0.12]]
+MOUTH = [[-0.5, 0.14], [-0.4, -0.04], [-0.2, -0.1], [0, 0.06], [0.2, -0.1], [0.4, -0.04]]
+MOUTH += [[0.5, 0.14]]
 # Strokes in units of the feature's size: points [right, up], reach, depth, crisp.
 FEATURES = {
+    # A dark round eye with its glint: in one colour only a real shadow reads as a look.
     "eye_open": [
-        ([[0, 0]], 0.5, 0.16, False),
-        (LID, 0.06, -0.12, True),
-        ([[0, 0]], 0.16, -0.16, True),
+        (BROW, 0.12, 0.1, False),
+        ([[0, 0]], 0.4, -0.24, True),
+        ([[-0.14, 0.15]], 0.12, 0.2, True),
     ],
-    "eye_closed": [(CLOSED, 0.1, -0.2, True)],
-    "nose": [(NOSE, 0.24, 0.34, False)],
-    "smile": [(SMILE, 0.05, -0.12, True)],
+    "eye_closed": [(CLOSED, 0.09, -0.16, True)],
+    "nose": [
+        ([[0, 0]], 0.6, 0.12, False),
+        ([[-0.24, 0.12], [0, 0.08], [0.24, 0.12]], 0.24, 0.19, True),
+        ([[0, 0], [0, -0.14]], 0.2, 0.19, True),
+    ],
+    "smile": [(MOUTH, 0.05, -0.12, True)],
 }
 
 
@@ -114,7 +118,8 @@ def details(sculpture):
         return None
     middle = (places.min(axis=0) + places.max(axis=0)) / 2
     reach = np.linalg.norm(np.ptp(places, axis=0)) / 2 + wide
-    return {"at": middle, "way": unit(way, (0.3, -1, 0.2)), "reach": float(reach)}
+    # Half as wide again: a face is judged with its forehead and chin.
+    return {"at": middle, "way": unit(way, (0.3, -1, 0.2)), "reach": float(reach) * 1.5}
 
 
 def check(solid):

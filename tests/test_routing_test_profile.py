@@ -13,7 +13,12 @@ from app.routing_baseline import (
     routing_policy,
 )
 
-OWN = {"product_creator": "analysis", "market_research": "visual", "quality": "visual"}
+OWN = {
+    "product_creator": "decision",
+    "manager": "visual",
+    "market_research": "visual",
+    "quality": "visual",
+}
 
 
 def test_the_test_profile_allows_only_the_shared_and_the_roles_own_model():
@@ -38,8 +43,8 @@ def test_only_the_creator_thinks_first_in_the_test_profile():
     policy = routing_policy()
     assert policy["role_reasoning_effort"] == {"product_creator": "high"}
     assert policy["baseline"]["reasoning_effort"]["economy"] == "none"
-    # Sol rejects "none"; the shared model keeps its own setting when it takes over.
-    assert reasoning_effort(policy, "product_creator", "analysis") == "medium"
+    # The shared model keeps its own setting when it takes over.
+    assert reasoning_effort(policy, "product_creator", "decision") == "medium"
     assert reasoning_effort(policy, "product_creator", "economy") == "high"
     assert reasoning_effort(policy, "quality", "visual") == "none"
     assert reasoning_effort(policy, "manager", "economy") == "none"
@@ -49,8 +54,8 @@ def test_only_the_creator_thinks_first_in_the_test_profile():
 def test_dispatch_blocks_expensive_snapshots_but_preserves_mock():
     enforce_routing_model({"provider": "mock", "model": "mock-v1"}, "manager")
     enforce_routing_model({"provider": "openai", "model": "gpt-6-luna"}, "manager")
-    enforce_routing_model({"provider": "openai", "model": "gpt-6.2-sol"}, "product_creator")
-    for role, model in [("product_creator", "gpt-6.3-astra"), ("manager", "gpt-6.2-sol")]:
+    enforce_routing_model({"provider": "openai", "model": "gpt-6.3-astra"}, "product_creator")
+    for role, model in [("product_creator", "gpt-6.2-sol"), ("manager", "gpt-6.3-astra")]:
         with pytest.raises(DomainError, match="test_routing_model_forbidden"):
             enforce_routing_model({"provider": "openai", "model": model}, role)
 

@@ -92,7 +92,7 @@ def studio(part):
         part.data.use_auto_smooth = True
         part.data.auto_smooth_angle = math.radians(30)
     part.data.materials.clear()
-    part.data.materials.append(surface("Printed plastic", (0.03, 0.27, 0.33), 0.45))
+    part.data.materials.append(surface("Printed plastic", (0.62, 0.33, 0.17), 0.5))
     bpy.ops.mesh.primitive_plane_add(
         size=reach * 60, location=(center.x, center.y, min(point.z for point in points))
     )
@@ -109,6 +109,7 @@ def studio(part):
     scene = bpy.context.scene
     scene.unit_settings.system, scene.unit_settings.scale_length = "METRIC", 0.001
     scene.render.engine, scene.view_settings.view_transform = "CYCLES", "Filmic"
+    scene.view_settings.look = "High Contrast"
     scene.cycles.device, scene.cycles.samples = "CPU", 20
     scene.cycles.use_denoising, scene.cycles.max_bounces = False, 3
     scene.render.threads_mode, scene.render.threads = "FIXED", 2
@@ -120,7 +121,7 @@ def studio(part):
     return center, reach
 
 
-def picture(name, center, reach, way, size):
+def picture(name, center, reach, way, size, part=None):
     import bpy
     from mathutils import Vector
 
@@ -130,6 +131,15 @@ def picture(name, center, reach, way, size):
     camera.data.lens, camera.data.clip_end = 70, reach * 100
     scene.camera = camera
     scene.render.resolution_x, scene.render.resolution_y = size
+    if part:  # The whole part fills the picture, with a little air around it.
+        bpy.context.view_layer.update()
+        seen = [
+            axis
+            for corner in list(part.data.vertices)[::20]
+            for axis in part.matrix_world @ corner.co
+        ]
+        place, _ = camera.camera_fit_coords(bpy.context.evaluated_depsgraph_get(), seen)
+        camera.location = place + (place - center) * 0.12
     scene.render.filepath = str(Path(name).resolve())
     bpy.ops.render.render(write_still=True)
 
@@ -137,10 +147,11 @@ def picture(name, center, reach, way, size):
 def product_photos(path):
     from mathutils import Vector
 
-    center, reach = studio(load_part(path))
-    picture("photo-1.png", center, reach, (1.1, -1.7, 1.1), (800, 600))
-    picture("photo-2.png", center, reach, (-1.6, 1.2, 0.7), (800, 600))
-    picture("photo-3.png", center, reach, (0, -1, 0.12), (800, 600))
+    part = load_part(path)
+    center, reach = studio(part)
+    picture("photo-1.png", center, reach, (1.1, -1.7, 1.1), (800, 600), part)
+    picture("photo-2.png", center, reach, (-1.6, 1.2, 0.7), (800, 600), part)
+    picture("photo-3.png", center, reach, (0, -1, 0.12), (800, 600), part)
     focus = Path("focus.json")
     if focus.is_file():
         near = json.loads(focus.read_text())

@@ -244,7 +244,9 @@ LOOK = Stage(
     "dimensions, a passed file check or a nice description are no argument, and plain "
     "but correct is not enough. Otherwise return research_more and add at most three changes to "
     "this same product, the largest visible gain first: overall shape and proportions before small "
-    "details, each naming the visible place.",
+    "details, each naming the visible place. In appeal rate the pictured thing from 1 to 10 "
+    "against those paid things: 3 is a clumsy hobby piece, 5 plain but clean, 7 worth its price in "
+    "a shop, 9 a piece people show to others. The host keeps the version with the highest appeal.",
 )
 LOOK_USE = replace(
     LOOK,
@@ -275,7 +277,10 @@ QUALITY = Stage(
     "printing or customer tests; it is recorded as a risk and is never a reason for a correction. "
     "functional_fits are the host's own measurements of the ordered functions and decide about "
     "them; pictures decide only about the look. A size stated in "
-    "the description or instructions that contradicts the measurements is a fault: name both. "
+    "the description or instructions that contradicts the measurements is a fault: name both; "
+    "a size rounded by up to 2 mm does not contradict them. The editable source of a sculpture is "
+    "design.json, from which the host rebuilds it; its design.scad only opens the finished mesh, "
+    "which is intended and never a fault. "
     "Judge an aesthetics criterion by the attached pictures, or by the bodies in the design when "
     "none are attached, never by its rationale: a form that does not give the customer the "
     "ordered reason to choose it is a fault.",
@@ -425,11 +430,24 @@ def product_stages(brief, tasks, results, ordered):
             raise Outcome("product_revision_limit")
         latest = max(made, key=lambda task: task.revision)
     if used >= limit:
-        # The last correction may have broken what an earlier version already had right.
+        # The last correction may have spoiled an earlier version: the best looking one stays.
         judged = [task for task in products if results.get(quality_key(task))]
         sound = [task for task in judged if quality_passed(results[quality_key(task)])]
-        if sound and latest in judged and latest not in sound:
-            latest = max(sound, key=lambda task: task.revision)
+        usable = [
+            task
+            for task in judged
+            if results[quality_key(task)].get("file_checks", {}).get("passed")
+        ]
+        seen = set(results) | {task.key for task in tasks if task.status == "failed"}
+        waits = brief.get("team_review") and look_key(latest) not in seen
+        if latest in judged and not waits and (sound or usable):
+            latest = max(
+                sound or usable,
+                key=lambda task: (
+                    results.get(look_key(task), {}).get("appeal") or 0,
+                    task.revision,
+                ),
+            )
     suffix = f"-r{latest.revision}" if latest.revision else ""
     checks = [replace(QUALITY, key="quality" + suffix, revision=latest.revision)]
     first = min(task.revision for task in products if task.status != "failed")
@@ -484,6 +502,10 @@ def product_stages(brief, tasks, results, ordered):
 
 def quality_key(product):
     return f"quality-r{product.revision}" if product.revision else "quality"
+
+
+def look_key(product):
+    return LOOK.key + (f"-r{product.revision}" if product.revision else "")
 
 
 def open_issues(quality, acceptance, views=()):

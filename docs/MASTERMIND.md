@@ -22,8 +22,8 @@ automatyzacje, zasoby fotograficzne. Konfiguracja: `config/business_strategy.jso
 
 ## Decyzje
 
-- Jeden stały proces kampanii i jedna kolejka PostgreSQL. Najwyżej 3 poprawki; potem ostatnia
-  wersja kończy kampanię z listą uwag.
+- Jeden stały proces kampanii i jedna kolejka PostgreSQL. Najwyżej 3 poprawki; potem kampanię
+  kończy najładniejsza sprawna wersja z listą uwag.
 - Brak dowodu, że ktoś zapłaci, to ryzyko, a nie blokada. Zatrzymują tylko: brak potrzeby, prawa,
   bezpieczeństwo i niewykonalność.
 - Nie poprawiamy pojedynczych produktów ręcznie. Funkcje każdego produktu ustalają agenci,
@@ -34,7 +34,7 @@ automatyzacje, zasoby fotograficzne. Konfiguracja: `config/business_strategy.jso
   i zatwierdzeniu przez właściciela; można je wycofać. Zatwierdzony wniosek pozostaje hipotezą.
 - Zgoda na kampanię dotyczy jej zakresu i limitu. Niepewny koszt blokuje i nie jest ponawiany.
 - Wspólnym modelem jest Luna (profil `test` w `config/routing_policy.json`). Test mocniejszych
-  modeli: Twórca na Sol, Badacz i Quality na Terra (`role_models`). Działają tylko przy włączonych
+  modeli: Twórca na Astrze, Manager, Badacz i Quality na Terra (`role_models`). Działają tylko przy włączonych
   trasach `<agent>.strong`; po ich wyłączeniu, albo gdy brakuje na nie pieniędzy, pracuje Luna.
 - Tryb testowy (Mock) istnieje tylko do bezpłatnych testów programu. Na działającym systemie panel
   tworzy wyłącznie prawdziwe kampanie.

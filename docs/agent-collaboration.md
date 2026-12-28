@@ -34,8 +34,8 @@ flowchart TD
 - Runda pytań jest jedna i ma najwyżej trzy pytania. Odpowiedzią Managera jest pełne ostateczne
   zlecenie, więc ustalenie od razu trafia do pomiarów. Swobodnych rozmów agentów nie ma.
 - Poprawki mają etapy `product-rN`, `quality-rN`, `acceptance-rN`. Limit
-  `max_revision_rounds`: domyślnie i najwyżej **3**. Potem Manager ocenia ostatnią wersję taką,
-  jaka jest, i kampania się kończy. Zaległe uwagi są w `brief.open_issues`, a panel pokazuje
+  `max_revision_rounds`: domyślnie i najwyżej **3**. Potem wygrywa sprawna wersja, którą Manager jako klient
+  ocenił najwyżej (`appeal`, 1–10), Manager ocenia ją taką, jaka jest, i kampania się kończy. Zaległe uwagi są w `brief.open_issues`, a panel pokazuje
   „Produkt wadliwy”;
   taki produkt nie przejdzie do akceptacji publikacji.
 - Poprawki to wersje jednego produktu. Lista produktów pokazuje tylko najnowszą.
@@ -117,8 +117,9 @@ Reviewer (oczami użytkownika) oglądają jednocześnie te same zdjęcia. Ich uw
 do Twórcy, który dopracowuje **jeden** produkt. Każdą kolejną wersję sprawdza Quality i jeszcze raz
 Manager jako klient: mówi, za co obcy wziąłby tę rzecz i czy kupujący chętnie by ją kupił. Ocenia obraz, nie brak dowodu na cenę.
 Jeśli nie, produkt wraca do poprawki. Po wyczerpaniu limitu poprawek (bez zmian) kampania kończy
-się, a wynik dostaje w panelu ocenę „Nie do sprzedaży” z powodem. Gdy ostatnia poprawka popsuła
-wersję, która przeszła kontrolę, wynikiem jest ta wcześniejsza (jej numer jest w uwagach).
+się, a wynik dostaje w panelu ocenę „Nie do sprzedaży” z powodem. Wynikiem jest
+najładniejsza wersja, która przeszła kontrolę, a gdy żadna nie przeszła, najładniejsza ze sprawnym
+plikiem. Jej numer jest w uwagach, jeśli nie jest ostatnia.
 Przy pierwszym projekcie Twórca widzi do dwóch zdjęć prawdziwych przedmiotów z Wikimedia Commons;
 hasła układa Manager (`reference_queries`), a zdjęcie musi mieć w tytule co najmniej połowę słów hasła. Wikimedia wymaga kontaktu do
 operatora: `JARVIS_PUBLIC_CONTACT` w `.env`. Bez niego system zdjęć nie szuka, a ich brak
@@ -171,6 +172,6 @@ Trasy mają prefiks `/v1` i autoryzację Bearer.
 | GET /shared-experiences | Historia z filtrami; Mock domyślnie pomijany |
 
 Pola `orchestration`, `max_conflict_rounds` i `max_delegation_depth` są przyjmowane dla
-zgodności, ale nie zmieniają procesu. Politykę procesu (`campaign-process-v14`) wersjonuje
+zgodności, ale nie zmieniają procesu. Politykę procesu (`campaign-process-v15`) wersjonuje
 `app/process_contracts.py`; jest nadrzędna wobec opisu współpracy w instrukcjach ról, których
 nie aktywowano ponownie.

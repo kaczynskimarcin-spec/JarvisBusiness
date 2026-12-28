@@ -83,6 +83,8 @@ class DecisionOutput(StrictModel):
     product_order: ProductSpec | None = None
     # Also only from the order step: where the Creator can see well-made real objects.
     reference_queries: list[str] = Field(default_factory=list, max_length=2)
+    # Only from the customer's look at a finished version: 1 to 10 against paid things.
+    appeal: int | None = Field(default=None, ge=1, le=10)
 
 
 def endorses(result):
