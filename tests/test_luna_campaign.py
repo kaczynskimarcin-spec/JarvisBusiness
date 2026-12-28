@@ -422,17 +422,18 @@ FULL = [
 ]
 
 
-def test_the_owners_routes_give_three_roles_a_stronger_model(factory, settings, free_sources):
+def test_the_owners_routes_give_four_roles_a_stronger_model(factory, settings, free_sources):
     """Switching the routes off is the whole way back: every other test here runs without them."""
     settings = live(settings, "3")
-    wid = start(factory, settings, cost="1.5")
-    strong = {"product-creator": "analysis", "market-research": "visual", "quality": "visual"}
+    wid = start(factory, settings, cost="2.95")
+    strong = {"product-creator": "decision"}
+    strong |= dict.fromkeys(("manager", "market-research", "quality"), "visual")
     with factory.begin() as s:
         for account in s.scalars(select(BudgetAccount)):
             account.limit_usd = Decimal(3)
         for name, alias in strong.items():
             agent, model = s.get(Agent, name), load_config("models.json")["models"][alias]
-            agent.task_limit_usd = Decimal("0.6")
+            agent.task_limit_usd = Decimal("1.6")
             s.add(
                 ModelRoute(
                     id=f"{name}.strong",
@@ -444,7 +445,7 @@ def test_the_owners_routes_give_three_roles_a_stronger_model(factory, settings, 
                     cached_input_per_million=Decimal(model["cached"]),
                     output_per_million=Decimal(model["output"]),
                     max_input_tokens=65536,
-                    max_output_tokens=20480 if name == "product-creator" else 4096,
+                    max_output_tokens={"product-creator": 16384, "manager": 8192}.get(name, 4096),
                     enabled=True,
                     price_valid_until=datetime.now(UTC) + timedelta(days=1),
                 )
