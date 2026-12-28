@@ -59,7 +59,10 @@ def test_sdk_design_only_response_restores_owner_envelope_and_rejects_scope_fiel
     assert outcome["status"] == "succeeded"
     schema = calls[0]["text"]["format"]["schema"]
     proposal = schema["$defs"]["DesignProposal"]
-    assert set(proposal["properties"]) == {"design"} and not proposal["additionalProperties"]
+    assert (
+        set(proposal["properties"]) == {"design", "keep_forms"}
+        and not proposal["additionalProperties"]
+    )
     restored = ProductSpec.model_validate(outcome["result"]["generation"])
     assert (
         restored.requirements == owner.requirements and restored.design_brief == owner.design_brief

@@ -647,10 +647,10 @@ def test_the_team_refines_one_product_by_its_pictures(factory, settings, free_so
     assert team == {"manager": ["Dull front"], "reviewer": ["Thin edge"]}
     for stage in stages:
         shown = stage.startswith(("quality", "look", "acceptance")) or stage == "product-r1"
-        assert len(pictures(sent[stage])) == (2 if shown else 0), stage
+        assert len(pictures(sent[stage])) == (4 if shown else 0), stage
     # The Creator sees its own previous version; nobody's text carries the picture bytes.
     names = [item["name"] for item in seen["product-r1"]["visual_context"]["images"]]
-    assert names == ["photo-1.png", "photo-2.png"]
+    assert names == [f"photo-{number}.png" for number in range(1, 5)]
     assert "data_url" not in json.dumps(seen["product-r1"])
     assert seen["look-manager"]["research"] and "finance" not in seen["look-manager"]
 

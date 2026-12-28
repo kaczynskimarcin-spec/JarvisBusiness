@@ -13,7 +13,8 @@ Zdjęcia części oglądają też Twórca, Manager i Reviewer. Bez ważnej wycen
 Bryła musi mieć zlecone funkcje, zmierzone w pliku (`checks.fits`, opis w
 [przebiegu kampanii](agent-collaboration.md#kontrola-jakości)); to pomiar siatki, nie wydruku.
 Twórca może też rzeźbić (`solid.sculpture`): podaje miękkie kończyny jako linie z promieniem,
-pociągnięcia dłuta i fakturę. Blender (`app/native_sculpture.py`) stapia je w jedno ciało, a
+pociągnięcia dłuta (miękkie albo o ostrej krawędzi), gotowe oczy, nos i uśmiech oraz fakturę.
+Kończynę można spłaszczyć (uszy, płetwy, liście). Plik ma do 150 000 trójkątów. Blender (`app/native_sculpture.py`) stapia je w jedno ciało, a
 dokładne części robi OpenSCAD. Rzeźbę z nimi łączy Manifold, więc plik jest szczelny; gdy się nie
 uda, łączy je Blender. Istoty żywe i rośliny Twórca ma rzeźbić, a uchwyty i pudełka składać z brył.
 Kontrole formatów nie potwierdzają jakości biznesowej lub fizycznej przydatności.
@@ -32,7 +33,7 @@ parametrycznych generatorów, nie dowolne wykonywanie kodu wygenerowanego przez 
 | Format / narzędzie | Rzeczywiste pliki | Kontrola |
 | --- | --- | --- |
 | Blender, CPU | STL, GLB, `.blend`, PNG 640×480, źródło Python | Zamknięta siatka, orientacja, wymiary, objętość, jednostki GLB i niepusty render |
-| Zdjęcia (`photos`), Blender | Dwa PNG 800×600 gotowego pliku STL | Wymiary i niepusty obraz |
+| Zdjęcia (`photos`), Blender | Cztery PNG 800×600 gotowego pliku STL: dwie strony, przód i zbliżenie szczegółów | Wymiary i niepusty obraz |
 | OpenSCAD i Manifold | Edytowalny SCAD, STL | Siatka i wymiary jak wyżej |
 | CadQuery | STL, STEP, źródło Python | Poprawny solid przed eksportem; porównanie wymiarów i objętości STL |
 | openpyxl | XLSX: Expenses i Instructions | Formuły kwot brutto i sumy, walidacja wejścia, zamrożony nagłówek, brak makr/linków |

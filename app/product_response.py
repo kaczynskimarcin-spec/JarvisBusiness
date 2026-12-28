@@ -12,6 +12,7 @@ from app.role_contracts import ProductOutput, output_contract
 POLICY = (
     "\nProduct response binding v1: for this dynamic product the response schema's "
     "generation object contains ONLY design. Return generation={design: <bounded design>}. "
+    "In a revision return only what changes and name in keep_forms what stays. "
     "Do not repeat or modify requirements, design_brief, acceptance checks, formats or "
     "other envelope fields in the response. The host restores these immutable fields "
     "from the authorized input before production. Existing safety and tool limits apply."
@@ -37,6 +38,58 @@ class OrderQuestions(StrictModel):
 
 class DesignProposal(StrictModel):
     design: ProductDesign
+    # A revision: named limbs, marks and features of the previous sculpture that stay as they are.
+    keep_forms: list[str] = Field(default_factory=list, max_length=56)
+
+
+FORMS = ("limbs", "marks", "features")
+
+
+def previous_solid(context):
+    design = (context.get("previous_product") or {}).get("design") or {}
+    return design.get("solid") if isinstance(design, dict) else None
+
+
+def completed(answer, text):
+    """A revision names only its changes; the host puts the untouched rest of the part back."""
+    try:
+        data, before = json.loads(answer), previous_solid(json.loads(text))
+        solid = data["generation"]["design"]["solid"]
+        if not before or not solid:
+            return answer
+        old = {node["id"]: node for node in before["nodes"]}
+        nodes = {node["id"]: node for node in solid["nodes"]}
+        ordered, waiting = [], set()
+
+        def add(key):
+            """Parts before what uses them; a part that was not returned is the previous one."""
+            node = nodes.get(key) or old.get(key)
+            if not node or key in waiting:
+                return
+            waiting.add(key)
+            attached = (node.get("attach") or {}).get("to")
+            for other in [*node["inputs"], *([attached] if attached else [])]:
+                add(other)
+            ordered.append({k: v for k, v in node.items() if k != "real_range"})
+
+        places = [item["node"] for item in data["generation"]["design"]["fit_locations"]]
+        for key in [*nodes, *filter(None, places), solid["output"]]:
+            add(key)
+        solid["nodes"] = ordered
+        shape, earlier = solid.get("sculpture"), before.get("sculpture")
+        if earlier and any(node["operation"] == "sculpture" for node in ordered):
+            keep = set(data["generation"].get("keep_forms") or [])
+            if not shape:
+                solid["sculpture"] = earlier
+            else:
+                for part in FORMS:
+                    new = {item["name"] for item in shape[part]}
+                    kept = [x for x in earlier.get(part, []) if x["name"] in keep - new]
+                    shape[part] = kept + shape[part]
+                shape["limbs"] = shape["limbs"] or earlier["limbs"]
+        return json.dumps(data)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return answer  # The contract check that follows names what is wrong.
 
 
 class DesignProductOutput(ProductOutput):

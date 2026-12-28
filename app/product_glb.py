@@ -4,6 +4,8 @@ import io
 import json
 import struct
 
+from app.product_sandbox import MESH_LIMIT
+
 
 def glb_as_stl(content):
     import trimesh
@@ -40,7 +42,7 @@ def glb_as_stl(content):
         or len(document.get("accessors", [])) > 64
         or document.get("animations")
         or document.get("skins")
-        or any(a.get("count", 0) > 150000 for a in document.get("accessors", []))
+        or any(a.get("count", 0) > 3 * MESH_LIMIT for a in document.get("accessors", []))
     ):
         raise ValueError("Unsupported or external GLB resources")
     binary_size = len(chunks[1][1])
@@ -56,7 +58,7 @@ def glb_as_stl(content):
         raise ValueError("GLB must contain bounded triangle primitives")
     scene = trimesh.load(io.BytesIO(content), file_type="glb", force="scene", resolver={})
     mesh = scene.to_mesh()
-    if not 0 < len(mesh.faces) <= 50000:
+    if not 0 < len(mesh.faces) <= MESH_LIMIT:
         raise ValueError("Invalid GLB geometry complexity")
     # glTF is Y-up in meters; our product QA contract is Z-up in millimeters.
     mesh.apply_transform(

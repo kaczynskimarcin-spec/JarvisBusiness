@@ -26,5 +26,5 @@
   },
   "source": "https://developers.openai.com/api/docs/guides/images-vision",
   "status": "owner_enabled_2026-12-27; about 231 tokens per picture are documented for the previous Luna, the ceiling is about nine times higher",
-  "limits": {"max_images": 2, "max_side": 512, "max_encoded_bytes": 350000}
+  "limits": {"max_images": 4, "max_side": 512, "max_encoded_bytes": 350000}
 }

@@ -9,7 +9,7 @@ import bpy
 import numpy as np
 from mathutils import Matrix, Vector, noise
 
-FACES = 42000  # The host checks files of up to 50000 triangles.
+FACES = 130000  # The host checks files of up to 150000 triangles.
 
 
 def add_mesh(points, faces):
@@ -47,8 +47,12 @@ def balls(lines):
     faces = np.array([face.vertices for face in ball.data.polygons])
     bpy.data.objects.remove(ball)
     every = np.vstack(lines)
-    points = (unit[None] * every[:, None, 3:] + every[:, None, :3]).reshape(-1, 3)
-    return points, (faces[None] + np.arange(len(every))[:, None, None] * len(unit)).reshape(-1, 3)
+    thin, flat = every[:, 4:7], every[:, 7]
+    pressed = (unit @ thin.T).T * (flat - 1)[:, None]
+    unit = unit[None] + pressed[:, :, None] * thin[:, None]
+    points = (unit * every[:, None, 3:4] + every[:, None, :3]).reshape(-1, 3)
+    first = np.arange(len(every))[:, None, None] * unit.shape[1]
+    return points, (faces[None] + first).reshape(-1, 3)
 
 
 def pattern(kind, points, size):
@@ -75,21 +79,29 @@ def pattern(kind, points, size):
 def sculpt(plan):
     points, faces = balls(plan["limbs"])
     extent = float(np.ptp(points, axis=0).max())
-    fine = min(max(extent / 200, 0.3), 2.0)
+    fine = min(max(extent / 300, 0.25), 2.0)
     body = add_mesh(points, faces)
-    change(body, "REMESH", mode="VOXEL", voxel_size=fine * 2)
+    # Melting works on a coarse skin, chiselling on a fine one.
+    change(body, "REMESH", mode="VOXEL", voxel_size=max(extent / 100, 0.6))
     if plan["softness"] > 0:
         change(body, "SMOOTH", factor=0.5, iterations=max(1, round(plan["softness"] * 30)))
     change(body, "REMESH", mode="VOXEL", voxel_size=fine)
-    change(body, "SMOOTH", factor=0.5, iterations=4)
+    change(body, "SMOOTH", factor=0.5, iterations=12)
     calm = np.ones(len(body.data.vertices))  # A surface never hides a chiselled detail.
-    for mark in plan["marks"]:
-        points, near = read(body, "co"), np.full(len(calm), 9.0)
-        for *place, radius in mark["line"]:
-            # Melting moves the skin a little; the chisel follows it.
-            skin = body.closest_point_on_mesh(Vector(place))[1]
-            near = np.minimum(near, np.linalg.norm(points - np.array(skin), axis=1) / radius)
-        push(body, mark["depth_mm"] * np.exp(-1.5 * near**2))
+    # Every stroke is measured on the untouched skin, so a pupil lands on its raised eye.
+    points = read(body, "co")
+    skins = [
+        [np.array(body.closest_point_on_mesh(Vector(place[:3]))[1]) for place in mark["line"]]
+        for mark in plan["marks"]
+    ]
+    for mark, places in zip(plan["marks"], skins, strict=True):
+        near = np.full(len(calm), 9.0)
+        for skin, (*_, radius) in zip(places, mark["line"], strict=True):
+            some = np.flatnonzero((np.abs(points - skin) < 3 * radius).all(axis=1))
+            away = np.linalg.norm(points[some] - skin, axis=1) / radius
+            near[some] = np.minimum(near[some], away)
+        slope = 1 / (1 + near**10) if mark["crisp"] else np.exp(-1.5 * near**2)
+        push(body, mark["depth_mm"] * slope)
         calm = np.minimum(calm, np.clip((near - 1) / 2, 0, 1))
     if plan["surface"] != "none":
         height = pattern(plan["surface"], read(body, "co"), plan["surface_size_mm"])

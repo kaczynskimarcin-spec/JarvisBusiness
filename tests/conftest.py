@@ -80,8 +80,10 @@ def quick_photos(request, monkeypatch):
             return run(self, tool, args, **options)
         from PIL import Image, ImageDraw
 
+        from app.dynamic_products import PHOTOS
+
         assert self.read("openscad.stl")
-        for name in ("photo-1.png", "photo-2.png"):
+        for name in PHOTOS:
             image = Image.new("RGB", (800, 600), "white")
             ImageDraw.Draw(image).rectangle((200, 200, 500, 400), fill="teal")
             image.save(self.directory / name)

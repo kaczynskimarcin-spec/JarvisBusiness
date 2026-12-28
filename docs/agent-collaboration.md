@@ -106,7 +106,7 @@ klient miałby wybrać tę część, Twórca sam wymyśla i porównuje różne f
 wybraną. Cudzych postaci i marek nie wolno kopiować.
 Pojedyncze bryły buduje OpenSCAD, a łączy je biblioteka Manifold (sekundy zamiast minut). Gdy jej
 się nie uda, całość liczy sam OpenSCAD, do 10 minut. STEP robi CadQuery, tylko z prostych brył.
-Blender dokłada dwa zdjęcia gotowego pliku. Awaria narzędzia oznacza darmową drugą próbę na tym
+Blender dokłada cztery zdjęcia gotowego pliku. Awaria narzędzia oznacza darmową drugą próbę na tym
 samym projekcie; dopiero potem płatną poprawkę. Etap tworzenia ma łącznie 30 minut, inne po 5.
 Zlecone teksty, których Twórca nie napisał, host sam dopisuje do PDF i HTML. Przy części 3D odpowiedź bez bryły jest niemożliwa już w schemacie.
 W profilu testowym tylko Twórca ma wysoki poziom namysłu (`role_reasoning_effort`). Namysł liczy
@@ -127,6 +127,9 @@ nich. Host mierzy też, czy ściany nie są za cienkie do druku (`walls_printabl
 nie zasłania małego otworu na śrubę (`holes_reachable`). O wymiarach decyduje pomiar, zdjęcie
 tylko o wyglądzie. Pomysł na bryłę podaje sposób budowy (`construction`: proste bryły, krzywe
 albo rzeźba), a nie narzędzie. Istoty żywe i rośliny powstają jako rzeźba.
+
+W poprawce Twórca zwraca tylko to, co zmienia. Resztę części i formy z `keep_forms` system bierze
+bez zmian z poprzedniej wersji.
 
 Bryła musi być jednym połączonym kawałkiem (`one_piece`). Gdy nie jest, Product Creator dostaje
 w poprawce liczbę kawałków, ich położenie i odstępy zmierzone w pliku.

@@ -11,6 +11,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from html import unescape
 
 from app.design_geometry import covered_holes, idle_cuts, measure_fits, thin_walls
+from app.product_sandbox import MESH_LIMIT
 from app.product_specs import ProductSpec
 
 
@@ -56,7 +57,7 @@ def validate_dynamic_file(name, content, raw):
                 finite=all(math.isfinite(value) for value in extents),
                 nondegenerate=all(value > 0 for value in extents),
                 bounded_extent=max(extents) <= 2000,
-                complexity=len(mesh.faces) <= 50000,
+                complexity=len(mesh.faces) <= MESH_LIMIT,
                 positive_volume=bool(
                     math.isfinite(mesh.volume) and mesh.volume > acceptance.min_volume_mm3
                 ),

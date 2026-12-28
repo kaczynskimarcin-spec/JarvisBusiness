@@ -11,7 +11,8 @@ from pathlib import Path
 from app.errors import DomainError
 
 FILE_LIMIT = 8_000_000
-BUNDLE_LIMIT = 16_000_000
+BUNDLE_LIMIT = 32_000_000
+MESH_LIMIT = 150_000  # Triangles; a binary STL of this size stays below FILE_LIMIT.
 
 
 def native_limits():

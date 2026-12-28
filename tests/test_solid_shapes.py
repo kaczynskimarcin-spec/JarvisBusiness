@@ -172,7 +172,7 @@ def test_a_figure_must_stand_and_gets_photos_of_the_finished_file():
 
     bundle = build_files(TEXT, spec(figure(0), fits=[stand], render=True))
     assert bundle["spec"]["formats"] == ["openscad", "photos"] and bundle["qa"]["passed"]
-    for name in ("photo-1.png", "photo-2.png"):
+    for name in (f"photo-{number}.png" for number in range(1, 5)):
         with Image.open(io.BytesIO(base64.b64decode(bundle["files"][name]))) as image:
             assert image.size == (800, 600)
     tools = [item["tool"] for row in bundle["receipt"]["adapters"] for item in row["commands"]]

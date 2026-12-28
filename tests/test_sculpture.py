@@ -4,15 +4,17 @@ import base64
 import io
 import json
 
+import numpy as np
 import pytest
 import trimesh
 from pydantic import ValidationError
 
-from app.design_geometry import contains, place
-from app.dynamic_products import compiled
+from app.design_geometry import contains, described, place
+from app.dynamic_products import close_up, compiled
 from app.product_design import SolidDesign
 from app.product_engine import build_files
-from app.product_sandbox import ProductSandbox
+from app.product_response import completed
+from app.product_sandbox import MESH_LIMIT, ProductSandbox
 from app.product_specs import ProductSpec
 from app.response_binding import bind_solid
 
@@ -145,3 +147,82 @@ def test_a_reference_picture_must_name_what_was_searched():
     assert names("File:Eagle bookends.jpg", "cat bookend")
     assert not names("File:Woman sitting at a desk (AM 79406-2).jpg", "wooden cat bookend")
     assert not names("File:Cathedral education.jpg", "cat figurine")
+
+
+def test_flat_limbs_and_facial_features_are_chiselled_and_get_their_own_photograph():
+    head = {"name": "head", "line": [[0, 0, 20, 20]]}
+    ear = {"name": "ear", "line": [[12, 0, 36, 6], [15, 0, 52, 3]], "mirror": True, "flat": 0.4}
+    eye = {"kind": "eye_open", "at_mm": [7, -19, 24], "facing": [0.3, -1, 0.1], "size_mm": 9}
+    face = [
+        {**eye, "name": "eye", "mirror": True},
+        {**eye, "kind": "nose", "at_mm": [0, -20, 18], "facing": [0, -1, 0]},
+        {**eye, "kind": "smile", "at_mm": [0, -19, 12], "facing": [0, -1, 0]},
+    ]
+    floor = {"id": "floor", "operation": "box", "size_mm": [90, 90, 20], "center_mm": [0, 0, -8]}
+    nodes = [NODES[0], floor]
+    nodes.append({"id": "part", "operation": "difference", "inputs": ["body", "floor"]})
+    made = {}
+    for name, features in (("plain", []), ("face", face)):
+        body = {"limbs": [head, ear], "features": features}
+        solid = SolidDesign.model_validate({"sculpture": body, "nodes": nodes, "output": "part"})
+        with ProductSandbox() as sandbox:
+            data = compiled(solid, sandbox)
+        made[name] = trimesh.load(io.BytesIO(data), file_type="stl")
+        assert made[name].is_watertight and made[name].body_count == 1
+    # The host's own box knows how thin a pressed limb is.
+    points = made["plain"].vertices
+    tip = points[points[:, 2] > 47]
+    assert np.ptp(tip[:, 1]) < 4 and np.ptp(tip[tip[:, 0] > 0][:, 0]) > 4
+    front = {key: mesh.vertices[mesh.vertices[:, 1] < -10] for key, mesh in made.items()}
+    depth = np.abs(np.linalg.norm(front["face"] - [0, 0, 20], axis=1) - 20)
+    assert depth.max() > 0.8 and len(made["face"].faces) <= MESH_LIMIT
+    focus = close_up(solid)
+    assert abs(focus["at"][0]) < 1 and focus["way"][1] < -0.9 and focus["reach"] < 30
+
+
+def test_a_revision_returns_only_changes_and_the_host_keeps_the_rest():
+    names = {"limbs": "torso", "marks": "fold"}
+    old = {**BODY, "features": []}
+    for part, name in names.items():
+        old[part] = [{**item, "name": f"{name}{i}"} for i, item in enumerate(BODY[part])]
+    previous = SolidDesign.model_validate({"sculpture": old, "nodes": NODES, "output": "part"})
+    design = described({"solid": previous.model_dump(mode="json")})
+    text = json.dumps({"previous_product": {"design": design}})
+    hole = {**design["solid"]["nodes"][2], "size_mm": [9, 9, 20]}
+    hole.pop("real_range")
+    shape = {**old, "limbs": [], "marks": [{**old["marks"][0], "depth_mm": -2}]}
+
+    def answer(keep, sculpture):
+        solid = {"sculpture": sculpture, "nodes": [hole], "output": "part"}
+        part = {"design": {"solid": solid, "fit_locations": []}, "keep_forms": keep}
+        done = json.loads(completed(json.dumps({"generation": part}), text))
+        return SolidDesign.model_validate(done["generation"]["design"]["solid"])
+
+    solid = answer(["torso0"], shape)
+    sizes = {node.id: node.size_mm[0] for node in solid.nodes}
+    assert sizes["hole"] == 9 and set(sizes) == {"body", "under", "hole", "part"}
+    assert [limb.name for limb in solid.sculpture.limbs] == ["torso0"]  # torso1 was dropped.
+    assert [mark.depth_mm for mark in solid.sculpture.marks] == [-2]
+    assert answer([], None).sculpture == previous.sculpture
+    # Without a previous version, or with a broken answer, nothing is touched.
+    assert completed("{}", text) == "{}" and completed("no json", "{}") == "no json"
+
+
+def test_only_a_revision_may_leave_parts_out():
+    from app.agent_schemas import evidence_bound_schema
+    from app.product_response import response_contract
+
+    needs = {"category": "utility_3d", "deliverables": ["stl"]}
+    brief = {"goal": "A small original part", "customer": "Makers", "checks": {"fits": []}}
+    context = {"generation": {"requirements": needs, "design_brief": brief}}
+    old = {"nodes": NODES, "sculpture": {**BODY, "limbs": [{**BODY["limbs"][0], "name": "neck"}]}}
+    for before in (None, old):
+        if before:
+            context["previous_product"] = {"design": {"solid": before}}
+        text = json.dumps(context)
+        schema = response_contract("product_creator", text).model_json_schema()
+        defs = evidence_bound_schema(schema, text)["$defs"]
+        keep = defs["DesignProposal"]["properties"]["keep_forms"]
+        assert keep["items"] == {"type": "string", "enum": ["neck"]} if before else True
+        assert (keep["maxItems"] == 0) is not bool(before)
+        assert ("minItems" in defs["SolidDesign"]["properties"]["nodes"]) is not bool(before)

@@ -26,20 +26,95 @@ def centre_line(points, mirrored):
     return [points, points * [-1, 1, 1, 1]] if mirrored else [points]
 
 
+def unit(way, otherwise):
+    way = np.array(way, dtype=float)
+    size = np.linalg.norm(way)
+    return way / size if size > 1e-6 else np.array(otherwise, dtype=float)
+
+
 def limbs(sculpture):
-    return [line for limb in sculpture.limbs for line in centre_line(limb.line, limb.mirror)]
+    """Every ball as [x, y, z, radius, thin direction x, y, z, share of the radius left there]."""
+    rows = []
+    for limb in sculpture.limbs:
+        for side, line in enumerate(centre_line(limb.line, limb.mirror)):
+            thin = unit(limb.flat_along, (0, 1, 0)) * ([-1, 1, 1] if side else 1)
+            rows.append(np.hstack([line, np.tile([*thin, limb.flat], (len(line), 1))]))
+    return rows
 
 
 def body_box(sculpture):
     balls = np.vstack(limbs(sculpture))
-    return (balls[:, :3] - balls[:, 3:]).min(axis=0), (balls[:, :3] + balls[:, 3:]).max(axis=0)
+    middle, thin, flat = balls[:, :3], balls[:, 4:7], balls[:, 7:]
+    reach = balls[:, 3:4] * np.sqrt(1 - (1 - flat**2) * thin**2)
+    return (middle - reach).min(axis=0), (middle + reach).max(axis=0)
 
 
 def body_contains(sculpture, points):
     inside = np.zeros(len(points), dtype=bool)
-    for *middle, radius in np.vstack(limbs(sculpture)):
-        inside |= ((points - middle) ** 2).sum(axis=1) <= radius**2
+    for ball in np.vstack(limbs(sculpture)):
+        away, thin = points - ball[:3], ball[4:7]
+        away = away + np.outer(away @ thin, thin) * (1 / ball[7] - 1)
+        inside |= (away**2).sum(axis=1) <= ball[3] ** 2
     return inside
+
+
+LID = [[-0.52, 0], [-0.3, 0.26], [0, 0.36], [0.3, 0.26], [0.52, 0], [0.3, -0.24], [0, -0.32]]
+LID += [[-0.3, -0.24], [-0.52, 0]]
+CLOSED = [[-0.5, -0.1], [-0.27, 0.12], [0, 0.2], [0.27, 0.12], [0.5, -0.1]]
+SMILE = [[-0.5, 0.16], [-0.28, -0.06], [0, -0.14], [0.28, -0.06], [0.5, 0.16]]
+NOSE = [[-0.28, 0.16], [0.28, 0.16], [0, -0.22], [-0.28, 0.16]]
+# Strokes in units of the feature's size: points [right, up], reach, depth, crisp.
+FEATURES = {
+    "eye_open": [
+        ([[0, 0]], 0.5, 0.16, False),
+        (LID, 0.06, -0.12, True),
+        ([[0, 0]], 0.16, -0.16, True),
+    ],
+    "eye_closed": [(CLOSED, 0.1, -0.2, True)],
+    "nose": [(NOSE, 0.24, 0.34, False)],
+    "smile": [(SMILE, 0.05, -0.12, True)],
+}
+
+
+def sides(feature):
+    yield np.array(feature.at_mm, dtype=float), unit(feature.facing, (0, -1, 0))
+    if feature.mirror:
+        flip = np.array([-1, 1, 1])
+        yield feature.at_mm * flip, unit(feature.facing, (0, -1, 0)) * flip
+
+
+def chiselled(feature):
+    """The strokes of a ready detail; no line gets finer than a nozzle can print."""
+    for at, way in sides(feature):
+        up = unit(np.array([0, 0, 1]) - way[2] * way, (0, 1, 0))
+        right = np.cross(up, way)
+        for points, reach, depth, crisp in FEATURES[feature.kind]:
+            line = [
+                [*(at + feature.size_mm * (x * right + y * up)), max(0.6, feature.size_mm * reach)]
+                for x, y in points
+            ]
+            deep = np.sign(depth) * np.clip(abs(depth) * feature.size_mm, 0.8, 6)
+            yield {
+                "line": centre_line(line, False)[0].round(3).tolist(),
+                "depth_mm": float(deep),
+                "crisp": crisp,
+            }
+
+
+def details(sculpture):
+    """The place worth a close look: the features, otherwise the chisel strokes."""
+    spots = [spot for feature in sculpture.features for spot in sides(feature)]
+    if spots:
+        places, way = np.array([at for at, _ in spots]), sum(way for _, way in spots)
+        wide = max(feature.size_mm for feature in sculpture.features)
+    elif sculpture.marks:
+        lines = [line for mark in sculpture.marks for line in centre_line(mark.line, mark.mirror)]
+        places, way, wide = np.vstack(lines)[:, :3], np.zeros(3), 5
+    else:
+        return None
+    middle = (places.min(axis=0) + places.max(axis=0)) / 2
+    reach = np.linalg.norm(np.ptp(places, axis=0)) / 2 + wide
+    return {"at": middle, "way": unit(way, (0.3, -1, 0.2)), "reach": float(reach)}
 
 
 def check(solid):
@@ -85,9 +160,10 @@ def plan(solid):
         "tree": step(solid.output),
         "limbs": [line.round(3).tolist() for line in limbs(body)],
         "marks": [
-            {"line": line.round(3).tolist(), "depth_mm": mark.depth_mm}
+            {"line": line.round(3).tolist(), "depth_mm": mark.depth_mm, "crisp": mark.crisp}
             for mark in body.marks
             for line in centre_line(mark.line, mark.mirror)
-        ],
+        ]
+        + [stroke for feature in body.features for stroke in chiselled(feature)],
         **body.model_dump(include={"softness", "surface", "surface_mm", "surface_size_mm"}),
     }, pieces

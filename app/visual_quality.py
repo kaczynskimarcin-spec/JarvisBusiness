@@ -15,6 +15,8 @@ from app.capabilities import fingerprint, load_config
 from app.errors import DomainError
 from app.models import Artifact, ArtifactFile
 
+MAX_IMAGES = 4
+
 
 class VisionQuote(StrictModel):
     detail: Literal["low", "high"] = "low"
@@ -113,6 +115,8 @@ def prepare_visual(session, artifact_id):
     coverage = {
         "photo-1.png": {"stl"},
         "photo-2.png": {"stl"},
+        "photo-3.png": {"stl"},
+        "photo-4.png": {"stl"},
         "render.png": {"stl", "blend"},
         "openscad-preview.png": {"stl"},
         "cadquery-preview.png": {"stl", "step"},
@@ -130,7 +134,7 @@ def prepare_visual(session, artifact_id):
                 "cadquery": {"stl", "step"},
             }.get(adapter, {adapter})
     covered = set()
-    for file in files[:2]:
+    for file in files[:MAX_IMAGES]:
         if hashlib.sha256(file.content).hexdigest() != file.sha256:
             raise DomainError("visual_artifact_integrity_failed", 403)
         digest, encoded = as_jpeg(file.content)
@@ -151,7 +155,7 @@ def prepare_visual(session, artifact_id):
             {"id": f"visual-{index}", "criterion": text} for index, text in enumerate(criteria)
         ],
         "images": images,
-        "truncated": len(files) > 2,
+        "truncated": len(files) > MAX_IMAGES,
         "missing_visual_targets": sorted(targets - covered),
         "limitations": (
             "Only attached PNG views. CAD wireframes and workbook projections are not "

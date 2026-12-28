@@ -6,9 +6,10 @@ from html import escape
 from pathlib import Path
 
 from app.errors import DomainError
+from app.product_sandbox import MESH_LIMIT
 from app.solid_shapes import RICH, body_source
 
-PHOTOS = ("photo-1.png", "photo-2.png")
+PHOTOS = ("photo-1.png", "photo-2.png", "photo-3.png", "photo-4.png")
 NATIVE = Path(__file__).with_name("native_design.py").resolve()
 SCULPTOR = NATIVE.with_name("native_sculpture.py")
 BLENDER = ["--background", "--factory-startup", "--disable-autoexec"]
@@ -340,12 +341,30 @@ def compiled(solid, sandbox):
     return sculpted(steps, sandbox)
 
 
+def close_up(solid):
+    """Where the last photograph looks: the details of a sculpture, in the finished part."""
+    from app.design_geometry import output_matrix, rotation
+    from app.sculpture import details
+
+    found = details(solid.sculpture) if solid.sculpture else None
+    node = next((node for node in solid.nodes if node.operation == "sculpture"), None)
+    moved = found and output_matrix({item.id: item for item in solid.nodes}, solid.output, node.id)
+    if not moved:
+        return None
+    turn = moved[0] @ rotation(node.rotation_deg)
+    return {
+        "at": (turn @ found["at"] + moved[0] @ node.position_mm + moved[1]).tolist(),
+        "way": (turn @ found["way"]).tolist(),
+        "reach": found["reach"],
+    }
+
+
 def mesh_preview(data):
     import trimesh
     from PIL import Image, ImageDraw
 
     mesh = trimesh.load(io.BytesIO(data), file_type="stl", force="mesh", process=True)
-    if len(mesh.faces) > 50000:
+    if len(mesh.faces) > MESH_LIMIT:
         raise DomainError("design_mesh_complexity_exceeded", 422)
     image = Image.new("RGB", (640, 480), "white")
     draw = ImageDraw.Draw(image)
@@ -414,7 +433,9 @@ def build(adapter, product, spec, sandbox):
                 if adapter != "cadquery"
                 else ["-I", str(NATIVE), "cadquery", "design.json"]
             )
-            sandbox.run("cadquery" if adapter == "cadquery" else "blender", args, timeout=300)
+            if adapter == "photos" and (focus := close_up(spec.design.solid)):
+                sandbox.write("focus.json", json.dumps(focus).encode())
+            sandbox.run("cadquery" if adapter == "cadquery" else "blender", args, timeout=600)
             names = {
                 "blender": ("blender.stl", "blender.glb", "render.png"),
                 "photos": PHOTOS,

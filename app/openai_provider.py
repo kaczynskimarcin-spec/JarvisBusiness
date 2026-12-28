@@ -7,7 +7,7 @@ import openai
 from pydantic import ValidationError
 
 from app.agent_schemas import evidence_bound_schema, structured_schema
-from app.product_response import bind_response, response_contract
+from app.product_response import bind_response, completed, response_contract
 
 
 def strict_schema(schema):
@@ -71,7 +71,7 @@ class OpenAIProvider:
         if images:
             if not snapshot["route"].get("vision_quote_verified"):
                 raise PermissionError("separate_vision_quote_required")
-            if len(images) > 2 or any(
+            if len(images) > 4 or any(
                 len(item) > 350000
                 or not item.startswith(("data:image/png;base64,", "data:image/jpeg;base64,"))
                 for item in images
@@ -186,7 +186,7 @@ class OpenAIProvider:
                 outcome["provider_diagnostics"]["incomplete_reason"] = reason
             return {**outcome, "error_code": "openai_incomplete"}
         try:
-            output = contract.model_validate_json(response.output_text)
+            output = contract.model_validate_json(completed(response.output_text, text))
             result = bind_response(output, text)
         except ValidationError as exc:
             errors = validation_diagnostics(exc, contract)

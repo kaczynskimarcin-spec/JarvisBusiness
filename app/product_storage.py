@@ -10,6 +10,7 @@ from app.capabilities import fingerprint
 from app.errors import DomainError
 from app.models import Artifact, ArtifactFile
 from app.product_adapters import MEDIA
+from app.product_sandbox import BUNDLE_LIMIT
 from app.product_specs import ProductSpec
 from app.product_validation import validate_bundle
 from app.registry import audit
@@ -93,7 +94,7 @@ def store_product(session, job, outcome, context):
                 if len(encoded) > 11_000_000:
                     raise ValueError("Oversize")
                 files[name] = base64.b64decode(encoded, validate=True)
-            if sum(map(len, files.values())) > 16_000_000:
+            if sum(map(len, files.values())) > BUNDLE_LIMIT:
                 raise ValueError("Oversize bundle")
         except ValueError:
             raise DomainError("invalid_product_files", 422) from None

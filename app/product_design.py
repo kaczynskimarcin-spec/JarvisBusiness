@@ -147,21 +147,39 @@ Line = Annotated[
 class Limb(StrictModel):
     """Points [x, y, z, radius]; the host runs one soft limb through them."""
 
+    name: str = Field(default="", max_length=30)
     line: Line
     mirror: bool = False
+    # Below 1 the limb is pressed thin along flat_along: an ear, a fin, a leaf, a petal.
+    flat: float = Field(default=1, ge=0.1, le=1, allow_inf_nan=False)
+    flat_along: list[Number] = Field(default_factory=lambda: [0, 1, 0], min_length=3, max_length=3)
 
 
 class Mark(StrictModel):
     """A chisel stroke along [x, y, z, reach]: raised when positive, carved when negative."""
 
+    name: str = Field(default="", max_length=30)
     line: Line
+    crisp: bool = False  # A clean edge at its reach instead of a soft slope.
     depth_mm: float = Field(ge=-6, le=6, allow_inf_nan=False)
+    mirror: bool = False
+
+
+class Feature(StrictModel):
+    """A ready facial detail that the host chisels on the nearest skin."""
+
+    name: str = Field(default="", max_length=30)
+    kind: Literal["eye_open", "eye_closed", "nose", "smile"]
+    at_mm: list[Number] = Field(min_length=3, max_length=3)
+    facing: list[Number] = Field(min_length=3, max_length=3)
+    size_mm: float = Field(ge=2, le=80, allow_inf_nan=False)
     mirror: bool = False
 
 
 class Sculpture(StrictModel):
     limbs: list[Limb] = Field(min_length=1, max_length=24)
     marks: list[Mark] = Field(default_factory=list, max_length=24)
+    features: list[Feature] = Field(default_factory=list, max_length=8)
     softness: float = Field(default=0.4, ge=0, le=1, allow_inf_nan=False)
     surface: Literal["none", "rough", "hair", "wood", "scales"] = "none"
     surface_mm: float = Field(default=0.4, ge=0, le=2, allow_inf_nan=False)

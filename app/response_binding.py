@@ -37,6 +37,7 @@ def bind_response(schema, context):
     if coordination.get("visual_review_available") is False:
         bind_unavailable_vision(defs)
     bind_fit_locations(defs, context.get("generation") or {})
+    bind_kept(defs, context)
     if "review_contract" in (context.get("product") or {}):
         bind_quality(schema, defs, context)
     if (context.get("learning_analysis") or {}).get("lesson_recipients"):
@@ -109,6 +110,22 @@ def bind_fit_locations(defs, order):
     design["fit_locations"].update(minItems=len(wanted), maxItems=len(wanted))
     if wanted:
         place["fit"] = choice(wanted)
+
+
+def bind_kept(defs, context):
+    """A revision may leave out what stays; the host takes it from the previous version."""
+    from app.product_response import FORMS, previous_solid
+
+    if not (proposal := fields(defs, "DesignProposal")):
+        return
+    before = previous_solid(context)
+    shape = (before or {}).get("sculpture") or {}
+    names = {item.get("name") for part in FORMS for item in shape.get(part, [])} - {None, ""}
+    limit_items(proposal["keep_forms"], names)
+    if before and (solid := fields(defs, "SolidDesign")):
+        solid["nodes"].pop("minItems", None)
+        if body := fields(defs, "Sculpture"):
+            body["limbs"].pop("minItems", None)
 
 
 def bind_solid(defs, design, needs):

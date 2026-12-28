@@ -109,7 +109,7 @@ def studio(part):
     scene = bpy.context.scene
     scene.unit_settings.system, scene.unit_settings.scale_length = "METRIC", 0.001
     scene.render.engine, scene.view_settings.view_transform = "CYCLES", "Filmic"
-    scene.cycles.device, scene.cycles.samples = "CPU", 28
+    scene.cycles.device, scene.cycles.samples = "CPU", 20
     scene.cycles.use_denoising, scene.cycles.max_bounces = False, 3
     scene.render.threads_mode, scene.render.threads = "FIXED", 2
     scene.render.resolution_percentage = 100
@@ -135,9 +135,20 @@ def picture(name, center, reach, way, size):
 
 
 def product_photos(path):
+    from mathutils import Vector
+
     center, reach = studio(load_part(path))
     picture("photo-1.png", center, reach, (1.1, -1.7, 1.1), (800, 600))
     picture("photo-2.png", center, reach, (-1.6, 1.2, 0.7), (800, 600))
+    picture("photo-3.png", center, reach, (0, -1, 0.12), (800, 600))
+    focus = Path("focus.json")
+    if focus.is_file():
+        near = json.loads(focus.read_text())
+        way = (near["way"][0] + 0.25, near["way"][1], near["way"][2] + 0.15)
+        near = Vector(near["at"]), max(near["reach"], reach / 5), way
+    else:  # Without a sculpture the upper part from the front.
+        near = center + Vector((0, 0, reach * 0.3)), reach / 2, (0.5, -1, 0.35)
+    picture("photo-4.png", *near, (800, 600))
 
 
 def blender_files(path):
@@ -163,6 +174,7 @@ def blender_files(path):
             export_animations=False,
             export_cameras=False,
             export_lights=False,
+            export_normals=False,  # Flat ones triple the file; viewers make the same themselves.
         )
     finally:
         part.matrix_world = original

@@ -222,11 +222,13 @@ PRODUCT = Stage(
 REVISION = (
     "Correct the product using every issue in feedback. Keep the order unchanged, change the "
     "design or content that failed, preserve provenance and describe the actual change. "
-    "Attached pictures show your previous version from two sides: look at them first and compare "
-    "them with what you intended. feedback.team_review holds the views of your team on the same "
-    "pictures; weigh them, keep what already works and refine this one product. When they do not "
-    "recognise the form or would not pay for it, rebuild its shape and proportions: retouching "
-    "small details is then no answer."
+    "Attached pictures show your previous version from both sides, from the front and close "
+    "up: look at them first and compare them with what you intended. feedback.team_review holds "
+    "the views of your team on the same pictures; weigh them, keep what already works and refine "
+    "this one product. When they do not recognise the form or would not pay for it, rebuild its "
+    "shape and proportions: retouching small details is then no answer. Otherwise change only "
+    "the places that were named: the host takes every solid node you do not return, and every "
+    "form named in keep_forms, unchanged from the previous version."
 )
 LOOK = Stage(
     "look-manager",
