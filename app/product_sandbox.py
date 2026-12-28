@@ -19,7 +19,7 @@ def native_limits():
 
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     resource.setrlimit(resource.RLIMIT_FSIZE, (FILE_LIMIT, FILE_LIMIT))
-    resource.setrlimit(resource.RLIMIT_CPU, (150, 150))
+    resource.setrlimit(resource.RLIMIT_CPU, (1200, 1200))
 
 
 class ProductSandbox:
@@ -53,6 +53,14 @@ class ProductSandbox:
         return path.read_bytes()
 
     def run(self, tool, args, *, timeout=70):
+        try:
+            self.once(tool, args, timeout)
+        except DomainError as exc:
+            if exc.status != 422:
+                raise
+            self.once(tool, args, timeout)  # A second try here is free; a new design is not.
+
+    def once(self, tool, args, timeout):
         if tool not in {"blender", "openscad", "cadquery"}:
             raise DomainError("product_command_forbidden", 403)
         executable = sys.executable if tool == "cadquery" else shutil.which(tool)

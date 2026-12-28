@@ -54,7 +54,7 @@ def _child(
                 provider = OpenAIProvider(
                     api_key=runtime.openai_api_key.get_secret_value(),
                     authorized=True,
-                    timeout=max(0.1, runtime._job_timeout - 1),
+                    timeout=max(0.1, min(600, runtime._job_timeout - 1)),
                 )
                 try:
                     images = [

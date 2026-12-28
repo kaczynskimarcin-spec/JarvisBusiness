@@ -22,7 +22,7 @@ API działa tylko na tym komputerze (loopback). Dostęp z telefonu wymaga osobne
 - `docker compose exec -T api alembic check` — wykrycie rozbieżności modeli i migracji.
 - Worker unhealthy — sprawdź bazę i heartbeat, potem `docker compose restart worker`.
   Sam unhealthy nie powoduje restartu przez Docker. Nie resetuj jobów ręcznie:
-  reaper odzyskuje wygasłe dzierżawy. Do 300 s timeout + 10 s grace + polling/backoff.
+  reaper odzyskuje wygasłe dzierżawy. Do 1800 s timeout + 10 s grace + polling/backoff.
 
 Przy braku narzędzi w terminalu otwórz nowy terminal po uruchomieniu Docker Desktop.
 `start.cmd` nie instaluje systemowych pakietów ani nie zmienia polityki PowerShell.

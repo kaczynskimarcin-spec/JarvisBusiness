@@ -173,7 +173,7 @@ class AgentJobCreate(StrictModel):
     max_output_tokens: int = Field(default=512, ge=64, le=32768)
     tools: list[ToolInvocation] = Field(default_factory=list, max_length=4)
     max_attempts: int = Field(default=3, ge=1, le=5)
-    timeout_seconds: float = Field(default=30, ge=0.2, le=300, allow_inf_nan=False)
+    timeout_seconds: float = Field(default=30, ge=0.2, le=1800, allow_inf_nan=False)
     approval_ttl_seconds: int = Field(default=3600, ge=1, le=86400)
     workflow_id: str | None = None
     stage: str | None = None

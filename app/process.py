@@ -936,14 +936,17 @@ def add_production(session, workflow, task, context, before):
         context.pop(key, None)
     product = next(row for row in before.values() if row.kind == "creation")
     if task.specification.get("design_failure_of"):
+        from app.response_repair import HINTS
+
         run = session.scalar(
             select(Run).where(Run.job_id == product.job_id).order_by(Run.attempt.desc()).limit(1)
         )
         context["previous_product"] = (run.result or {}) if run else {}
+        failure = session.get(Job, product.job_id).error_code
         context["feedback"] = {
-            "execution_error": session.get(Job, product.job_id).error_code,
+            "execution_error": failure,
             "instruction": "Repair the declarative design or choose an available adapter; "
-            "do not weaken the order.",
+            "do not weaken the order. " + HINTS.get(failure, ""),
         }
         return
     previous = task_result(session, product)
@@ -1210,7 +1213,7 @@ def admit(session, workflow, task, settings, *, retry_of=None):
         workflow_id=str(workflow.id),
         stage=task.key,
         timeout_seconds=min(
-            300 if task.kind == "creation" else 120,
+            1800 if task.kind == "creation" else 300,
             max(0.2, (workflow.deadline - session.scalar(select(func.now()))).total_seconds()),
         ),
     )

@@ -255,22 +255,72 @@ def csg(nodes, output):
     ).encode()
 
 
+def joined(nodes, output, sandbox):
+    """OpenSCAD makes every single body; Manifold joins them in seconds instead of minutes."""
+    import manifold3d as manifold
+    import numpy as np
+    import trimesh
+
+    from app.design_geometry import rotation
+    from app.solid_shapes import PRIMITIVES, REPEATED, moves
+
+    def moved(body, turn, shift):
+        return body.transform(np.column_stack([turn, shift]))
+
+    kinds, made = manifold.OpType, {}
+    joins = {"union": kinds.Add, "difference": kinds.Subtract, "intersection": kinds.Intersect}
+    for node in nodes:
+        parts = [made[key] for key in node.inputs]
+        if node.operation in PRIMITIVES:  # Its own source already places it.
+            sandbox.write("body.scad", csg([node], node.id))
+            sandbox.run("openscad", ["-o", "body.stl", "body.scad"], timeout=60)
+            mesh = trimesh.load(io.BytesIO(sandbox.read("body.stl")), file_type="stl")
+            mesh.merge_vertices()
+            made[node.id] = manifold.Manifold(
+                manifold.Mesh(mesh.vertices.astype("f4"), mesh.faces.astype("u4"))
+            )
+            if made[node.id].status() != manifold.Error.NoError:
+                raise ValueError("body_not_closed")
+            continue
+        if node.operation in REPEATED:
+            copies = [moved(parts[0], turn, shift) for turn, shift in moves(node)]
+            body = manifold.Manifold.batch_boolean(copies, kinds.Add)
+        elif node.operation == "hull":
+            body = manifold.Manifold.batch_hull(parts)
+        else:
+            body = manifold.Manifold.batch_boolean(parts, joins[node.operation])
+        made[node.id] = moved(body, rotation(node.rotation_deg), node.position_mm)
+    result = made[output].to_mesh()
+    data = trimesh.Trimesh(result.vert_properties[:, :3], result.tri_verts).export(file_type="stl")
+    if not trimesh.load(io.BytesIO(data), file_type="stl").is_watertight:
+        raise ValueError("mesh_not_closed")
+    return data
+
+
+def solid_mesh(nodes, output, sandbox):
+    from app.design_geometry import within
+
+    by_id = {node.id: node for node in nodes}
+    used = [node for node in nodes if within(by_id, output, node.id)]
+    try:
+        return joined(used, output, sandbox)
+    except Exception:  # The slow exact way still makes what the fast one cannot.
+        sandbox.write("body.scad", csg(used, output))
+        sandbox.run("openscad", ["-o", "body.stl", "body.scad"], timeout=600)
+        return sandbox.read("body.stl")
+
+
 def compiled(solid, sandbox):
     """The finished mesh: exact pieces from OpenSCAD and, when ordered, a sculpture around them."""
     if not solid.sculpture:
-        sandbox.run("openscad", ["-o", "openscad.stl", "design.scad"], timeout=100)
-        return sandbox.read("openscad.stl")
-    from app.design_geometry import within
+        return solid_mesh(solid.nodes, solid.output, sandbox)
     from app.sculpture import plan
 
     steps, pieces = plan(solid)
-    nodes = {node.id: node for node in solid.nodes}
     for number, key in enumerate(pieces, 1):
-        used = [node for node in solid.nodes if within(nodes, key, node.id)]
-        sandbox.write("piece.scad", csg(used, key))
-        sandbox.run("openscad", ["-o", f"piece-{number}.stl", "piece.scad"], timeout=60)
+        sandbox.write(f"piece-{number}.stl", solid_mesh(solid.nodes, key, sandbox))
     sandbox.write("plan.json", json.dumps(steps).encode())
-    sandbox.run("blender", [*BLENDER, str(SCULPTOR), "--", "plan.json"], timeout=120)
+    sandbox.run("blender", [*BLENDER, str(SCULPTOR), "--", "plan.json"], timeout=300)
     return sandbox.read("sculpted.stl")
 
 
@@ -298,6 +348,18 @@ def mesh_preview(data):
     return png(image)
 
 
+def with_ordered_text(product, spec):
+    """Ordered wording that the Creator left out is printed by the host, never paid for twice."""
+    written = [product["title"], product["description"], product["usage_instructions"]]
+    written += [section[key] for section in product["sections"] for key in ("heading", "body")]
+    words = " ".join(" ".join(written).split())
+    ordered = spec.design_brief.checks.required_text
+    if missing := [text for text in ordered if " ".join(text.split()) not in words]:
+        details = {"heading": "Product details", "body": " · ".join(missing)}
+        return {**product, "sections": [*product["sections"], details]}
+    return product
+
+
 def build(adapter, product, spec, sandbox):
     if spec.design is None:
         raise DomainError("dynamic_design_required", 422)
@@ -313,6 +375,7 @@ def build(adapter, product, spec, sandbox):
         from app.product_recipes import _pdf
         from app.tools import build_product
 
+        product = with_ordered_text(product, spec)
         produced = (
             {"workbook.pdf": _pdf(product)}
             if adapter == "pdf"
@@ -335,7 +398,7 @@ def build(adapter, product, spec, sandbox):
                 if adapter != "cadquery"
                 else ["-I", str(NATIVE), "cadquery", "design.json"]
             )
-            sandbox.run("cadquery" if adapter == "cadquery" else "blender", args, timeout=120)
+            sandbox.run("cadquery" if adapter == "cadquery" else "blender", args, timeout=300)
             names = {
                 "blender": ("blender.stl", "blender.glb", "render.png"),
                 "photos": PHOTOS,

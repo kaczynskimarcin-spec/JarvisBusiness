@@ -92,3 +92,10 @@ def test_stop_native_generation_cleans_files_without_committed_artifact(
         assert s.get(Job, job_id).status == "failed"
         assert s.scalar(select(func.count()).select_from(Artifact)) == 0
         assert s.scalar(select(func.count()).select_from(ArtifactFile)) == 0
+
+
+def test_a_failed_tool_is_tried_again_before_a_new_design_is_paid_for():
+    code = "import pathlib,sys;p=pathlib.Path('seen');s=p.exists();p.touch();sys.exit(not s)"
+    with ProductSandbox() as sandbox:
+        sandbox.run("cadquery", ["-c", code])
+        assert [row["exit_code"] for row in sandbox.commands] == [1, 0]

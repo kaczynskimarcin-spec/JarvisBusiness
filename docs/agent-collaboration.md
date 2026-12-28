@@ -104,8 +104,11 @@ i `row`. Zaokrąglenia są opcją, nie regułą. Figurka lub ozdoba ma funkcję 
 płaską podstawę i kąt przewrócenia. Host nie podsuwa pomysłów: Manager z badań ustala, dlaczego
 klient miałby wybrać tę część, Twórca sam wymyśla i porównuje różne formy, a Quality ocenia
 wybraną. Cudzych postaci i marek nie wolno kopiować.
-Część zawsze buduje OpenSCAD (STEP: CadQuery, tylko proste bryły), a Blender dokłada dwa zdjęcia
-gotowego pliku. Przy części 3D odpowiedź bez bryły jest niemożliwa już w schemacie.
+Pojedyncze bryły buduje OpenSCAD, a łączy je biblioteka Manifold (sekundy zamiast minut). Gdy jej
+się nie uda, całość liczy sam OpenSCAD, do 10 minut. STEP robi CadQuery, tylko z prostych brył.
+Blender dokłada dwa zdjęcia gotowego pliku. Awaria narzędzia oznacza darmową drugą próbę na tym
+samym projekcie; dopiero potem płatną poprawkę. Etap tworzenia ma łącznie 30 minut, inne po 5.
+Zlecone teksty, których Twórca nie napisał, host sam dopisuje do PDF i HTML. Przy części 3D odpowiedź bez bryły jest niemożliwa już w schemacie.
 W profilu testowym tylko Twórca ma wysoki poziom namysłu (`role_reasoning_effort`). Namysł liczy
 się do limitu odpowiedzi, dlatego Twórca potrzebuje 32768 tokenów; limit aktywuje właściciel.
 

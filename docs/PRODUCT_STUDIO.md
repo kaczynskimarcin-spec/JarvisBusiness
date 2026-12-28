@@ -32,7 +32,7 @@ parametrycznych generatorów, nie dowolne wykonywanie kodu wygenerowanego przez 
 | --- | --- | --- |
 | Blender, CPU | STL, GLB, `.blend`, PNG 640×480, źródło Python | Zamknięta siatka, orientacja, wymiary, objętość, jednostki GLB i niepusty render |
 | Zdjęcia (`photos`), Blender | Dwa PNG 800×600 gotowego pliku STL | Wymiary i niepusty obraz |
-| OpenSCAD | Edytowalny SCAD, STL | Siatka i wymiary jak wyżej |
+| OpenSCAD i Manifold | Edytowalny SCAD, STL | Siatka i wymiary jak wyżej |
 | CadQuery | STL, STEP, źródło Python | Poprawny solid przed eksportem; porównanie wymiarów i objętości STL |
 | openpyxl | XLSX: Expenses i Instructions | Formuły kwot brutto i sumy, walidacja wejścia, zamrożony nagłówek, brak makr/linków |
 | ReportLab / pypdf | PDF z oryginalnymi sekcjami | Odczyt stron/tekstu, brak aktywnej zawartości |

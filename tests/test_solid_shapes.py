@@ -114,6 +114,44 @@ def test_an_impossible_body_is_named_before_it_is_built(nodes, message):
     assert message in validation_diagnostics(failure.value, SolidDesign)[0]["rule"]
 
 
+def layered():
+    """Overlapping rings of soft skins: this took OpenSCAD alone several minutes."""
+    nodes = [body("ellipsoid", (74, 74, 80), key="core", center=[0, 0, 20])]
+    for row, height in enumerate((30, 18)):
+        ends = [f"tip{row}", f"root{row}"]
+        nodes.append(body("ellipsoid", (15, 7, 13), key=ends[0], center=[0, 30, height + 6]))
+        nodes.append(body("ellipsoid", (4, 4, 8), key=ends[1], center=[2, 36, height - 8]))
+        nodes.append(body("hull", key=f"leaf{row}", inputs=ends))
+        nodes.append(body("ring", key=f"ring{row}", inputs=[f"leaf{row}"], count=14))
+    nodes.append(body("union", key="all", inputs=["core", "ring0", "ring1"]))
+    nodes.append(body("box", (120, 120, 46), key="trim", center=[0, 0, 23]))
+    return [*nodes, body("intersection", inputs=["all", "trim"])]
+
+
+def test_a_rich_form_is_joined_without_the_slow_way():
+    bundle = build_files(TEXT, spec(layered()))
+    commands = bundle["receipt"]["adapters"][0]["commands"]
+    assert bundle["qa"]["passed"] and len(commands) == 6  # Only the single bodies.
+
+
+def test_the_slow_way_still_makes_what_the_fast_one_cannot(monkeypatch):
+    def broken(*args):
+        raise ValueError("body_not_closed")
+
+    monkeypatch.setattr("app.dynamic_products.joined", broken)
+    assert build_files(TEXT, spec(CASES["skin"]))["qa"]["passed"]
+
+
+def test_ordered_text_the_creator_forgot_is_printed_by_the_host():
+    from app.dynamic_products import with_ordered_text
+
+    order = spec(CASES["ring"])
+    order.design_brief.checks.required_text = ["A part", "Fits a 50 mm pot", "Print upright"]
+    section = with_ordered_text(TEXT, order)["sections"][-1]
+    assert section["body"] == "Fits a 50 mm pot · Print upright"
+    assert with_ordered_text(TEXT, spec(CASES["ring"])) is TEXT
+
+
 @pytest.mark.real_photos
 def test_a_figure_must_stand_and_gets_photos_of_the_finished_file():
     import base64
@@ -138,7 +176,7 @@ def test_a_figure_must_stand_and_gets_photos_of_the_finished_file():
         with Image.open(io.BytesIO(base64.b64decode(bundle["files"][name]))) as image:
             assert image.size == (800, 600)
     tools = [item["tool"] for row in bundle["receipt"]["adapters"] for item in row["commands"]]
-    assert tools == ["openscad", "blender"]  # The part is built once.
+    assert tools == ["openscad", "openscad", "blender"]  # Each body is made once.
     leaning = build_files(TEXT, spec(figure(9), fits=[stand]))["qa"]["files"]["openscad.stl"]
     assert not leaning["checks"]["functional_fits"]
     assert "tips over" in leaning["details"]["functional_fits"][0]["problem"]

@@ -50,6 +50,8 @@ RESULT_HINTS = {
     "leave out the product itself.",
     "product_concept_technology_unavailable": "Choose a concept whose adapters are available in "
     "production_options and supported by the design.",
+    "product_tool_unavailable_or_timeout": "The host built this design twice and could not finish "
+    "in time. Keep the form and its improvements, but use fewer or simpler bodies.",
     "unverifiable_evidence_reference": "Cite only ids from sources, copied exactly.",
 }
 HINTS = PROPOSAL_HINTS | RESULT_HINTS
