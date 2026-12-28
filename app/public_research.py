@@ -19,6 +19,9 @@ SITES = {
 }
 
 
+COMMONS_FILES = ("https://thumb.wikimedia.org/", "https://upload.wikimedia.org/")
+
+
 def get_json(url):
     return json.loads(get_bytes(url))
 
@@ -41,7 +44,7 @@ def reference_photos(queries, contact):
 
     Wikimedia serves only automated clients that name a contact; the owner supplies it.
     """
-    agent, found = f"public-research-client/1.0 ({contact})", []
+    agent, found, pauses = f"public-research-client/1.0 ({contact})", [], 3
     for query in queries[:2]:
         words = " ".join(re.findall(r"[A-Za-z0-9]+", query))[:60]
         try:
@@ -58,12 +61,17 @@ def reference_photos(queries, contact):
                     "iiurlwidth": 500,
                 }
             )
-            pages = json.loads(get_bytes(url, 6, agent)).get("query", {}).get("pages", {}).values()
+            answer = json.loads(get_bytes(url, 6, agent))
+            while "error" in answer and pauses:  # The shared search is often briefly too busy.
+                pauses -= 1
+                time.sleep(5)
+                answer = json.loads(get_bytes(url, 6, agent))
+            pages = answer.get("query", {}).get("pages", {}).values()
             for page in sorted(pages, key=lambda item: item["index"]):
                 info = page["imageinfo"][0]
                 known = [item["url"] for item in found]
                 if (
-                    not info["thumburl"].startswith("https://upload.wikimedia.org/")
+                    not info["thumburl"].startswith(COMMONS_FILES)
                     or info["descriptionurl"] in known
                 ):
                     continue

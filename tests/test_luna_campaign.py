@@ -734,16 +734,19 @@ def test_the_first_design_sees_real_objects_and_never_waits_for_them(
         asked.append(url)
         if broken:
             raise OSError("offline")
-        if url.startswith("https://upload.wikimedia.org/"):
+        if url.startswith("https://thumb.wikimedia.org/"):
             return buffer.getvalue()
+        if len(asked) == 1:
+            return b'{"error": {"code": "cirrussearch-too-busy-error"}}'
         info = {
-            "thumburl": "https://upload.wikimedia.org/a.png",
+            "thumburl": "https://thumb.wikimedia.org/a.png",
             "descriptionurl": f"https://commons.wikimedia.org/{len(asked)}",
         }
         page = {"index": 1, "title": "File:Bowl.png", "imageinfo": [info]}
         return json.dumps({"query": {"pages": {"1": page}}}).encode()
 
     monkeypatch.setattr("app.public_research.get_bytes", fetch)
+    monkeypatch.setattr("app.public_research.time.sleep", lambda seconds: None)
     queries = {"product_order": PRODUCT, "reference_queries": ["carved bowl", "glazed: bowl"]}
     settings, luna = live(settings), Luna(order=lambda _: queries)
     settings.public_contact = "owner@example.org"
