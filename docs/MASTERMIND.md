@@ -14,7 +14,7 @@ automatyzacje, zasoby fotograficzne. Konfiguracja: `config/business_strategy.jso
 
 - Kampania na prawdziwych modelach przechodzi cały stały proces. Ostatnia (018, Twórca na Astrze)
   kosztowała 1,91 USD.
-- Najlepszy wynik to śpiący buldog francuski z kampanii 018, wersja 2 (zdjęcia w `README.md`).
+- Najlepszy wynik to śpiący buldog francuski z kampanii 018 (`README.md` pokazuje wersję 4).
   Plik jest sprawny, ale to prototyp: kontrola jakości go nie przepuściła (rasa słabo czytelna, błędna
   długość w instrukcji) i nikt go nie wydrukował.
 - Mocniejszy model nie dał wyraźnie lepszych figurek. Ogranicza raczej sposób rzeźbienia z prostych

@@ -1,61 +1,31 @@
 # JARVIS Business
 
-Zespół dziewięciu agentów AI, który szuka nisz, wybiera pomysł, tworzy prywatny produkt cyfrowy,
-sprawdza go i przygotowuje do sprzedaży. Cel: produkty, które zarabiają. Publikację, wydatki
-i zmiany zasad zatwierdza właściciel.
+**Python · FastAPI · PostgreSQL · React · TypeScript · Docker Compose**
 
-Działa lokalnie: Python/FastAPI, PostgreSQL, panel React, Docker Compose.
+I wanted to see how far a team of AI agents could take a product idea before I had to step in. JARVIS runs locally and shows me who’s working, what they’ve handed off and which decisions are mine.
 
-## Jak to działa
+![The Manager has handed the brief to Product Creator on the nine-agent map](docs/screenshots/agent-map.webp)
 
-nisze → źródła → porównanie → finanse → ocena Managera i Reviewera → zlecenie → produkt →
-kontrola jakości (najwyżej 3 poprawki) → akceptacja → wnioski na następną kampanię.
+## Example product
 
-1. W panelu wybierz **Kampanie → Utwórz kampanię**, podaj cel i limit kosztu.
-2. Zatwierdź zakres i budżet w **Decyzjach**, potem uruchom kampanię.
-3. Gotowy produkt pobierzesz w **Produktach**. Wnioski zatwierdzasz w **Konfiguracja → Wnioski i rozwój**.
+JARVIS designed this sleeping French bulldog and checked that the STL mesh was watertight and formed a single piece. I rendered the 9 cm model in Blender.
 
-## Przykład: śpiący buldog francuski
+![Sleeping French bulldog seen from an angle, the front and the back](docs/screenshots/bulldog.jpg)
 
-![Śpiący buldog francuski, widok z ukosa i z przodu](docs/images/buldog.jpg)
+## From a brief to a first draft
 
-Prototyp zaprojektowany przez agentów AI: sami wybrali temat, wyrzeźbili figurkę i ją ocenili.
-Obrazy to wizualizacje pliku, nie zdjęcia wydruku.
+Take a photography studio. How do you keep track of shoots and delivery dates when several clients are waiting for their photos?
 
-- Kampania 018: 4 wersje, 1,91 USD. Tu widać wersję 2, wybraną ręcznie; system wskazał czwartą.
-- Plik STL: jedna szczelna bryła z płaską podstawą, 54 × 84 × 47 mm.
-- To nie jest gotowy towar: agent kontroli jakości go nie przepuścił, a próbnego wydruku nie było.
+That’s the question I put in the sample brief below. The team researches the problem and estimates costs. The Manager and an independent reviewer assess the idea separately. If it goes ahead, Product Creator builds the files and Quality checks them. The team can make up to three rounds of revisions.
 
-## Uruchomienie
+| Sign in | Sample brief in test mode |
+| :---: | :---: |
+| [![Local sign-in screen](docs/screenshots/login.jpg)](docs/screenshots/login.jpg) | [![Campaign goal and limits for a photography studio](docs/screenshots/campaign-brief.jpg)](docs/screenshots/campaign-brief.jpg) |
 
-```powershell
-.\start.cmd                      # tryb testowy, bez kosztów
-.\scripts\set-openai-key.cmd     # zapisuje klucz OpenAI lokalnie w .env
-docker compose -f compose.yaml -f compose.dashboard-live.yaml up -d --wait   # prawdziwe AI
-```
+I approve spending and decide whether to publish. After each campaign, I can review what the team learned, even if it stopped early.
 
-Panel: <http://localhost:8100>. Tokeny dostępu i właściciela są w lokalnym `.env`.
-Uruchomienie trybu z prawdziwym AI samo niczego nie wydaje: każda kampania wymaga zgody i limitu.
+## Run locally
 
-## Foldery
+On Windows with Docker Desktop running, use `.\start.cmd` from PowerShell. Open [localhost:8100](http://localhost:8100) and sign in with the tokens from your local `.env`. The default test mode makes no paid API calls.
 
-| Folder | Zawartość |
-| --- | --- |
-| `app/` | Backend: proces kampanii, kolejka, budżety, produkty, oferty, API |
-| `frontend/` | Panel i testy przeglądarkowe |
-| `prompts/`, `config/` | Instrukcje agentów, strategia, modele i ceny |
-| `migrations/` | Schemat bazy |
-| `tests/`, `scripts/`, `.github/` | Testy, obsługa i automatyczne sprawdzanie na GitHubie |
-| `requirements/`, `docker/` | Zależności i start bazy |
-| `docs/` | Dokumentacja |
-
-`artifacts/` (kopie bazy), `.venv/` i `.env` są tylko lokalne, nie trafiają na GitHub.
-
-## Dokumentacja
-
-- [Stan, decyzje i plan](docs/MASTERMIND.md)
-- [Przebieg kampanii](docs/agent-collaboration.md)
-- [Produkty i kontrola plików](docs/PRODUCT_STUDIO.md)
-- [Oferty i sprzedaż](docs/COMMERCE_ENGINE.md)
-- [Struktura kodu](docs/PROJECT_STRUCTURE.md)
-- [Obsługa, testy i kopie](docs/runbook.md)
+[Agent workflow](docs/agent-collaboration.md) · [Product checks](docs/PRODUCT_STUDIO.md) · [Architecture](docs/PROJECT_STRUCTURE.md) · [Runbook](docs/runbook.md)
