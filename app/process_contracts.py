@@ -27,7 +27,7 @@ class MessageCreate(MessageProposal):
     task_key: str | None = Field(default=None, max_length=24)
 
 
-POLICY_VERSION = "campaign-process-v13"
+POLICY_VERSION = "campaign-process-v14"
 POLICY = """
 Host process policy v12. It overrides conflicting role instructions about planning,
 delegation, peer messages, reconciliation rounds and blockers for missing market data.

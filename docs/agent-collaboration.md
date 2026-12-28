@@ -171,6 +171,6 @@ Trasy mają prefiks `/v1` i autoryzację Bearer.
 | GET /shared-experiences | Historia z filtrami; Mock domyślnie pomijany |
 
 Pola `orchestration`, `max_conflict_rounds` i `max_delegation_depth` są przyjmowane dla
-zgodności, ale nie zmieniają procesu. Politykę procesu (`campaign-process-v13`) wersjonuje
+zgodności, ale nie zmieniają procesu. Politykę procesu (`campaign-process-v14`) wersjonuje
 `app/process_contracts.py`; jest nadrzędna wobec opisu współpracy w instrukcjach ról, których
 nie aktywowano ponownie.
