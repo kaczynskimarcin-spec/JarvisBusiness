@@ -693,6 +693,70 @@ def test_a_look_nobody_would_pay_for_is_corrected_and_then_named():
     assert (end.value.code, end.value.open_issues) == (None, ["Nie do sprzedaży: A door knob."])
 
 
+def test_a_correction_that_breaks_a_sound_version_does_not_replace_it():
+    from types import SimpleNamespace
+
+    from app.process import Outcome, product_stages
+
+    products = [
+        SimpleNamespace(key=f"product-r{n}", kind="creation", status="succeeded", revision=n)
+        for n in (1, 2)
+    ]
+    dull = {"recommendation": "research_more", "reasons": ["Plain."]}
+    results = {
+        "quality-r1": {"verdict": "pass", "issues": [], "file_checks": {"passed": True}},
+        "quality-r2": {"verdict": "fail", "issues": [], "file_checks": {"passed": False}},
+        "look-manager-r1": dull,
+        "look-manager-r2": dull,
+    }
+    brief = {"team_review": True}
+    (stage,) = product_stages(brief, products, results, ())
+    assert stage.key == "acceptance-r1" and stage.after[0] == "product-r1"
+    results["acceptance-r1"] = {"recommendation": "proceed"}
+    with pytest.raises(Outcome) as end:
+        product_stages(brief, products, results, ())
+    assert end.value.open_issues == ["Nie do sprzedaży: Plain. [najlepsza wersja: 2]"]
+
+
+@pytest.mark.parametrize("broken", [False, True])
+def test_the_first_design_sees_real_objects_and_never_waits_for_them(
+    factory, settings, free_sources, monkeypatch, broken
+):
+    import io
+
+    from PIL import Image
+
+    asked, buffer = [], io.BytesIO()
+    Image.new("RGB", (60, 40), "green").save(buffer, "PNG")
+
+    def fetch(url, timeout, agent):
+        assert "(owner@example.org)" in agent
+        asked.append(url)
+        if broken:
+            raise OSError("offline")
+        if url.startswith("https://upload.wikimedia.org/"):
+            return buffer.getvalue()
+        info = {
+            "thumburl": "https://upload.wikimedia.org/a.png",
+            "descriptionurl": f"https://commons.wikimedia.org/{len(asked)}",
+        }
+        page = {"index": 1, "title": "File:Bowl.png", "imageinfo": [info]}
+        return json.dumps({"query": {"pages": {"1": page}}}).encode()
+
+    monkeypatch.setattr("app.public_research.get_bytes", fetch)
+    queries = {"product_order": PRODUCT, "reference_queries": ["carved bowl", "glazed: bowl"]}
+    settings, luna = live(settings), Luna(order=lambda _: queries)
+    settings.public_contact = "owner@example.org"
+    wid = start(factory, settings)
+    requests, stages = run(factory, settings, wid, luna)
+    with factory() as s:
+        workflow = s.get(Workflow, wid)
+        assert workflow.status == "completed", report(s, workflow)
+    sent = dict(zip(stages, requests, strict=True))
+    assert len(pictures(sent["product"])) == (0 if broken else 2)
+    assert "glazed+bowl" in "".join(asked)
+
+
 def test_a_lost_opinion_does_not_stop_the_product():
     from types import SimpleNamespace
 
@@ -1054,11 +1118,9 @@ def test_a_niche_nobody_would_pay_for_gives_way_to_the_next_ones(
         assert stages[:3] == ["niches", "research", "niches-2"], report(s, workflow)
         assert "drawer divider sizes" in workflow.brief["rejected_niches"]
         assert worth_paying([{"purchase": {"against_free": "slightly_better"}}])
-        if always:  # No product is better than one nobody would buy.
-            assert (workflow.status, workflow.error_code) == ("stopped", "no_supported_niche")
-            assert "finance" not in stages
-        else:
-            assert workflow.status == "completed", report(s, workflow)
+        # The owner wants to see a product: after three sets the last choice is made anyway.
+        assert workflow.status == "completed", report(s, workflow)
+        assert ("research-3" in stages) is always and "product" in stages
 
 
 @pytest.mark.parametrize(

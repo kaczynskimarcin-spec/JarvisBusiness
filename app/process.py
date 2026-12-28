@@ -58,6 +58,7 @@ INTERNAL_BRIEF = {
     "feedback",
     "generation",
     "open_issues",
+    "reference_queries",
     "owner_stopped_at",
     "performance",
     "product_order",
@@ -163,6 +164,11 @@ FITS = (
     "go through is a through_hole: there the host confirms that both ends stay free. "
     "Never leave a size that decides about use to the Creator."
 )
+REFERENCES = (
+    "Put in reference_queries two different English searches of two or three words for photographs "
+    "of real, well-made objects that show what the ordered thing must be recognised as. Name the "
+    "object and its craft or material, never a brand, a character or a 3D print. "
+)
 ORDER = Stage(
     "order",
     "manager",
@@ -177,7 +183,7 @@ ORDER = Stage(
     "the goal says what this buyer pays for instead of taking the free alternative. "
     "For a solid, add one criterion of dimension aesthetics, "
     "that its form must meet; do not prescribe the form. Its verification is visual when "
-    "coordination.visual_review_available is true, otherwise design_review. " + FITS,
+    "coordination.visual_review_available is true, otherwise design_review. " + REFERENCES + FITS,
     2,
     "planning",
 )
@@ -198,7 +204,7 @@ FINAL_ORDER = replace(
     goal="The Product Creator read coordination.current_order and asks "
     "coordination.creator_questions. This is the only round. Decide every question and return the "
     "complete final product_order with the answers built in; keep everything else as it was. Say "
-    "in reasons what you decided. " + FITS,
+    "in reasons what you decided. " + REFERENCES + FITS,
     after=("order", "questions"),
 )
 ORDERS = {ORDER.key, FINAL_ORDER.key}
@@ -207,7 +213,10 @@ PRODUCT = Stage(
     "product_creator",
     "creation",
     "Make the ordered product exactly within the supplied order and available production tools. "
-    "Original work only; explain use, limits and provenance.",
+    "Original work only; explain use, limits and provenance. When visual_context.reference is "
+    "true, the attached pictures are public photographs of other real objects: see how such a "
+    "thing is recognised, its proportions and its finish, and reach that level with a form of "
+    "your own. Never copy one, and ignore a picture that does not belong to the subject.",
 )
 REVISION = (
     "Correct the product using every issue in feedback. Keep the order unchanged, change the "
@@ -410,6 +419,12 @@ def product_stages(brief, tasks, results, ordered):
         if not made:
             raise Outcome("product_revision_limit")
         latest = max(made, key=lambda task: task.revision)
+    if used >= limit:
+        # The last correction may have broken what an earlier version already had right.
+        judged = [task for task in products if results.get(quality_key(task))]
+        sound = [task for task in judged if quality_passed(results[quality_key(task)])]
+        if sound and latest in judged and latest not in sound:
+            latest = max(sound, key=lambda task: task.revision)
     suffix = f"-r{latest.revision}" if latest.revision else ""
     checks = [replace(QUALITY, key="quality" + suffix, revision=latest.revision)]
     first = min(task.revision for task in products if task.status != "failed")
@@ -456,7 +471,14 @@ def product_stages(brief, tasks, results, ordered):
     if acceptance.get("recommendation") == "reject" and used < limit:
         return [correction(used, (*checked, "acceptance" + suffix))]
     views = [results[key] for key in looks if key != LOOK_USE.key]
-    raise Outcome(open_issues=open_issues(quality, acceptance, views))
+    issues = open_issues(quality, acceptance, views)
+    if issues and any(item.revision > latest.revision for item in products):
+        issues[-1] = f"{issues[-1][:240]} [najlepsza wersja: {latest.revision + 1}]"
+    raise Outcome(open_issues=issues)
+
+
+def quality_key(product):
+    return f"quality-r{product.revision}" if product.revision else "quality"
 
 
 def open_issues(quality, acceptance, views=()):
@@ -1399,8 +1421,12 @@ def select_niche(session, workflow, result):
         # Nothing to compare: both assessments judge the only niche on its evidence.
         chosen = next(iter(known))
     found = [item for item in result.get("findings", []) if normalize(item["niche"]) == chosen]
-    cited = [ref for finding in found for ref in finding.get("evidence_ids", [])]
-    if not brief["niches"] and not worth_paying(found):
+    sets = sum(task.key.startswith("niches") for task in tasks_for(session, workflow))
+    if not brief["niches"] and sets >= NICHE_SETS:
+        # The last set: a weak purchase case is a risk to name, not a reason to end with nothing.
+        ranked = [normalize(item["niche"]) for item in result.get("findings", [])]
+        chosen = chosen or next((name for name in ranked if name in known), next(iter(known)))
+    elif not brief["niches"] and not worth_paying(found):
         # Nobody would pay here: the next set of niches gets its chance.
         chosen = ""
     if not chosen:
@@ -1410,6 +1436,8 @@ def select_niche(session, workflow, result):
             **({} if brief["niches"] else {"candidates": []}),
         }
         return
+    found = [item for item in result.get("findings", []) if normalize(item["niche"]) == chosen]
+    cited = [ref for finding in found for ref in finding.get("evidence_ids", [])]
     evidence_ids = list(dict.fromkeys(cited or known[chosen]["evidence_ids"]))[:32]
     candidates = [
         {**item, "evidence_ids": evidence_ids} if item["niche"] == chosen else item
@@ -1504,7 +1532,12 @@ def order_product(session, workflow, task, job, result):
             }
     check_proposed_product(spec, visual_review=visual_review_available(session, workflow))
     check_ordered_functions(spec)
-    workflow.brief = {**workflow.brief, "product_order": spec.model_dump(mode="json")}
+    workflow.brief = {
+        **workflow.brief,
+        "product_order": spec.model_dump(mode="json"),
+        "reference_queries": result.get("reference_queries")
+        or workflow.brief.get("reference_queries", []),
+    }
     brief = spec.design_brief
     hand_over(
         session,

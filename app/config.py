@@ -24,6 +24,8 @@ class Settings(BaseSettings):
     usd_pln_rate: Decimal = Field(default=Decimal("0"), ge=0, allow_inf_nan=False)
     fx_valid_until: str = ""
     pilot_limit_pln: Literal[500] = 500
+    # Shown to Wikimedia as the operator of this client; without it no photographs are searched.
+    public_contact: str = Field(default="", max_length=200, pattern=r"^[\x21-\x27\x2a-\x7e]*$")
     poll_seconds: float = Field(default=1, ge=0.05, le=30)
     lease_grace_seconds: int = Field(default=10, ge=2, le=60)
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"

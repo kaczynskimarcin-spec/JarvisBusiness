@@ -20,8 +20,12 @@ SITES = {
 
 
 def get_json(url):
-    with httpx2.Client(timeout=12, trust_env=False, follow_redirects=False) as client:
-        with client.stream("GET", url, headers={"User-Agent": "public-research-client/1.0"}) as r:
+    return json.loads(get_bytes(url))
+
+
+def get_bytes(url, timeout=12, agent="public-research-client/1.0"):
+    with httpx2.Client(timeout=timeout, trust_env=False, follow_redirects=False) as client:
+        with client.stream("GET", url, headers={"User-Agent": agent}) as r:
             r.raise_for_status()
             chunks, size = [], 0
             for chunk in r.iter_bytes():
@@ -29,7 +33,52 @@ def get_json(url):
                 if size > 1024 * 1024:
                     raise ValueError("Public source response too large")
                 chunks.append(chunk)
-            return json.loads(b"".join(chunks))
+            return b"".join(chunks)
+
+
+def reference_photos(queries, contact):
+    """One freely licensed photograph per query from Wikimedia Commons; never holds a campaign.
+
+    Wikimedia serves only automated clients that name a contact; the owner supplies it.
+    """
+    agent, found = f"public-research-client/1.0 ({contact})", []
+    for query in queries[:2]:
+        words = " ".join(re.findall(r"[A-Za-z0-9]+", query))[:60]
+        try:
+            url = "https://commons.wikimedia.org/w/api.php?" + urllib.parse.urlencode(
+                {
+                    "action": "query",
+                    "format": "json",
+                    "generator": "search",
+                    "gsrnamespace": 6,
+                    "gsrlimit": 2,
+                    "gsrsearch": words + " filetype:bitmap",
+                    "prop": "imageinfo",
+                    "iiprop": "url|extmetadata",
+                    "iiurlwidth": 500,
+                }
+            )
+            pages = json.loads(get_bytes(url, 6, agent)).get("query", {}).get("pages", {}).values()
+            for page in sorted(pages, key=lambda item: item["index"]):
+                info = page["imageinfo"][0]
+                known = [item["url"] for item in found]
+                if (
+                    not info["thumburl"].startswith("https://upload.wikimedia.org/")
+                    or info["descriptionurl"] in known
+                ):
+                    continue
+                terms = info.get("extmetadata", {}).get("LicenseShortName", {})
+                photo = {
+                    "name": page["title"][:200],
+                    "url": info["descriptionurl"],
+                    "license": str(terms.get("value", "unknown"))[:80],
+                    "content": get_bytes(info["thumburl"], 6, agent),
+                }
+                found.append(photo)
+                break
+        except Exception:  # A missing example is no fault of the campaign.
+            continue
+    return found
 
 
 class PublicResearch:

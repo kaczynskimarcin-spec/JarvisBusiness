@@ -45,9 +45,45 @@ def vision_quote(model, now):
     return {**quote.model_dump(mode="json"), "policy_hash": fingerprint(policy)}
 
 
-def prepare_visual(session, artifact_id):
+def as_jpeg(content):
     from PIL import Image
 
+    with Image.open(io.BytesIO(content)) as original:
+        if max(original.size) > 4096 or original.width * original.height > 16000000:
+            raise DomainError("visual_preview_unbounded", 422)
+        image = original.convert("RGB")
+        image.thumbnail((512, 512))
+        buffer = io.BytesIO()
+        image.save(buffer, "JPEG", quality=80)
+    encoded = "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode()
+    if len(encoded) > 350000:
+        raise DomainError("visual_preview_too_large", 422)
+    return hashlib.sha256(buffer.getvalue()).hexdigest(), encoded
+
+
+def reference_visual(queries, contact):
+    """Photographs of real objects for the first design; None when nothing usable was found."""
+    from app.public_research import reference_photos
+
+    images = []
+    for photo in reference_photos(queries, contact):
+        try:
+            digest, encoded = as_jpeg(photo.pop("content"))
+        except Exception:  # A broken picture is only a missing example.
+            continue
+        images.append({**photo, "image_sha256": digest, "data_url": encoded})
+    if not images:
+        return None
+    return {
+        "required": False,
+        "reference": True,
+        "criteria": [],
+        "images": images,
+        "limitations": "Public photographs of other objects, found by a word search.",
+    }
+
+
+def prepare_visual(session, artifact_id):
     artifact = session.get(Artifact, uuid.UUID(str(artifact_id)))
     raw = artifact.manifest.get("generation") or {}
     criteria = ((raw.get("design_brief") or {}).get("checks") or {}).get("visual_criteria", [])
@@ -97,22 +133,13 @@ def prepare_visual(session, artifact_id):
     for file in files[:2]:
         if hashlib.sha256(file.content).hexdigest() != file.sha256:
             raise DomainError("visual_artifact_integrity_failed", 403)
-        with Image.open(io.BytesIO(file.content)) as original:
-            if max(original.size) > 4096 or original.width * original.height > 16000000:
-                raise DomainError("visual_preview_unbounded", 422)
-            image = original.convert("RGB")
-            image.thumbnail((512, 512))
-            buffer = io.BytesIO()
-            image.save(buffer, "JPEG", quality=80)
-        encoded = "data:image/jpeg;base64," + base64.b64encode(buffer.getvalue()).decode()
-        if len(encoded) > 350000:
-            raise DomainError("visual_preview_too_large", 422)
+        digest, encoded = as_jpeg(file.content)
         images.append(
             {
                 "file_id": str(file.id),
                 "name": file.name,
                 "source_sha256": file.sha256,
-                "image_sha256": hashlib.sha256(buffer.getvalue()).hexdigest(),
+                "image_sha256": digest,
                 "data_url": encoded,
             }
         )
@@ -151,6 +178,8 @@ def validate_visual(session, snapshot):
     quote = vision_quote(snapshot["route"]["model"], session.scalar(select(func.now())))
     if quote != snapshot["route"].get("vision"):
         raise DomainError("vision_quote_changed_or_expired", 403)
+    if visual.get("reference"):
+        return  # Not a stored product file; its bytes are part of the frozen snapshot.
     for image in visual["images"]:
         file = session.get(ArtifactFile, uuid.UUID(image["file_id"]))
         if (

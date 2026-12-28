@@ -117,7 +117,12 @@ Reviewer (oczami użytkownika) oglądają jednocześnie te same zdjęcia. Ich uw
 do Twórcy, który dopracowuje **jeden** produkt. Każdą kolejną wersję sprawdza Quality i jeszcze raz
 Manager jako klient: mówi, za co obcy wziąłby tę rzecz i czy kupujący zapłaciłby za nią podaną cenę.
 Jeśli nie, produkt wraca do poprawki. Po wyczerpaniu limitu poprawek (bez zmian) kampania kończy
-się, a wynik dostaje w panelu ocenę „Nie do sprzedaży” z powodem. Obrazy włącza `config/vision_policy.json`; bez ważnej wyceny proces działa bez
+się, a wynik dostaje w panelu ocenę „Nie do sprzedaży” z powodem. Gdy ostatnia poprawka popsuła
+wersję, która przeszła kontrolę, wynikiem jest ta wcześniejsza (jej numer jest w uwagach).
+Przy pierwszym projekcie Twórca widzi do dwóch zdjęć prawdziwych przedmiotów z Wikimedia Commons;
+hasła układa Manager (`reference_queries`). Wikimedia wymaga kontaktu do
+operatora: `JARVIS_PUBLIC_CONTACT` w `.env`. Bez niego system zdjęć nie szuka, a ich brak
+niczego nie zatrzymuje. Obrazy włącza `config/vision_policy.json`; bez ważnej wyceny proces działa bez
 nich. Host mierzy też, czy ściany nie są za cienkie do druku (`walls_printable`) i czy inna bryła
 nie zasłania małego otworu na śrubę (`holes_reachable`). O wymiarach decyduje pomiar, zdjęcie
 tylko o wyglądzie. Pomysł na bryłę podaje sposób budowy (`construction`: proste bryły, krzywe

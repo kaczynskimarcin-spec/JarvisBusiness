@@ -81,6 +81,8 @@ class DecisionOutput(StrictModel):
     hard_blockers: list[HardBlocker] = Field(default_factory=list, max_length=4)
     # Only the Manager's order step fills this in; the host checks it before production.
     product_order: ProductSpec | None = None
+    # Also only from the order step: where the Creator can see well-made real objects.
+    reference_queries: list[str] = Field(default_factory=list, max_length=2)
 
 
 def endorses(result):

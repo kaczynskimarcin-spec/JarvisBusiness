@@ -221,6 +221,21 @@ def enqueue_agent(
                 )
             ):
                 raise DomainError("visual_artifact_views_unavailable", 422)
+        elif (
+            team_task is not None
+            and team_task.key == "product"
+            and request.provider != "mock"
+            and settings.public_contact
+            and workflow.brief.get("reference_queries")
+            and context["coordination"]["visual_review_available"]
+        ):
+            from app.visual_quality import reference_visual, visual_context
+
+            visual_input = reference_visual(
+                workflow.brief["reference_queries"], settings.public_contact
+            )
+            if visual_input:
+                context["visual_context"] = visual_context(visual_input)
         # First decisions deliberately have no cross-run memory to prevent anchoring.
         if (
             # Its own old proposals made the researcher name the same niche again and again.
