@@ -18,46 +18,39 @@ const names: Record<string, string> = {
   performance: "Performance",
   learning: "Learning",
 };
-const positions: Record<string, [number, number]> = {
-  manager: [280, 65],
-  "independent-reviewer": [720, 65],
-  "market-research": [170, 205],
-  "financial-analyst": [170, 325],
-  "product-creator": [170, 440],
-  quality: [830, 205],
-  marketing: [830, 325],
-  performance: [830, 440],
-  learning: [500, 440],
-};
-const mobilePositions: Record<string, [number, number]> = {
-  manager: [250, 50],
-  "independent-reviewer": [750, 50],
-  "market-research": [250, 150],
-  "financial-analyst": [750, 150],
-  "product-creator": [250, 250],
-  quality: [750, 250],
-  marketing: [250, 350],
-  performance: [750, 350],
-  learning: [500, 450],
-};
+// The team stands clockwise in the order of work, so one thread shows the whole process.
+const order = [
+  "market-research",
+  "financial-analyst",
+  "independent-reviewer",
+  "manager",
+  "product-creator",
+  "quality",
+  "marketing",
+  "performance",
+  "learning",
+];
+const place = (spots: [number, number][]) =>
+  Object.fromEntries(order.map((id, i) => [id, spots[i]])) as Record<string, [number, number]>;
+const positions = place([[280, 65], [720, 65], [830, 205], [830, 325], [830, 440], [500, 440], [170, 440], [170, 325], [170, 205]]);
+const mobilePositions = place([[250, 50], [750, 50], [750, 150], [250, 150], [250, 250], [750, 250], [750, 350], [250, 350], [500, 450]]);
+// Always visible: every step of the process and the way back for corrections.
+const thread = [...order.slice(1).map((id, i) => [order[i], id]), ["quality", "product-creator"]];
+const inThread = new Set(thread.map((link) => link.join(":")));
+// Private campaigns end with quality and conclusions; these steps need a publication.
+const published = new Set(["marketing", "performance"]);
+// Shown for the agent under the cursor.
 const links = [
-  ["market-research", "market-research"],
-  ["market-research", "financial-analyst"],
+  ...thread,
   ["financial-analyst", "manager"],
-  ["financial-analyst", "independent-reviewer"],
   ["market-research", "manager"],
   ["market-research", "independent-reviewer"],
-  ["manager", "product-creator"],
-  ["independent-reviewer", "product-creator"],
-  ["market-research", "product-creator"],
-  ["product-creator", "quality"],
-  ["quality", "marketing"],
-  ["product-creator", "marketing"],
-  ["marketing", "performance"],
-  ["performance", "learning"],
+  ["product-creator", "manager"],
+  ["quality", "manager"],
   ["learning", "independent-reviewer"],
-  ["performance", "independent-reviewer"],
 ];
+const lane = (from: string, to: string) =>
+  from === "product-creator" && to === "quality" ? -16 : from === "quality" && to === "product-creator" ? 16 : 0;
 export const statusNames: Record<string, string> = {
   running: "Pracuje",
   queued: "W kolejce",
@@ -578,7 +571,7 @@ export default function CommandCenter({
     document.fonts.ready.then(update);
     return () => { active = false; observer.disconnect(); };
   }, [hasData, compact, mapView]);
-  const guidePaths = useMemo(() => Object.fromEntries(links.map(([from, to]) => [`${from}:${to}`, connectionPath(from, to, geometry.cards, geometry.core)])), [geometry]);
+  const guidePaths = useMemo(() => Object.fromEntries(links.map(([from, to]) => [`${from}:${to}`, connectionPath(from, to, geometry.cards, geometry.core, lane(from, to))])), [geometry]);
   useEffect(() => {
     let disposed = false,
       timer: ReturnType<typeof setTimeout>;
@@ -700,6 +693,12 @@ export default function CommandCenter({
       .filter(([from, to]) => mapPositions[from] && mapPositions[to])
       .map(([from, to]) => [`${from}:${to}`, [from, to]] as [string, string[]]),
   ).values());
+  // While an agent works, the thread that brought its task keeps flowing.
+  const working = stale ? [] : data.agents.filter((a: Row) => a.status === "running");
+  const live = new Set(working.map((a: Row) => {
+    const last = data.events.find((e: Row) => e.event === "agent.handoff" && e.details?.target_agent === a.id && e.details?.source_agent !== a.id);
+    return last && `${last.details.source_agent}:${a.id}`;
+  }));
   const matchesAgent = (a: Row) =>
     `${a.name} ${a.model || ""} ${statusNames[a.status] || a.status}`.toLocaleLowerCase("pl-PL").includes(agentQuery.trim().toLocaleLowerCase("pl-PL")) &&
     (agentFilter === "all" || (agentFilter === "active" ? ["running", "queued", "retrying"].includes(a.status) : ["waiting_approval", "failed", "paused"].includes(a.status)));
@@ -832,15 +831,22 @@ export default function CommandCenter({
                       data-active={pulse ? "true" : "false"}
                       data-source={from}
                       data-target={to}
+                      data-thread={inThread.has(`${from}:${to}`)}
+                      data-later={published.has(from) || published.has(to)}
+                      data-live={live.has(`${from}:${to}`)}
                       data-muted={highlightedAgent && highlightedAgent !== from && highlightedAgent !== to ? "true" : "false"}
                       data-highlighted={highlightedAgent === from || highlightedAgent === to ? "true" : "false"}
                     >
+                      <path d={path} className="connection-halo" vectorEffect="non-scaling-stroke" />
                       <path
                         d={path}
                         className="connection-base"
                         vectorEffect="non-scaling-stroke"
                         markerEnd="url(#map-arrow)"
                       />
+                      {live.has(`${from}:${to}`) && (
+                        <path d={path} className="connection-flow" vectorEffect="non-scaling-stroke" />
+                      )}
                       {pulse && (
                         <path
                           key={pulse.id}
@@ -873,6 +879,7 @@ export default function CommandCenter({
                     data-testid={`agent-node-${a.id}`}
                     data-agent-id={a.id}
                   >
+                    {mapView === "map" && <span className="node-step" aria-hidden="true">{order.indexOf(a.id) + 1}</span>}
                     <span className={`node-icon role-${a.id}`}>
                       <Icon id={a.id} />
                     </span>
@@ -894,7 +901,7 @@ export default function CommandCenter({
                 <span>JARVIS</span>
 
                 <small>
-                  {stale ? "Brak łączności" : pulses.filter((e) => e.until > Date.now()).length ? "Nowe przekazanie" : "Zespół"}
+                  {stale ? "Brak łączności" : pulses.filter((e) => e.until > Date.now()).length ? "Nowe przekazanie" : working.length ? `Pracuje: ${working[0].name}` : "Zespół"}
                 </small>
               </div>}
             </div>
@@ -902,7 +909,8 @@ export default function CommandCenter({
           {!matchingAgents.length && <p className="map-empty" role="status">Brak agentów spełniających filtry. <button onClick={() => { setAgentQuery(""); setAgentFilter("all"); }}>Wyczyść filtry</button></p>}
           <div className="map-footnote">
             <span>
-              Kliknij agenta, aby zobaczyć szczegóły.
+              Kolejność pracy od 1 do 9. Linia przerywana: tylko przy publikacji. Najedź na agenta, aby
+              zobaczyć jego połączenia, kliknij po szczegóły.
             </span>
           </div>
         </section>

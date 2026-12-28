@@ -10,11 +10,11 @@ function clear(a: Point, b: Point, obstacles: MapRect[]) {
     : a.y > r.y + .01 && a.y < r.y + r.height - .01 && Math.max(a.x, b.x) > r.x + .01 && Math.min(a.x, b.x) < r.x + r.width - .01);
 }
 
-function port(rect: MapRect, toward: Point) {
+function port(rect: MapRect, toward: Point, shift: number) {
   const c = center(rect), dx = toward.x - c.x, dy = toward.y - c.y;
   if (Math.abs(dx) / rect.width >= Math.abs(dy) / rect.height) {
     const side = dx >= 0 ? 1 : -1;
-    return [{ x: c.x + side * (rect.width / 2 + 2), y: c.y }, { x: c.x + side * (rect.width / 2 + 8), y: c.y }];
+    return [{ x: c.x + side * (rect.width / 2 + 2), y: c.y + shift }, { x: c.x + side * (rect.width / 2 + 8), y: c.y + shift }];
   }
   const side = dy >= 0 ? 1 : -1;
   return [{ x: c.x, y: c.y + side * (rect.height / 2 + 2) }, { x: c.x, y: c.y + side * (rect.height / 2 + 8) }];
@@ -26,7 +26,7 @@ function rounded(points: Point[]) {
   let d = `M${reduced[0].x} ${reduced[0].y}`;
   for (let i = 1; i < reduced.length - 1; i++) {
     const a = reduced[i - 1], b = reduced[i], c = reduced[i + 1];
-    const radius = Math.min(7, Math.hypot(b.x - a.x, b.y - a.y) / 2, Math.hypot(c.x - b.x, c.y - b.y) / 2);
+    const radius = Math.min(20, Math.hypot(b.x - a.x, b.y - a.y) / 2, Math.hypot(c.x - b.x, c.y - b.y) / 2);
     const approach = { x: b.x + Math.sign(a.x - b.x) * radius, y: b.y + Math.sign(a.y - b.y) * radius };
     const leave = { x: b.x + Math.sign(c.x - b.x) * radius, y: b.y + Math.sign(c.y - b.y) * radius };
     d += ` L${approach.x} ${approach.y} Q${b.x} ${b.y} ${leave.x} ${leave.y}`;
@@ -35,7 +35,7 @@ function rounded(points: Point[]) {
 }
 
 /** Route measured card edges through free gutters; never draw through another card. */
-export function connectionPath(from: string, to: string, cards: Record<string, MapRect>, core?: MapRect) {
+export function connectionPath(from: string, to: string, cards: Record<string, MapRect>, core?: MapRect, lane = 0) {
   const source = cards[from], target = cards[to];
   if (!source || !target) return "";
   if (from === to) {
@@ -43,7 +43,7 @@ export function connectionPath(from: string, to: string, cards: Record<string, M
     const x = center(source).x + side * (source.width / 2 + 2), y = center(source).y;
     return `M${x} ${y - source.height * .22} C${x + side * 26} ${y - source.height * .22} ${x + side * 26} ${y + source.height * .22} ${x} ${y + source.height * .22}`;
   }
-  const [a, start] = port(source, center(target)), [b, end] = port(target, center(source));
+  const [a, start] = port(source, center(target), lane), [b, end] = port(target, center(source), lane);
   const obstacles = [...Object.values(cards), ...(core ? [core] : [])].map(r => ({ x: r.x - 6, y: r.y - 6, width: r.width + 12, height: r.height + 12 }));
   const coordinates = (values: number[], max: number) => [...new Set(values.filter(v => v >= 4 && v <= max - 4))].sort((a, b) => a - b);
   const xs = coordinates([4, 996, start.x, end.x, ...obstacles.flatMap(r => [r.x - 2, r.x + r.width + 2])], 1000);
