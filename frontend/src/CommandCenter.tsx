@@ -39,7 +39,7 @@ const thread = [...order.slice(1).map((id, i) => [order[i], id]), ["quality", "p
 const inThread = new Set(thread.map((link) => link.join(":")));
 // Private campaigns end with quality and conclusions; these steps need a publication.
 const published = new Set(["marketing", "performance"]);
-// Shown for the agent under the cursor.
+// Agents that share work glow together under the cursor; only the thread is drawn as a line.
 const links = [
   ...thread,
   ["financial-analyst", "manager"],
@@ -49,6 +49,7 @@ const links = [
   ["quality", "manager"],
   ["learning", "independent-reviewer"],
 ];
+const related = (a: string, b: string) => links.some(([from, to]) => (from === a && to === b) || (from === b && to === a));
 const lane = (from: string, to: string) =>
   from === "product-creator" && to === "quality" ? -16 : from === "quality" && to === "product-creator" ? 16 : 0;
 export const statusNames: Record<string, string> = {
@@ -75,6 +76,37 @@ export const statusNames: Record<string, string> = {
 const fmt = (n: unknown) => Number(n || 0).toLocaleString("pl-PL");
 const usd = (n: unknown) => "$" + Number(n || 0).toFixed(4);
 const time = (v: string) => new Date(v).toLocaleTimeString("pl-PL");
+const Reactor = () => (
+  <svg className="reactor" viewBox="-100 -100 200 200" aria-hidden="true">
+    <defs>
+      <radialGradient id="reactor-light">
+        <stop offset="0" stopColor="#ffffff" />
+        <stop offset=".35" stopColor="#c8fffa" />
+        <stop offset=".7" stopColor="#4fe0e6" />
+        <stop offset="1" stopColor="#1b8fa3" />
+      </radialGradient>
+      <radialGradient id="reactor-glow">
+        <stop offset=".3" stopColor="#5feaf0" stopOpacity=".55" />
+        <stop offset="1" stopColor="#5feaf0" stopOpacity="0" />
+      </radialGradient>
+    </defs>
+    <circle className="reactor-aura" r="99" fill="url(#reactor-glow)" />
+    <circle r="82" fill="#0c1a21" stroke="#4d7480" strokeWidth="3" />
+    <circle r="75" fill="none" stroke="#8ff7f3" strokeWidth="1.2" opacity=".75" />
+    <g className="reactor-coils">
+      {Array.from({ length: 10 }, (_, i) => (
+        <g key={i} transform={`rotate(${i * 36})`}>
+          <path d="M-15.500-67.200A69 69 0 0 1 15.500-67.200L11.200-48.700A50 50 0 0 0-11.200-48.700Z" fill="#7df3f1" opacity=".9" />
+          <path d="M-12-61.500A62.700 62.700 0 0 1 12-61.500M-10.500-55A56 56 0 0 1 10.500-55" fill="none" stroke="#1d5964" strokeWidth="2.600" />
+        </g>
+      ))}
+    </g>
+    <circle r="44" fill="#0e222a" stroke="#5d8793" strokeWidth="2.500" />
+    <circle r="37" fill="none" stroke="#7df3f1" strokeWidth="2" strokeDasharray="8.620 3" />
+    <circle className="reactor-heart" r="28" fill="url(#reactor-light)" />
+    <circle r="28" fill="none" stroke="#d8fffc" strokeWidth="1.500" />
+  </svg>
+);
 function Json({ value }: { value: unknown }) {
   return <pre>{JSON.stringify(value, null, 2)}</pre>;
 }
@@ -696,7 +728,9 @@ export default function CommandCenter({
   // While an agent works, the thread that brought its task keeps flowing.
   const working = stale ? [] : data.agents.filter((a: Row) => a.status === "running");
   const live = new Set(working.map((a: Row) => {
-    const last = data.events.find((e: Row) => e.event === "agent.handoff" && e.details?.target_agent === a.id && e.details?.source_agent !== a.id);
+    const received = data.events.filter((e: Row) => e.event === "agent.handoff" && e.details?.target_agent === a.id && e.details?.source_agent !== a.id);
+    const together = received.filter((e: Row) => e.details.target_job_id === received[0].details.target_job_id);
+    const last = together.find((e: Row) => inThread.has(`${e.details.source_agent}:${a.id}`)) || received[0];
     return last && `${last.details.source_agent}:${a.id}`;
   }));
   const matchesAgent = (a: Row) =>
@@ -865,7 +899,7 @@ export default function CommandCenter({
                 return (
                   <button
                     key={a.id}
-                    className={`agent-node state-${a.status}${matchesAgent(a) ? "" : " is-filtered"}`}
+                    className={`agent-node state-${a.status}${matchesAgent(a) ? "" : " is-filtered"}${highlightedAgent && related(a.id, highlightedAgent) ? " is-related" : ""}`}
                     style={mapView === "map" ? { left: `${pos[0] / 10}%`, top: `${pos[1] / 5}%` } : undefined}
                     onMouseEnter={() => setHighlightedAgent(a.id)}
                     onMouseLeave={() => setHighlightedAgent(null)}
@@ -894,14 +928,10 @@ export default function CommandCenter({
                   </button>
                 );
               })}
-              {mapView === "map" && <div className="map-center-label">
-                <span className="core-symbol">
-                  J/B
-                </span>
-                <span>JARVIS</span>
-
+              {mapView === "map" && <div className={`map-center-label${working.length ? " is-working" : ""}`}>
+                <Reactor />
                 <small>
-                  {stale ? "Brak łączności" : pulses.filter((e) => e.until > Date.now()).length ? "Nowe przekazanie" : working.length ? `Pracuje: ${working[0].name}` : "Zespół"}
+                  {stale ? "Brak łączności" : pulses.filter((e) => e.until > Date.now()).length ? "Nowe przekazanie" : working.length ? `Pracuje: ${working[0].name}` : "JARVIS"}
                 </small>
               </div>}
             </div>
@@ -910,7 +940,7 @@ export default function CommandCenter({
           <div className="map-footnote">
             <span>
               Kolejność pracy od 1 do 9. Linia przerywana: tylko przy publikacji. Najedź na agenta, aby
-              zobaczyć jego połączenia, kliknij po szczegóły.
+              zobaczyć, z kim współpracuje, kliknij po szczegóły.
             </span>
           </div>
         </section>

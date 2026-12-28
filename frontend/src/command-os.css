@@ -83,7 +83,7 @@
 .command-shell .connection-layer { color: #6cc9be; }
 .command-shell .connection-layer path { stroke-linecap: round; }
 .command-shell .connection-layer g { transition: opacity .25s; }
-.command-shell .connection-layer g[data-thread="false"][data-highlighted="false"][data-active="false"][data-live="false"] { opacity: 0; }
+.command-shell .connection-layer g[data-thread="false"][data-live="false"] { opacity: 0; }
 .command-shell .connection-halo { fill: none; stroke: #69e3d4; stroke-width: 8; opacity: .07; }
 .command-shell .connection-base { stroke: #4b9d96; stroke-width: 1.6; opacity: .85; stroke-dasharray: none; }
 .command-shell .connection-layer g[data-later="true"] .connection-base { stroke: #4d6b78; stroke-dasharray: 2 6; }
@@ -93,6 +93,7 @@
 @keyframes thread-flow { to { stroke-dashoffset: -18.1; } }
 .command-shell .node-step { position: absolute; top: 8px; right: 9px; font-size: 10px; font-variant-numeric: tabular-nums; color: #7f98a4; }
 .command-shell .state-running .node-step { color: #8df2e0; }
+.command-shell .agent-node.is-related { border-color: #4b9d96; box-shadow: 0 0 18px #69e3d42b; }
 .command-shell .connection-layer g[data-highlighted="true"] .connection-base { stroke: #8be8dc; opacity: 1; stroke-width: 1.3; }
 .command-shell .connection-layer g[data-muted="true"] { opacity: .16; }
 .command-shell .connection-pulse { stroke: #6be8d5; stroke-width: 1.6; stroke-dasharray: 5 10; filter: drop-shadow(0 0 4px #69e3d477); }
@@ -113,12 +114,16 @@
 .command-shell .state-waiting_approval .node-status, .command-shell .state-paused .node-status { color: #eab97a; }
 .command-shell .state-waiting_approval .node-icon { background: #3a3129; color: #edc18d; }
 .command-shell .agent-node.state-failed { border-color: #925367; }
-.command-shell .map-center-label { display: flex; left: 50%; top: 47%; width: 112px; height: 112px; padding: 12px 5px; transform: translate(-50%, -50%); border-radius: 50%; border: 1px solid #4daca4; background: radial-gradient(circle, #254e50, #152e34 63%, #152a2c 80%); box-shadow: 0 0 44px #5becce1b, inset 0 0 22px #88ecdb13; justify-content: center; opacity: 1; }
-.command-shell .map-center-label::before, .command-shell .map-center-label::after { content: ""; position: absolute; inset: -8px; border: 1px solid #426e734c; border-radius: 50%; }
-.command-shell .map-center-label::after { inset: -14px; border-style: dashed; }
-.command-shell .map-center-label .core-symbol { width: auto; height: auto; margin: 0 0 6px; padding: 0; border: 0; background: none; box-shadow: none; color: #91f5e4; font-size: 19px; }
-.command-shell .map-center-label > span:nth-child(2) { color: #b3f6eb; font-size: 12px; font-weight: 620; letter-spacing: 2.4px; }
-.command-shell .map-center-label > small { color: #a0b7bc; margin: 5px 0 0; padding: 0; border: 0; font-size: 9px; }
+.command-shell .map-center-label { display: flex; flex-direction: column; align-items: center; justify-content: center; left: 50%; top: 47%; width: 180px; height: 190px; padding: 0; transform: translate(-50%, -50%); border: 0; background: none; box-shadow: none; opacity: 1; }
+.command-shell .reactor { width: 168px; height: 168px; overflow: visible; }
+.command-shell .reactor-coils, .command-shell .reactor-heart, .command-shell .reactor-aura { transition: opacity .6s; }
+.command-shell .reactor-aura { opacity: .55; }
+.command-shell .reactor-coils { opacity: .7; }
+.command-shell .is-working .reactor-aura { animation: reactor-breath 2.4s ease-in-out infinite; }
+.command-shell .is-working .reactor-coils { opacity: 1; animation: reactor-turn 24s linear infinite; }
+@keyframes reactor-breath { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+@keyframes reactor-turn { to { transform: rotate(360deg); } }
+.command-shell .map-center-label > small { color: #a8d5d4; margin: 2px 0 0; padding: 0; border: 0; font-size: 11px; }
 .command-shell .map-footnote { padding: 12px 7px; border: 0; color: var(--os-muted); font-size: 10px; flex-direction: row; }
 .command-shell .map-footnote > span:last-child { color: #739c96; }
 .command-shell .agent-map.agent-list-view { min-height: 0; height: auto; padding: 15px; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; background: none; }
@@ -205,7 +210,8 @@
   .command-shell .agent-node .node-icon { width: 25px; height: 27px; }
   .command-shell .node-copy strong { font-size: 12px; }
   .command-shell .node-status { left: 43px; font-size: 10px; }
-  .command-shell .map-center-label { width: 96px; height: 96px; }
+  .command-shell .map-center-label { width: 140px; }
+  .command-shell .reactor { width: 132px; height: 132px; }
 }
 @media (min-width: 561px) and (max-width: 1040px) {
   .command-shell { grid-template-columns: 64px minmax(0, 1fr); }
