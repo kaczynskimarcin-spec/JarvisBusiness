@@ -39,6 +39,13 @@ def get_bytes(url, timeout=12, agent="public-research-client/1.0"):
             return b"".join(chunks)
 
 
+def names(title, words):
+    """The search also reads long descriptions; only a title says what a picture shows."""
+    words = words.lower().split()
+    there = [word for word in words if re.search(rf"\b{word}s?\b", title.lower())]
+    return 2 * len(there) >= len(words) > 0
+
+
 def reference_photos(queries, contact):
     """One freely licensed photograph per query from Wikimedia Commons; never holds a campaign.
 
@@ -54,7 +61,7 @@ def reference_photos(queries, contact):
                     "format": "json",
                     "generator": "search",
                     "gsrnamespace": 6,
-                    "gsrlimit": 2,
+                    "gsrlimit": 10,
                     "gsrsearch": words + " filetype:bitmap",
                     "prop": "imageinfo",
                     "iiprop": "url|extmetadata",
@@ -73,6 +80,7 @@ def reference_photos(queries, contact):
                 if (
                     not info["thumburl"].startswith(COMMONS_FILES)
                     or info["descriptionurl"] in known
+                    or not names(page["title"], words)
                 ):
                     continue
                 terms = info.get("extmetadata", {}).get("LicenseShortName", {})

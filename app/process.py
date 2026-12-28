@@ -165,9 +165,10 @@ FITS = (
     "Never leave a size that decides about use to the Creator."
 )
 REFERENCES = (
-    "Put in reference_queries two different English searches of two or three words for photographs "
-    "of real, well-made objects that show what the ordered thing must be recognised as. Name the "
-    "object and its craft or material, never a brand, a character or a 3D print. "
+    "Put in reference_queries two different English searches of two plain, common words for "
+    "photographs of real, well-made objects that show what the ordered thing must be recognised "
+    "as. Use words that stand in the title of such a photograph, never a brand, a character "
+    "or a 3D print. "
 )
 ORDER = Stage(
     "order",
@@ -235,11 +236,13 @@ LOOK = Stage(
     "attached pictures show the finished file. Put first in reasons what a stranger who knows "
     "neither its name nor its description would take the pictured thing for. Then hold it against "
     "the well-made paid things of this kind that you know: is it recognised at once, has it a "
-    "form of its own, and does it look finished? Return proceed only when this buyer would pay "
-    "the price in research for it as pictured. Correct dimensions, a passed file check or a nice "
-    "description are no argument, and plain but correct is not enough. Otherwise return "
-    "research_more and add at most three changes to this same product, the largest visible gain "
-    "first: overall shape and proportions before small details, each naming the visible place.",
+    "form of its own, and does it look finished? Judge only what the pictures show: the price "
+    "and the demand are assumptions of every private campaign, so missing proof of them is no "
+    "reason here. Return proceed when this buyer would gladly buy it as pictured. Correct "
+    "dimensions, a passed file check or a nice description are no argument, and plain "
+    "but correct is not enough. Otherwise return research_more and add at most three changes to "
+    "this same product, the largest visible gain first: overall shape and proportions before small "
+    "details, each naming the visible place.",
 )
 LOOK_USE = replace(
     LOOK,

@@ -9,8 +9,10 @@ import trimesh
 from pydantic import ValidationError
 
 from app.design_geometry import contains, place
+from app.dynamic_products import compiled
 from app.product_design import SolidDesign
 from app.product_engine import build_files
+from app.product_sandbox import ProductSandbox
 from app.product_specs import ProductSpec
 from app.response_binding import bind_solid
 
@@ -115,3 +117,31 @@ def test_a_concept_names_how_its_form_is_made_and_no_tool(exact):
     concept = schema["$defs"]["ProductConcept"]["properties"]
     assert concept["adapters"]["maxItems"] == 0
     assert ("sculpture" in concept["construction"]["enum"]) is not exact
+
+
+def test_a_sculpture_joins_closed_even_where_faces_meet_exactly():
+    """Coinciding faces of the exact parts used to leave an open file."""
+    nodes = [
+        NODES[0],
+        {"id": "room", "operation": "box", "size_mm": [90, 30, 90], "center_mm": [0, -10, 45]},
+        {"id": "kept", "operation": "intersection", "inputs": ["body", "room"]},
+        {"id": "foot", "operation": "box", "size_mm": [60, 60, 3], "center_mm": [0, 0, 1.5]},
+        {"id": "all", "operation": "union", "inputs": ["kept", "foot"]},
+        {"id": "slot", "operation": "box", "size_mm": [90, 10, 90], "center_mm": [0, 10, 48]},
+        {"id": "part", "operation": "difference", "inputs": ["all", "slot"]},
+    ]
+    solid = SolidDesign.model_validate({"sculpture": BODY, "nodes": nodes, "output": "part"})
+    with ProductSandbox() as sandbox:
+        mesh = trimesh.load(io.BytesIO(compiled(solid, sandbox)), file_type="stl")
+        blender = [item for item in sandbox.commands if item["tool"] == "blender"]
+    assert mesh.is_watertight and mesh.body_count == 1
+    assert len(blender) == 1  # The body alone; the slower way was not needed.
+
+
+def test_a_reference_picture_must_name_what_was_searched():
+    from app.public_research import names
+
+    assert names("File:Crouching Cat Figurine MET DT226229.jpg", "cat figurine")
+    assert names("File:Eagle bookends.jpg", "cat bookend")
+    assert not names("File:Woman sitting at a desk (AM 79406-2).jpg", "wooden cat bookend")
+    assert not names("File:Cathedral education.jpg", "cat figurine")

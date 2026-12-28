@@ -255,8 +255,14 @@ def csg(nodes, output):
     ).encode()
 
 
-def joined(nodes, output, sandbox):
-    """OpenSCAD makes every single body; Manifold joins them in seconds instead of minutes."""
+def sculpted(steps, sandbox):
+    sandbox.write("plan.json", json.dumps(steps).encode())
+    sandbox.run("blender", [*BLENDER, str(SCULPTOR), "--", "plan.json"], timeout=300)
+    return sandbox.read("sculpted.stl")
+
+
+def joined(nodes, output, sandbox, sculpture=None):
+    """OpenSCAD or Blender makes every single body; Manifold joins them in seconds."""
     import manifold3d as manifold
     import numpy as np
     import trimesh
@@ -267,22 +273,26 @@ def joined(nodes, output, sandbox):
     def moved(body, turn, shift):
         return body.transform(np.column_stack([turn, shift]))
 
+    def closed(data):
+        mesh = trimesh.load(io.BytesIO(data), file_type="stl")
+        mesh.merge_vertices()
+        body = manifold.Manifold(manifold.Mesh(mesh.vertices.astype("f4"), mesh.faces.astype("u4")))
+        if body.status() != manifold.Error.NoError:
+            raise ValueError("body_not_closed")
+        return body
+
     kinds, made = manifold.OpType, {}
     joins = {"union": kinds.Add, "difference": kinds.Subtract, "intersection": kinds.Intersect}
     for node in nodes:
         parts = [made[key] for key in node.inputs]
-        if node.operation in PRIMITIVES:  # Its own source already places it.
+        if node.operation == "sculpture":
+            body = closed(sculpted(sculpture, sandbox))
+        elif node.operation in PRIMITIVES:  # Its own source already places it.
             sandbox.write("body.scad", csg([node], node.id))
             sandbox.run("openscad", ["-o", "body.stl", "body.scad"], timeout=60)
-            mesh = trimesh.load(io.BytesIO(sandbox.read("body.stl")), file_type="stl")
-            mesh.merge_vertices()
-            made[node.id] = manifold.Manifold(
-                manifold.Mesh(mesh.vertices.astype("f4"), mesh.faces.astype("u4"))
-            )
-            if made[node.id].status() != manifold.Error.NoError:
-                raise ValueError("body_not_closed")
+            made[node.id] = closed(sandbox.read("body.stl"))
             continue
-        if node.operation in REPEATED:
+        elif node.operation in REPEATED:
             copies = [moved(parts[0], turn, shift) for turn, shift in moves(node)]
             body = manifold.Manifold.batch_boolean(copies, kinds.Add)
         elif node.operation == "hull":
@@ -314,14 +324,20 @@ def compiled(solid, sandbox):
     """The finished mesh: exact pieces from OpenSCAD and, when ordered, a sculpture around them."""
     if not solid.sculpture:
         return solid_mesh(solid.nodes, solid.output, sandbox)
+    from app.design_geometry import within
     from app.sculpture import plan
 
     steps, pieces = plan(solid)
+    alone = {"operation": "sculpture", "position_mm": [0, 0, 0], "rotation_deg": [0, 0, 0]}
+    by_id = {node.id: node for node in solid.nodes}
+    used = [node for node in solid.nodes if within(by_id, solid.output, node.id)]
+    try:
+        return joined(used, solid.output, sandbox, {**steps, "tree": alone})
+    except Exception:  # Blender's own joining is less exact, but it takes any body.
+        pass
     for number, key in enumerate(pieces, 1):
         sandbox.write(f"piece-{number}.stl", solid_mesh(solid.nodes, key, sandbox))
-    sandbox.write("plan.json", json.dumps(steps).encode())
-    sandbox.run("blender", [*BLENDER, str(SCULPTOR), "--", "plan.json"], timeout=300)
-    return sandbox.read("sculpted.stl")
+    return sculpted(steps, sandbox)
 
 
 def mesh_preview(data):
