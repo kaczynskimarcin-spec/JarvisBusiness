@@ -294,7 +294,7 @@ class Luna:
         value = {key: item for key, item in value.items() if key in contract.model_fields}
         if role in {"manager", "independent_reviewer"}:
             value.update(recommendation="research_more", confidence="low", risks=DOUBTS)
-        if stage in LOOKS:  # Most tests are not about the shared refinement.
+        if stage.startswith("look-"):  # Most tests are not about the shared refinement.
             value["recommendation"] = "proceed"
         if stage.startswith(("niches", "research")):
             for finding in value["findings"]:
@@ -586,7 +586,8 @@ def test_quality_and_manager_can_each_send_the_product_back(
         workflow = s.get(Workflow, wid)
         assert workflow.status == "completed", report(s, workflow)
         assert stages[7] == "product" and sorted(stages[8:11]) == [*LOOKS, "quality"]
-        assert stages[11:] == [
+        # The customer's look runs beside each quality check.
+        assert [stage for stage in stages[11:] if not stage.startswith("look-")] == [
             "product-r1",
             "quality-r1",
             "acceptance-r1",
@@ -635,8 +636,11 @@ def test_the_team_refines_one_product_by_its_pictures(factory, settings, free_so
     with factory() as s:
         workflow = s.get(Workflow, wid)
         assert workflow.status == "completed", report(s, workflow)
-        # Quality had passed the first version, yet it is refined once and not judged by all again.
-        assert stages[11:] == ["product-r1", "quality-r1", "acceptance-r1", *LESSON]
+        # Quality had passed the first version, yet it is refined; then the customer looks again.
+        assert stages[11] == "product-r1"
+        assert sorted(stages[12:14]) == ["look-manager-r1", "quality-r1"]
+        assert stages[14:] == ["acceptance-r1", *LESSON]
+        assert "open_issues" not in workflow.brief
         assert workflow.brief["team_review"] is True
     seen, sent = dict(luna.seen), dict(zip(stages, requests, strict=True))
     team = seen["product-r1"]["feedback"]["team_review"]
@@ -662,6 +666,31 @@ def test_without_a_valid_picture_quote_the_campaign_goes_on_blind(
         workflow = s.get(Workflow, wid)
         assert workflow.status == "completed", report(s, workflow)
     assert not set(LOOKS) & set(stages) and not any(pictures(item) for item in requests)
+
+
+def test_a_look_nobody_would_pay_for_is_corrected_and_then_named():
+    from types import SimpleNamespace
+
+    from app.process import Outcome, product_stages
+
+    def task(revision):
+        return SimpleNamespace(
+            key=f"product-r{revision}", kind="creation", status="succeeded", revision=revision
+        )
+
+    brief, passed = {"team_review": True}, {"verdict": "pass", "file_checks": {"passed": True}}
+    dull = {"recommendation": "research_more", "reasons": ["A door knob."]}
+    results = {f"quality-r{number}": {**passed, "issues": []} for number in (1, 2)}
+    results |= {"look-manager-r1": dull, "look-manager-r2": dull, "look-reviewer": dull}
+    (stage,) = product_stages(brief, [task(1)], results, ())
+    assert stage.key == "product-r2" and "look-manager-r1" in stage.after
+    # With no correction left the campaign ends, but the owner is told the truth.
+    (stage,) = product_stages(brief, [task(1), task(2)], results, ())
+    assert stage.key == "acceptance-r2"
+    results["acceptance-r2"] = {"recommendation": "proceed"}
+    with pytest.raises(Outcome) as end:
+        product_stages(brief, [task(1), task(2)], results, ())
+    assert (end.value.code, end.value.open_issues) == (None, ["Nie do sprzedaży: A door knob."])
 
 
 def test_a_lost_opinion_does_not_stop_the_product():
@@ -1075,12 +1104,12 @@ def test_after_three_corrections_the_campaign_ends_with_the_last_version(
         for key in ("quality", "quality-r1", "quality-r2", "quality-r3")
     }
     answers["acceptance-r3"] = lambda _: {"recommendation": decision, "reasons": ["No scale"]}
-    wid, luna = start(factory, settings, steps=20), Luna(**answers)
+    wid, luna = start(factory, settings, steps=30), Luna(**answers)
     _, stages = run(factory, settings, wid, luna)
     with factory() as s:
         workflow = s.get(Workflow, wid)
         assert (workflow.status, workflow.error_code) == ("completed", None), report(s, workflow)
-        assert stages[-4:] == ["quality-r3", "acceptance-r3", *LESSON]
+        assert stages[-3:] == ["acceptance-r3", *LESSON] and "quality-r3" in stages
         assert "product-r4" not in stages
         # The faults are not hidden: they stay with the result, and publication stays closed.
         assert workflow.brief["open_issues"][0] == issue["description"]

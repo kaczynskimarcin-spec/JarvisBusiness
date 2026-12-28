@@ -83,7 +83,7 @@ export function CampaignList({ workflows, request, perform, owner, busy, initial
         <strong>{displayTitle(w.brief?.title || w.title, w.provider === "mock")}</strong><small>{date(w.created_at)}</small>
       </button>
       {w.status === "completed" && w.brief?.open_issues?.length
-        ? <span className="cc-pill state-failed">Produkt wadliwy</span>
+        ? <span className="cc-pill state-failed">{w.brief.open_issues.every((text: string) => text.startsWith("Nie do sprzedaży")) ? "Nie do sprzedaży" : "Produkt wadliwy"}</span>
         : <span className={`cc-pill state-${w.status}`}>{label(w.status)}</span>}
       <small>{isTest(w) ? "Testowa" : "Biznesowa"}</small>
     </div>);

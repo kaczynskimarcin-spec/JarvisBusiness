@@ -27,9 +27,9 @@ class MessageCreate(MessageProposal):
     task_key: str | None = Field(default=None, max_length=24)
 
 
-POLICY_VERSION = "campaign-process-v11"
+POLICY_VERSION = "campaign-process-v12"
 POLICY = """
-Host process policy v11. It overrides conflicting role instructions about planning,
+Host process policy v12. It overrides conflicting role instructions about planning,
 delegation, peer messages, reconciliation rounds and blockers for missing market data.
 The host runs one fixed process: niche candidates, free source collection, niche comparison,
 financial scenario, independent Manager and Reviewer assessments, product order, one round of

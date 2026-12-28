@@ -214,17 +214,23 @@ REVISION = (
     "design or content that failed, preserve provenance and describe the actual change. "
     "Attached pictures show your previous version from two sides: look at them first and compare "
     "them with what you intended. feedback.team_review holds the views of your team on the same "
-    "pictures; weigh them, keep what already works and refine this one product."
+    "pictures; weigh them, keep what already works and refine this one product. When they do not "
+    "recognise the form or would not pay for it, rebuild its shape and proportions: retouching "
+    "small details is then no answer."
 )
 LOOK = Stage(
     "look-manager",
     "manager",
     "assessment",
-    "The team looks at the first version of the product together. The attached pictures show the "
-    "finished file. Take the side of the customer who sees it next to the existing solutions in "
-    "research: would they choose it, and what holds them back? Return proceed only when nothing "
-    "important is left to improve, otherwise research_more. Put in reasons at most three concrete "
-    "changes to this same product, most valuable first, each naming the visible place.",
+    "You are the customer in research who meets this product in a shop, not its maker. The "
+    "attached pictures show the finished file. Put first in reasons what a stranger who knows "
+    "neither its name nor its description would take the pictured thing for. Then hold it against "
+    "the well-made paid things of this kind that you know: is it recognised at once, has it a "
+    "form of its own, and does it look finished? Return proceed only when this buyer would pay "
+    "the price in research for it as pictured. Correct dimensions, a passed file check or a nice "
+    "description are no argument, and plain but correct is not enough. Otherwise return "
+    "research_more and add at most three changes to this same product, the largest visible gain "
+    "first: overall shape and proportions before small details, each naming the visible place.",
 )
 LOOK_USE = replace(
     LOOK,
@@ -237,7 +243,13 @@ LOOK_USE = replace(
     "reasons at most three concrete changes to this same product, most valuable first, each "
     "naming the visible place.",
 )
-LOOKS = {LOOK.key, LOOK_USE.key}
+NOT_FOR_SALE = "Nie do sprzedaży: "  # The panel shows this verdict to the owner.
+
+
+def is_look(key):
+    return key.startswith("look-")
+
+
 QUALITY = Stage(
     "quality",
     "quality",
@@ -401,10 +413,14 @@ def product_stages(brief, tasks, results, ordered):
     suffix = f"-r{latest.revision}" if latest.revision else ""
     checks = [replace(QUALITY, key="quality" + suffix, revision=latest.revision)]
     first = min(task.revision for task in products if task.status != "failed")
-    if brief.get("team_review") and latest.revision == first and used < limit:
+    if brief.get("team_review"):
+        # The customer judges every version, also the last one; daily use is judged once.
+        looks = [replace(LOOK, key=LOOK.key + suffix, revision=latest.revision)]
+        if latest.revision == first and used < limit:
+            looks.append(LOOK_USE)
         # A look that failed is only a missing opinion; the product goes on without it.
         lost = {task.key for task in tasks if task.status == "failed"}
-        checks += [stage for stage in (LOOK, LOOK_USE) if stage.key not in lost]
+        checks += [stage for stage in looks if stage.key not in lost]
     missing = [replace(stage, after=(latest.key,)) for stage in checks if stage.key not in results]
     if missing:
         return missing
@@ -421,7 +437,7 @@ def product_stages(brief, tasks, results, ordered):
         if used < limit:
             return [correction(used, (*checked, *looks))]
         goal = LAST_VERSION
-    elif any(results[key].get("recommendation") != "proceed" for key in looks):
+    elif used < limit and any(results[key].get("recommendation") != "proceed" for key in looks):
         return [correction(used, (*checked, *looks))]
     acceptance = results.get("acceptance" + suffix)
     if acceptance is None:
@@ -439,10 +455,11 @@ def product_stages(brief, tasks, results, ordered):
         raise Outcome("blocked_" + blocker)
     if acceptance.get("recommendation") == "reject" and used < limit:
         return [correction(used, (*checked, "acceptance" + suffix))]
-    raise Outcome(open_issues=open_issues(quality, acceptance))
+    views = [results[key] for key in looks if key != LOOK_USE.key]
+    raise Outcome(open_issues=open_issues(quality, acceptance, views))
 
 
-def open_issues(quality, acceptance):
+def open_issues(quality, acceptance, views=()):
     """What the last version still lacks when the corrections are used up."""
     from app.quality_gate import quality_passed
 
@@ -451,6 +468,10 @@ def open_issues(quality, acceptance):
         found += [item["description"] for item in quality.get("issues") or []]
     if acceptance.get("recommendation") == "reject":
         found += acceptance.get("reasons") or ["The Manager did not accept the last version"]
+    for view in views:
+        if view.get("recommendation") != "proceed":
+            why = " ".join(view.get("reasons") or ["the customer would not pay for this look"])
+            found = [*found[:4], NOT_FOR_SALE + why]
     return [text[:300] for text in found[:5]]
 
 
@@ -865,7 +886,7 @@ def build_context(session, workflow, task):
     if task.kind == "creation":
         add_production(session, workflow, task, context, before)
     products = [previous for previous in before.values() if previous.kind == "creation"]
-    if task.kind == "quality" or task.phase == "acceptance" or task.key in LOOKS:
+    if task.kind == "quality" or task.phase == "acceptance" or is_look(task.key):
         from app.products import quality_context
 
         artifact_id = task_result(session, products[0]).get("artifact_id") if products else None
@@ -878,7 +899,7 @@ def build_context(session, workflow, task):
             context["product"], context["artifact_qa"] = quality_context(
                 session, uuid.UUID(artifact_id)
             )
-            if task.key in LOOKS:
+            if is_look(task.key):
                 for key in set(MARKET_MATERIAL) - {"research"}:
                     context.pop(key, None)
                 return fitting(session, task, context)
@@ -970,9 +991,9 @@ def add_production(session, workflow, task, context, before):
         if row.kind == "quality":
             context["feedback"] = corrections(task_result(session, row))
     if team := {
-        row.key.removeprefix("look-"): task_result(session, row).get("reasons")
+        row.key.split("-")[1]: task_result(session, row).get("reasons")
         for row in before.values()
-        if row.key in LOOKS
+        if is_look(row.key)
     }:
         context["feedback"]["team_review"] = team
     for row in before.values():
@@ -1301,7 +1322,7 @@ def accept_result(session, workflow, task, job):
         accepted = not hard_blocker(result) and (
             task.phase != "acceptance" or result.get("recommendation") != "reject"
         )
-        looked = task.key in LOOKS
+        looked = is_look(task.key)
         if not looked and get_agent(session, task.agent_id).role == "independent_reviewer":
             advise_owner(session, workflow, task, job, result)
         if looked or (task.phase == "acceptance" and not accepted):
@@ -1625,7 +1646,7 @@ def settle(session, workflow, settings):
             agent_id=task.agent_id,
             simulation=workflow.provider == "mock",
         )
-        if not redesign and task.key not in LOOKS:
+        if not redesign and not is_look(task.key):
             finish(session, workflow, "failed", "task_failed:" + (job.error_code or "unknown"))
             return False
     session.flush()

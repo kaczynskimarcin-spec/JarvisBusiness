@@ -114,8 +114,10 @@ się do limitu odpowiedzi, dlatego Twórca potrzebuje 32768 tokenów; limit akty
 
 Wspólne oglądanie: gdy powstanie pierwsza wersja części 3D, Quality, Manager (oczami klienta) i
 Reviewer (oczami użytkownika) oglądają jednocześnie te same zdjęcia. Ich uwagi i zdjęcia wracają
-do Twórcy, który dopracowuje **jeden** produkt; kolejne poprawki sprawdza Quality. Limit poprawek
-się nie zmienia. Obrazy włącza `config/vision_policy.json`; bez ważnej wyceny proces działa bez
+do Twórcy, który dopracowuje **jeden** produkt. Każdą kolejną wersję sprawdza Quality i jeszcze raz
+Manager jako klient: mówi, za co obcy wziąłby tę rzecz i czy kupujący zapłaciłby za nią podaną cenę.
+Jeśli nie, produkt wraca do poprawki. Po wyczerpaniu limitu poprawek (bez zmian) kampania kończy
+się, a wynik dostaje w panelu ocenę „Nie do sprzedaży” z powodem. Obrazy włącza `config/vision_policy.json`; bez ważnej wyceny proces działa bez
 nich. Host mierzy też, czy ściany nie są za cienkie do druku (`walls_printable`) i czy inna bryła
 nie zasłania małego otworu na śrubę (`holes_reachable`). O wymiarach decyduje pomiar, zdjęcie
 tylko o wyglądzie. Pomysł na bryłę podaje sposób budowy (`construction`: proste bryły, krzywe
@@ -161,6 +163,6 @@ Trasy mają prefiks `/v1` i autoryzację Bearer.
 | GET /shared-experiences | Historia z filtrami; Mock domyślnie pomijany |
 
 Pola `orchestration`, `max_conflict_rounds` i `max_delegation_depth` są przyjmowane dla
-zgodności, ale nie zmieniają procesu. Politykę procesu (`campaign-process-v11`) wersjonuje
+zgodności, ale nie zmieniają procesu. Politykę procesu (`campaign-process-v12`) wersjonuje
 `app/process_contracts.py`; jest nadrzędna wobec opisu współpracy w instrukcjach ról, których
 nie aktywowano ponownie.
