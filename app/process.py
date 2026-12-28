@@ -432,6 +432,11 @@ def product_stages(brief, tasks, results, ordered):
     if used >= limit:
         # The last correction may have spoiled an earlier version: the best looking one stays,
         # and with equal marks the earlier one, because a correction that gained nothing drifts.
+        # Without any marks the last one stays.
+        def rank(task):
+            mark = results.get(look_key(task), {}).get("appeal")
+            return (mark, -task.revision) if mark else (0, task.revision)
+
         judged = [task for task in products if results.get(quality_key(task))]
         sound = [task for task in judged if quality_passed(results[quality_key(task)])]
         usable = [
@@ -442,13 +447,7 @@ def product_stages(brief, tasks, results, ordered):
         seen = set(results) | {task.key for task in tasks if task.status == "failed"}
         waits = brief.get("team_review") and look_key(latest) not in seen
         if latest in judged and not waits and (sound or usable):
-            latest = max(
-                sound or usable,
-                key=lambda task: (
-                    results.get(look_key(task), {}).get("appeal") or 0,
-                    -task.revision,
-                ),
-            )
+            latest = max(sound or usable, key=rank)
     suffix = f"-r{latest.revision}" if latest.revision else ""
     checks = [replace(QUALITY, key="quality" + suffix, revision=latest.revision)]
     first = min(task.revision for task in products if task.status != "failed")
