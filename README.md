@@ -6,6 +6,12 @@ I wanted to see how far a team of AI agents could take a product idea before I h
 
 ![The Manager has handed the brief to Product Creator on the nine-agent map](docs/screenshots/agent-map.webp)
 
+## Example product
+
+JARVIS designed this sleeping French bulldog and checked that the STL mesh was watertight and formed a single piece. I rendered the 9 cm model in Blender.
+
+![Sleeping French bulldog seen from an angle, the front and the back](docs/screenshots/bulldog.jpg)
+
 ## From a brief to a first draft
 
 Take a photography studio. How do you keep track of shoots and delivery dates when several clients are waiting for their photos?
