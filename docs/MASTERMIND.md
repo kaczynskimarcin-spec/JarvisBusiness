@@ -1,6 +1,6 @@
 # Stan, decyzje i plan
 
-Aktualizacja: **2026-12-27**.
+Aktualizacja: **2026-12-28**. Projekt zamknięty przez właściciela; nowe kampanie tylko na jego prośbę.
 
 ## Cel
 
@@ -12,18 +12,20 @@ automatyzacje, zasoby fotograficzne. Konfiguracja: `config/business_strategy.jso
 
 ## Stan
 
-- Kampania na prawdziwym modelu (gpt-6-luna) przechodzi cały stały proces. Jedna kosztuje
-  ok. 0,03 USD.
-- Działającego produktu jeszcze nie ma. W kampanii 006 pomiar funkcji wykrył wadliwy klips
-  (szczelina 21 mm zamiast 25 mm), ale trzy poprawki go nie naprawiły. Twórca źle liczył
-  współrzędne; teraz robi to host. Płatna kampania jeszcze tego nie potwierdziła.
+- Kampania na prawdziwych modelach przechodzi cały stały proces. Ostatnia (018, Twórca na Astrze)
+  kosztowała 1,91 USD.
+- Najlepszy wynik to śpiący buldog francuski z kampanii 018, wersja 2 (zdjęcia w `README.md`).
+  Plik jest sprawny, ale to prototyp: kontrola jakości go nie przepuściła (rasa słabo czytelna, błędna
+  długość w instrukcji) i nikt go nie wydrukował.
+- Mocniejszy model nie dał wyraźnie lepszych figurek. Ogranicza raczej sposób rzeźbienia z prostych
+  brył. Następny krok do sprawdzenia: narzędzie tworzące modele 3D (np. Tripo) i jego licencja.
 - Sprzedaży nie było. Moduł ofert przygotowuje paczki, ale nie ma podłączonego konta sprzedażowego.
 - Jarvis (rozmowa i podgląd) czeka na gałęzi `jarvis`, niewdrożony.
 
 ## Decyzje
 
 - Jeden stały proces kampanii i jedna kolejka PostgreSQL. Najwyżej 3 poprawki; potem kampanię
-  kończy najładniejsza sprawna wersja z listą uwag.
+  kończy najładniejsza sprawna wersja z listą uwag (przy równych ocenach wcześniejsza).
 - Brak dowodu, że ktoś zapłaci, to ryzyko, a nie blokada. Zatrzymują tylko: brak potrzeby, prawa,
   bezpieczeństwo i niewykonalność.
 - Nie poprawiamy pojedynczych produktów ręcznie. Funkcje każdego produktu ustalają agenci,

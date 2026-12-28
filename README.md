@@ -15,6 +15,17 @@ kontrola jakości (najwyżej 3 poprawki) → akceptacja → wnioski na następn�
 2. Zatwierdź zakres i budżet w **Decyzjach**, potem uruchom kampanię.
 3. Gotowy produkt pobierzesz w **Produktach**. Wnioski zatwierdzasz w **Konfiguracja → Wnioski i rozwój**.
 
+## Przykład: śpiący buldog francuski
+
+![Śpiący buldog francuski, widok z ukosa i z przodu](docs/images/buldog.jpg)
+
+Prototyp zaprojektowany przez agentów AI: sami wybrali temat, wyrzeźbili figurkę i ją ocenili.
+Obrazy to wizualizacje pliku, nie zdjęcia wydruku.
+
+- Kampania 018: 4 wersje, 1,91 USD. Tu widać wersję 2, wybraną ręcznie; system wskazał czwartą.
+- Plik STL: jedna szczelna bryła z płaską podstawą, 54 × 84 × 47 mm.
+- To nie jest gotowy towar: agent kontroli jakości go nie przepuścił, a próbnego wydruku nie było.
+
 ## Uruchomienie
 
 ```powershell

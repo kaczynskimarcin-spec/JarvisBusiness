@@ -430,7 +430,8 @@ def product_stages(brief, tasks, results, ordered):
             raise Outcome("product_revision_limit")
         latest = max(made, key=lambda task: task.revision)
     if used >= limit:
-        # The last correction may have spoiled an earlier version: the best looking one stays.
+        # The last correction may have spoiled an earlier version: the best looking one stays,
+        # and with equal marks the earlier one, because a correction that gained nothing drifts.
         judged = [task for task in products if results.get(quality_key(task))]
         sound = [task for task in judged if quality_passed(results[quality_key(task)])]
         usable = [
@@ -445,7 +446,7 @@ def product_stages(brief, tasks, results, ordered):
                 sound or usable,
                 key=lambda task: (
                     results.get(look_key(task), {}).get("appeal") or 0,
-                    task.revision,
+                    -task.revision,
                 ),
             )
     suffix = f"-r{latest.revision}" if latest.revision else ""

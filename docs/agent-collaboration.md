@@ -119,7 +119,7 @@ Manager jako klient: mówi, za co obcy wziąłby tę rzecz i czy kupujący chęt
 Jeśli nie, produkt wraca do poprawki. Po wyczerpaniu limitu poprawek (bez zmian) kampania kończy
 się, a wynik dostaje w panelu ocenę „Nie do sprzedaży” z powodem. Wynikiem jest
 najładniejsza wersja, która przeszła kontrolę, a gdy żadna nie przeszła, najładniejsza ze sprawnym
-plikiem. Jej numer jest w uwagach, jeśli nie jest ostatnia.
+plikiem. Przy równych ocenach zostaje wcześniejsza. Jej numer jest w uwagach, jeśli nie jest ostatnia.
 Przy pierwszym projekcie Twórca widzi do dwóch zdjęć prawdziwych przedmiotów z Wikimedia Commons;
 hasła układa Manager (`reference_queries`), a zdjęcie musi mieć w tytule co najmniej połowę słów hasła. Wikimedia wymaga kontaktu do
 operatora: `JARVIS_PUBLIC_CONTACT` w `.env`. Bez niego system zdjęć nie szuka, a ich brak

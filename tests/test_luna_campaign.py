@@ -737,6 +737,10 @@ def test_the_best_looking_usable_version_stays_when_the_corrections_are_used_up(
     # A broken file never wins, however nice; and nobody decides before the last look is in.
     (stage,) = product_stages({"team_review": True}, products + looks, results, ())
     assert stage.key == "acceptance-r1" and stage.after[0] == "product-r1"
+    # Equal marks: the correction gained nothing, so the earlier version stays.
+    results["look-manager-r2"]["appeal"] = 6
+    (stage,) = product_stages({"team_review": True}, products + looks, results, ())
+    assert stage.key == "acceptance-r1"
     del results["look-manager-r2"]
     stages = product_stages({"team_review": True}, products + looks[:1], results, ())
     assert [stage.key for stage in stages] == ["look-manager-r2"]
