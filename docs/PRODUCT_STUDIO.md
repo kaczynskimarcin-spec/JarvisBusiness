@@ -1,4 +1,4 @@
-# Pracownia produktów — Product Creator i Quality
+# Pracownia produktów - Product Creator i Quality
 
 Naprawa natywnej produkcji 2026-12-25: wyłączone audio Blendera, systemowy NumPy
 dla jego interpretera, eksport i techniczna walidacja GLB obok STL/BLEND/PNG.
@@ -44,7 +44,7 @@ parametrycznych generatorów, nie dowolne wykonywanie kodu wygenerowanego przez 
 
 Wymiary STL podawane są w mm; STL sam nie zapisuje jednostek, więc jednostki pozostają
 w parametrach, raporcie i instrukcjach. SVG to schemat, nie rysunek CAD w skali.
-XLSX wymaga Excel/LibreOffice do przeliczenia — openpyxl nie oblicza formuł. Szablon
+XLSX wymaga Excel/LibreOffice do przeliczenia - openpyxl nie oblicza formuł. Szablon
 nie zawiera fikcyjnych danych sprzedażowych. Testy plików nie zastępują fizycznego
 wydruku, sprawdzenia dopasowania, ergonomii ani wizualnej oceny człowieka/modelu.
 Podgląd PDF w dashboardzie przedstawia tekst odczytany z rzeczywistego dokumentu.

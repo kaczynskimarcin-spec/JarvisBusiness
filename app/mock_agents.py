@@ -176,7 +176,7 @@ def execute(snapshot, text):
             )
     elif role == "marketing":
         result = {
-            "title": "Experiment workbook — draft listing",
+            "title": "Experiment workbook - draft listing",
             "description": "Original workbook for customer interviews and experiments. Draft only.",
             "keywords": ["workbook", "customer interviews", "experiment log"],
             "channels": ["Owner-chosen opt-in audience"],

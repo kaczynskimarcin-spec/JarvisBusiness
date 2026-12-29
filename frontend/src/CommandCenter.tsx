@@ -428,7 +428,7 @@ function AgentDrawer({
               </div>
               <div>
                 <dt>Aktywne instrukcje</dt>
-                <dd>v{agent.prompt_version ?? "—"}</dd>
+                <dd>v{agent.prompt_version ?? "-"}</dd>
               </div>
             </dl>
             <div className="tags">
@@ -437,7 +437,7 @@ function AgentDrawer({
               ))}
             </div>
             <p className="subtle">
-              Uprawnienia: {detail?.permissions?.join(", ") || "—"}
+              Uprawnienia: {detail?.permissions?.join(", ") || "-"}
             </p>
             <button
               onClick={() => {

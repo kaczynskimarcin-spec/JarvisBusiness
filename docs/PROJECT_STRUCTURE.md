@@ -98,13 +98,13 @@ kolejce. Pełny protokół, kompatybilność i stan wdrożenia opisuje
 [przebieg kampanii](agent-collaboration.md).
 Wizja, decyzje, stan wdrożenia i roadmapa: [MASTERMIND](MASTERMIND.md).
 
-### Research i Learning — istniejące moduły
+### Research i Learning - istniejące moduły
 
-- app/finance_contracts.py — wspólny EconomicsInput, datowane założenia i pochodzenie pól.
-- app/research_viability.py — ekonomika bazowa/stresowa przez istniejący kalkulator,
+- app/finance_contracts.py - wspólny EconomicsInput, datowane założenia i pochodzenie pól.
+- app/research_viability.py - ekonomika bazowa/stresowa przez istniejący kalkulator,
   dopasowanie do aktualnego Product Engine i blokady rekomendacji.
-- app/public_research.py / research_sources.py — publiczne dyskusje, issues,
+- app/public_research.py / research_sources.py - publiczne dyskusje, issues,
   repozytoria i porównywalne miary uwagi; wspólny cache i backoff PostgreSQL.
-- app/market_intelligence.py — kotwice zapytań, aktualność, wieloźródłowa weryfikacja,
+- app/market_intelligence.py - kotwice zapytań, aktualność, wieloźródłowa weryfikacja,
   oddzielenie wzmianki cenowej od oferty/sprzedaży.
-- app/commerce_feedback.py — zależny przebieg Performance/Learning/Reviewer i trace decyzji.
+- app/commerce_feedback.py - zależny przebieg Performance/Learning/Reviewer i trace decyzji.

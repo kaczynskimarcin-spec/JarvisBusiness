@@ -72,7 +72,7 @@ const profiles: Record<string, Profile> = {
     title: "Działanie na platformie sprzedaży",
     goal: "Autoryzuj wskazane ręczne działanie właściciela.",
     scope:
-      "Publikacja, aktualizacja lub wycofanie wybranej wersji oferty — zgodnie z rodzajem działania.",
+      "Publikacja, aktualizacja lub wycofanie wybranej wersji oferty - zgodnie z rodzajem działania.",
     limits: [
       "Zgoda nie wykonuje automatycznej publikacji ani płatności.",
       "Dotyczy wyłącznie wskazanej oferty, konta i limitu ręcznych wydatków.",
@@ -189,7 +189,7 @@ export function describeApproval(approval: Row, context: ApprovalContext) {
     (context[key] || []).find((r) => r.id === id);
   const profile = p.resume ? {
     ...profiles.campaign_execution,
-    title: p.resume.retry_stage === "marketing" ? "Wznowienie TEST Luna — oferta sprzedażowa" : p.resume.retry_stage === "quality" ? "Wznowienie TEST Luna od QA" : "Wznowienie TEST Luna od produkcji",
+    title: p.resume.retry_stage === "marketing" ? "Wznowienie TEST Luna - oferta sprzedażowa" : p.resume.retry_stage === "quality" ? "Wznowienie TEST Luna od QA" : "Wznowienie TEST Luna od produkcji",
     goal: `Kontynuuj tę samą kampanię, zachowując ${p.resume.preserved_stage_count} wyników i dotychczasowe rozliczenia.`,
     scope: p.resume.retry_stage === "marketing" ? "Wyłącznie przygotowanie prywatnej oferty, z zachowaniem produktu, pozytywnego QA i końcowej oceny recenzenta. Po akceptacji wymagany ręczny start w Kampaniach." : `${p.resume.retry_stage === "quality" ? "QA" : "Produkt → QA"} → końcowy Independent Reviewer → prywatna oferta. Po akceptacji wymagany ręczny start w Kampaniach.`,
   } : approval.kind === "campaign_execution" && p.autonomy ? {

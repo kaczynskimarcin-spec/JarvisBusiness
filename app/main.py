@@ -34,7 +34,7 @@ def create_app(settings: Settings | None = None, engine=None) -> FastAPI:
         if owns_engine:
             engine.dispose()
 
-    app = FastAPI(title="JARVIS Business — MOCK infrastructure", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="JARVIS Business - MOCK infrastructure", version="0.1.0", lifespan=lifespan)
     app.state.engine = engine
 
     @app.exception_handler(RequestValidationError)

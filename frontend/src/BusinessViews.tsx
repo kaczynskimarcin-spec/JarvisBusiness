@@ -10,7 +10,7 @@ type Row = Record<string, any>;
 type Request = (path: string, body?: unknown, method?: string) => Promise<any>;
 type Perform = (fn: () => Promise<unknown>) => Promise<void>;
 const date = (value: string) => new Date(value).toLocaleString("pl-PL");
-const label = (value: string) => statusNames[value] || value?.replaceAll("_", " ") || "—";
+const label = (value: string) => statusNames[value] || value?.replaceAll("_", " ") || "-";
 
 export function RawDetails({ value, title = "Szczegóły techniczne" }: { value: unknown; title?: string }) {
   return <details className="business-raw"><summary>{title}</summary>{value !== null && typeof value === "object" && "simulation" in value && <Origin simulation={(value as Row).simulation} />}<pre>{JSON.stringify(value, null, 2)}</pre></details>;
@@ -139,10 +139,10 @@ export function ResearchRanking({ request, sources }: { request: Request; source
   return <>
     <section className="panel opportunity-ranking">
       <div className="business-toolbar"><div className="business-tabs" role="group" aria-label="Rodzaj wyników researchu">{[["real", "Rzeczywiste"], ["mock", "Testowe"]].map(([key, title]) => <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>{title} ({rows.filter((r) => r.simulation === (key === "mock")).length})</button>)}</div><input aria-label="Szukaj możliwości biznesowej" placeholder="Szukaj niszy lub produktu…" value={query} onChange={(e) => setQuery(e.target.value)} /></div>
-      <p className="business-caption">Ranking ocen agentów · skala 0–5 · ocena nie potwierdza sprzedaży.</p>
+      <p className="business-caption">Ranking ocen agentów · skala 0-5 · ocena nie potwierdza sprzedaży.</p>
       {error && <p className="error" role="alert">{error}</p>}
       {loading ? <p role="status">Pobieranie rankingu…</p> : !visible.length ? <p className="subtle">{filter === "real" ? "Brak rzeczywistych ocen dla wybranego zakresu." : "Brak wyników testowych dla wybranego zakresu."}</p> : visible.map((r, i) => <article className="opportunity-row" key={`${r.job_id}-${r.niche}-${i}`}>
-        <span className="opportunity-position">{r.score == null ? "—" : i + 1}</span><div><div className="business-row-heading"><h3>{r.niche}</h3><span className="opportunity-score">{r.score == null ? "Bez oceny" : `${r.score}/5`}</span></div><p>{r.opportunity}</p><small>{r.customer} · {r.evidence_ids?.length || 0} źródeł</small>
+        <span className="opportunity-position">{r.score == null ? "-" : i + 1}</span><div><div className="business-row-heading"><h3>{r.niche}</h3><span className="opportunity-score">{r.score == null ? "Bez oceny" : `${r.score}/5`}</span></div><p>{r.opportunity}</p><small>{r.customer} · {r.evidence_ids?.length || 0} źródeł</small>
           <details><summary>Dowody i założenia</summary><p>{r.need}</p><p>Pewność: {({ low: "niska", medium: "średnia", high: "wysoka" } as Record<string, string>)[r.confidence] || r.confidence}</p>{r.evidence_ids?.map((evidenceId: string) => { const s = sources.find((source) => source.id === evidenceId); return s && s.url.startsWith("https://") ? <a className="evidence-link" key={evidenceId} href={s.url} target="_blank" rel="noreferrer">{s.title} ↗</a> : <small className="evidence-link" key={evidenceId}>Źródło {evidenceId} · szczegóły w danych oceny</small>; })}{r.unknowns?.length > 0 && <ul>{r.unknowns.map((v: string, index: number) => <li key={index}>{v}</li>)}</ul>}<RawDetails value={r} title="Dane oceny" /></details>
         </div></article>)}
     </section>

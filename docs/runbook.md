@@ -7,20 +7,20 @@ Płatna kampania wymaga osobnej zgody właściciela w panelu. Domyślny stos dzi
 `.env` zawiera losowe hasła PostgreSQL i token lokalnego API.
 Generatory zachowują istniejące, niepuste sekrety i uzupełniają brakujące. Zabezpiecz dostęp kontem Windows i BitLockerem;
 DEV używa pliku, nie zewnętrznego vaulta. `.env` i kopie baz nigdy nie trafiają do Git.
-Nie używaj `docker compose config` bez `--quiet` w raportach — wypisuje podstawione sekrety.
+Nie używaj `docker compose config` bez `--quiet` w raportach - wypisuje podstawione sekrety.
 Kontenery z lokalnym dostępem do Docker Engine mogą odczytać zmienne środowiskowe.
 
 API działa tylko na tym komputerze (loopback). Dostęp z telefonu wymaga osobnego wdrożenia z TLS/VPN.
 
 ## Diagnoza
 
-- `docker compose ps` — oczekiwane API, worker, postgres healthy; migrate exited 0.
-- `docker compose logs --tail 100 api worker` — logi strukturalne zawierają typ zdarzenia
+- `docker compose ps` - oczekiwane API, worker, postgres healthy; migrate exited 0.
+- `docker compose logs --tail 100 api worker` - logi strukturalne zawierają typ zdarzenia
   i identyfikator zadania, bez payloadu i treści wyjątku. Access log API jest wyłączony.
-- `/health/ready` 503 — sprawdź stan postgres i wynik migracji.
-- `docker compose run --rm migrate` — ponowienie migracji po usunięciu przyczyny błędu.
-- `docker compose exec -T api alembic check` — wykrycie rozbieżności modeli i migracji.
-- Worker unhealthy — sprawdź bazę i heartbeat, potem `docker compose restart worker`.
+- `/health/ready` 503 - sprawdź stan postgres i wynik migracji.
+- `docker compose run --rm migrate` - ponowienie migracji po usunięciu przyczyny błędu.
+- `docker compose exec -T api alembic check` - wykrycie rozbieżności modeli i migracji.
+- Worker unhealthy - sprawdź bazę i heartbeat, potem `docker compose restart worker`.
   Sam unhealthy nie powoduje restartu przez Docker. Nie resetuj jobów ręcznie:
   reaper odzyskuje wygasłe dzierżawy. Do 1800 s timeout + 10 s grace + polling/backoff.
 

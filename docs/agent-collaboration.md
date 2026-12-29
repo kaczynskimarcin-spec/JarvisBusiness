@@ -35,7 +35,7 @@ flowchart TD
   zlecenie, więc ustalenie od razu trafia do pomiarów. Swobodnych rozmów agentów nie ma.
 - Poprawki mają etapy `product-rN`, `quality-rN`, `acceptance-rN`. Limit
   `max_revision_rounds`: domyślnie i najwyżej **3**. Potem wygrywa sprawna wersja, którą Manager jako klient
-  ocenił najwyżej (`appeal`, 1–10), Manager ocenia ją taką, jaka jest, i kampania się kończy. Zaległe uwagi są w `brief.open_issues`, a panel pokazuje
+  ocenił najwyżej (`appeal`, 1-10), Manager ocenia ją taką, jaka jest, i kampania się kończy. Zaległe uwagi są w `brief.open_issues`, a panel pokazuje
   „Produkt wadliwy”;
   taki produkt nie przejdzie do akceptacji publikacji.
 - Poprawki to wersje jednego produktu. Lista produktów pokazuje tylko najnowszą.
@@ -52,7 +52,7 @@ Learning, a potem Reviewera. Dopiero wtedy kampania dostaje swój końcowy statu
 - Learning nie rusza po ręcznym zatrzymaniu, po terminie, po niepewnym lub przekroczonym
   koszcie i bez autonomicznej zgody. Raport czeka wtedy na kampanię `strategy`.
 - Oba kroki zużywają ten sam limit kosztu i kroków. Pełna kampania z trzema poprawkami
-  wspólnym oglądaniem i Learningiem to 20–24 kroki; limit i wartość domyślna to 30.
+  wspólnym oglądaniem i Learningiem to 20-24 kroki; limit i wartość domyślna to 30.
 - Wnioski trafiają do agentów następnych kampanii dopiero po pozytywnej kontroli Reviewera
   i zatwierdzeniu przez właściciela (Konfiguracja → Wnioski i rozwój). Bez sprzedaży dotyczą tylko przebiegu pracy.
 

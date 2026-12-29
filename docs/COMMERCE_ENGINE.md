@@ -187,7 +187,7 @@ Weryfikacja konkretnych operacji Gumroad i zakresów kont pozostaje przed implem
 transportu; Payhip nie otrzyma nieudokumentowanej automatyzacji publikacji.
 UX/UI i pełna regresja pozostają na końcu.
 
-## Zmiana analizy wyników — kod przed walidacją i wdrożeniem
+## Zmiana analizy wyników - kod przed walidacją i wdrożeniem
 
 Endpoint performance zachowuje listowy wynik jobów i dodaje feedback_id. Learning
 uruchamia się po Performance, a osobny Reviewer po Learning. Trace raportu obejmuje

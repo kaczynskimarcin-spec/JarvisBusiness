@@ -181,7 +181,7 @@ function ProductThumbnail({ product, request, token }: { product: Row; request: 
     return () => { controller.abort(); if (objectUrl) URL.revokeObjectURL(objectUrl); };
   }, [visible, product.id, file?.id, token]);
   return <div ref={ref} className="product-thumbnail">
-    {url ? <img src={url} alt={product.title + " — podgląd pliku"} /> : preview?.kind === "mesh" ? <MeshPreview mesh={preview} interactive={false} /> : preview?.kind === "sheet" ? <div className="thumbnail-sheet" aria-label="Fragment arkusza">{preview.rows.slice(0, 5).map((row: string[], i: number) => <div key={i}>{row.slice(0, 3).map((value, j) => <span key={j}>{value}</span>)}</div>)}</div> : preview?.kind === "pdf" ? <div className="thumbnail-document"><strong>PDF · {preview.pages} str.</strong><p>{preview.text?.slice(0, 220)}</p></div> : preview?.kind === "json" ? <div className="thumbnail-workflow">{preview.value.nodes?.slice(0, 4).map((n: Row) => <span key={n.id}>{n.name}</span>)}</div> : <span className="thumbnail-placeholder">{failed ? "Podgląd niedostępny" : !file ? "HTML · pakiet do pobrania" : preview ? file.name : "Ładowanie podglądu…"}</span>}
+    {url ? <img src={url} alt={product.title + " - podgląd pliku"} /> : preview?.kind === "mesh" ? <MeshPreview mesh={preview} interactive={false} /> : preview?.kind === "sheet" ? <div className="thumbnail-sheet" aria-label="Fragment arkusza">{preview.rows.slice(0, 5).map((row: string[], i: number) => <div key={i}>{row.slice(0, 3).map((value, j) => <span key={j}>{value}</span>)}</div>)}</div> : preview?.kind === "pdf" ? <div className="thumbnail-document"><strong>PDF · {preview.pages} str.</strong><p>{preview.text?.slice(0, 220)}</p></div> : preview?.kind === "json" ? <div className="thumbnail-workflow">{preview.value.nodes?.slice(0, 4).map((n: Row) => <span key={n.id}>{n.name}</span>)}</div> : <span className="thumbnail-placeholder">{failed ? "Podgląd niedostępny" : !file ? "HTML · pakiet do pobrania" : preview ? file.name : "Ładowanie podglądu…"}</span>}
   </div>;
 }
 
@@ -213,7 +213,7 @@ export default function Products({
   const [error, setError] = useState(""),
     [message, setMessage] = useState(""),
     [busy, setBusy] = useState(false);
-  const [title, setTitle] = useState("Utility desk tray — original prototype");
+  const [title, setTitle] = useState("Utility desk tray - original prototype");
   const [formats, setFormats] = useState([
     "openscad",
     "xlsx",
@@ -622,7 +622,7 @@ export default function Products({
                         ) : blob ? (
                           <img
                             src={blob}
-                            alt={file?.name + " — podgląd rzeczywistego pliku"}
+                            alt={file?.name + " - podgląd rzeczywistego pliku"}
                           />
                         ) : preview?.kind === "sheet" ? (
                           <>

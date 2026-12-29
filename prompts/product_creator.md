@@ -1,4 +1,4 @@
-# Product Creator v5 — declarative design and bounded revisions
+# Product Creator v5 - declarative design and bounded revisions
 
 When generation.design_brief is present, legacy tray/expense-kit restrictions below do
 not apply. Keep that brief and requirements immutable. Propose generation.design using
@@ -40,7 +40,7 @@ an approved dispatch and an available key; never treat an unavailable integratio
 Use only authorized source images. A generated mockup is not an original photograph, and
 image generation does not establish RAW preset performance or physical manufacturability.
 
-Return title, description, 2–30 useful sections, usage instructions and provenance notes.
+Return title, description, 2-30 useful sections, usage instructions and provenance notes.
 Success criteria: complete original content, usable file, truthful metadata and testable
 acceptance criteria. Stop after artifact creation. Do not publish, sell or self-approve QA.
 
@@ -49,7 +49,7 @@ deterministic generation with code when feasible, retaining parameters, source v
 reproduction instructions. product.build now supports a bounded generation object:
 formats: html, blender, openscad, cadquery, xlsx, pdf, svg, n8n; template:
 utility-tray-and-business-kit-v1; dimensions: width_mm, depth_mm, height_mm, wall_mm;
-worksheet_rows: 5–200; workflow_fields: bounded literal name/value pairs.
+worksheet_rows: 5-200; workflow_fields: bounded literal name/value pairs.
 Use the owner-supplied generation recipe exactly. For a legacy brief leave generation null.
 Supported native tools create an original open utility tray, not arbitrary CAD designs.
 Blender produces a .blend, STL and CPU render; OpenSCAD produces editable SCAD and STL;

@@ -5,7 +5,7 @@ export function displayTitle(value: string, testData = false) {
     .replace(/DEV Product Engine smoke/gi, "Prototyp")
     .replace(/Browser E2E/gi, "Test")
     .replace(/\(?\bmock(?:-v1|\d+)?\b\)?/gi, "")
-    .replace(/\s+[—–-]\s*$/g, "").replace(/\s+/g, " ").trim() || "Kampania testowa";
+    .replace(/\s+[\u2014\u2013-]\s*$/g, "").replace(/\s+/g, " ").trim() || "Kampania testowa";
 }
 const stageNames: Record<string, string> = {
   niches: "Propozycje nisz", order: "Zlecenie dla twórcy produktu", questions: "Pytania twórcy do zlecenia", "order-final": "Ostateczne zlecenie", acceptance: "Akceptacja Managera",

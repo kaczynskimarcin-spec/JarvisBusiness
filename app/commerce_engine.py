@@ -519,7 +519,7 @@ def export_package(session, offer, *, publication=None):
     text = offer.snapshot["package"]["fields"]["description"]
     files["listing.md"] = ("# " + facts["title"] + "\n\n" + text).encode()
     files["marketing.md"] = (
-        "# English launch copy — draft\n\n"
+        "# English launch copy - draft\n\n"
         + facts["title"]
         + "\n\n"
         + facts["use_case"]

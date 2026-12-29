@@ -245,7 +245,7 @@ function App() {
         <div className="login-visual">
           <img
             src="/assets/jarvis-login-visor.png"
-            alt="JARVIS Business — futurystyczny hełm z opalizującym wizjerem"
+            alt="JARVIS Business - futurystyczny hełm z opalizującym wizjerem"
             width="1539"
             height="1024"
             fetchPriority="high"
@@ -650,15 +650,15 @@ function App() {
             <section className="stats finance-summary">
               <article>
                 <span>Limit systemu</span>
-                <strong>{system ? `$${money(system.limit_usd)}` : "—"}</strong>
+                <strong>{system ? `$${money(system.limit_usd)}` : "-"}</strong>
               </article>
               <article>
                 <span>Rezerwacje</span>
-                <strong>{system ? `$${money(system.held_usd)}` : "—"}</strong>
+                <strong>{system ? `$${money(system.held_usd)}` : "-"}</strong>
               </article>
               <article>
                 <span>Wydane na API</span>
-                <strong>{system ? `$${money(system.spent_usd)}` : "—"}</strong>
+                <strong>{system ? `$${money(system.spent_usd)}` : "-"}</strong>
               </article>
             </section>
             <div className="finance-context"><span>Plan pilotażu: <strong>500 PLN</strong> · wymaga osobnej zgody na wydatki.</span><span>Sprzedaż i przychody: brak podłączonych danych.</span></div>
@@ -949,7 +949,7 @@ function App() {
                       <td>{a.event}</td>
                       <td>{a.actor}</td>
                       <td className="mono">
-                        {String(a.resource_id || a.job_id || "—").slice(0, 18)}
+                        {String(a.resource_id || a.job_id || "-").slice(0, 18)}
                       </td>
                       <td>
                         <details>

@@ -17,7 +17,7 @@ export default function CampaignCreate({ request, mock, owner, busy, perform, te
   const [open, setOpen] = useState(false);
   useEffect(() => {
     if (!template) return;
-    setTitle(`${template.brief?.title || "Kampania"} — nowa`.slice(0, 128));
+    setTitle(`${template.brief?.title || "Kampania"} - nowa`.slice(0, 128));
     setNiches((template.brief?.niches || []).join(", "));
     setObjective(template.brief?.objective || "");
     setPurpose(template.brief?.purpose || "experiment"); setOpen(true); setMessage("");

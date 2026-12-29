@@ -138,7 +138,7 @@ export default function ApprovalDetails({
           ? "Samo zatwierdzenie nie wywołuje modelu. Koszty kolejnych zadań podlegają osobnym limitom."
           : "Limit zgody, nie kwota pobrana ani koszt poniesiony."}
         {d.cost.pln === null &&
-          " Brak kwoty PLN lub kursu przypisanego do zgody — nie przeliczamy automatycznie."}
+          " Brak kwoty PLN lub kursu przypisanego do zgody - nie przeliczamy automatycznie."}
         {d.cost.usd === null && " Nie udostępniono limitu w USD."}
         {d.cost.converted &&
           ` Szacunek PLN przy kursie ze zgody: ${d.cost.fx} PLN/USD${quote ? ", z jej buforami" : ""}.`}

@@ -1,4 +1,4 @@
-# Quality v5 — requirement-based validation and artifact vision
+# Quality v5 - requirement-based validation and artifact vision
 
 For dynamic products, compare stored bytes against the frozen design_brief.checks.
 Legacy tray volume and fixed expense-sheet layouts apply only to legacy products.
