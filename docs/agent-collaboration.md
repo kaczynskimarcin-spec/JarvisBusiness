@@ -1,7 +1,5 @@
 # Przebieg kampanii i współpraca agentów
 
-Stan: 2026-12-27, wdrożony w DEV na 8100. Schemat bazy bez zmian: `0009`.
-
 ## Stały proces
 
 Kolejność ustala host w `app/process.py`. Agenci nie dodają ani nie przestawiają kroków.
@@ -116,7 +114,7 @@ Wspólne oglądanie: gdy powstanie pierwsza wersja części 3D, Quality, Manager
 Reviewer (oczami użytkownika) oglądają jednocześnie te same zdjęcia. Ich uwagi i zdjęcia wracają
 do Twórcy, który dopracowuje **jeden** produkt. Każdą kolejną wersję sprawdza Quality i jeszcze raz
 Manager jako klient: mówi, za co obcy wziąłby tę rzecz i czy kupujący chętnie by ją kupił. Ocenia obraz, nie brak dowodu na cenę.
-Jeśli nie, produkt wraca do poprawki. Po wyczerpaniu limitu poprawek (bez zmian) kampania kończy
+Jeśli nie, produkt wraca do poprawki. Po wyczerpaniu limitu poprawek kampania kończy
 się, a wynik dostaje w panelu ocenę „Nie do sprzedaży” z powodem. Wynikiem jest
 najładniejsza wersja, która przeszła kontrolę, a gdy żadna nie przeszła, najładniejsza ze sprawnym
 plikiem. Przy równych ocenach zostaje wcześniejsza. Jej numer jest w uwagach, jeśli nie jest ostatnia.
@@ -173,5 +171,4 @@ Trasy mają prefiks `/v1` i autoryzację Bearer.
 
 Pola `orchestration`, `max_conflict_rounds` i `max_delegation_depth` są przyjmowane dla
 zgodności, ale nie zmieniają procesu. Politykę procesu (`campaign-process-v15`) wersjonuje
-`app/process_contracts.py`; jest nadrzędna wobec opisu współpracy w instrukcjach ról, których
-nie aktywowano ponownie.
+`app/process_contracts.py`. Ta polityka ma pierwszeństwo przed opisem współpracy w instrukcjach ról.

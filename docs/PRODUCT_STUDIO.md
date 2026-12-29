@@ -1,14 +1,11 @@
 # Pracownia produktów - Product Creator i Quality
 
-Naprawa natywnej produkcji 2026-12-25: wyłączone audio Blendera, systemowy NumPy
-dla jego interpretera, eksport i techniczna walidacja GLB obok STL/BLEND/PNG.
-
 ## Dynamiczny Product Engine
 
-Dodano projektowanie przez `ProductSpec.design_brief` i deklaratywny `design`,
-kompozycję brył, kolumn/formuł i grafiki oraz niezależną walidację zależną od wymagań.
-Poprawki korzystają z istniejącego workflow i budżetów. Przygotowano multimodalne QA
-z obrazami zapisanych artefaktów; `config/vision_policy.json` podaje górny limit tokenów obrazu.
+Product Creator opisuje wymagania w `ProductSpec.design_brief`. Pole `design` określa
+układ brył, kolumn i formuł lub elementów grafiki. System sprawdza gotowe pliki
+względem wymagań. Poprawki korzystają z budżetu kampanii.
+Quality może oceniać także obrazy. Limit tokenów obrazu określa `config/vision_policy.json`.
 Zdjęcia części oglądają też Twórca, Manager i Reviewer. Bez ważnej wyceny obrazy nie są wysyłane.
 Bryła musi mieć zlecone funkcje, zmierzone w pliku (`checks.fits`, opis w
 [przebiegu kampanii](agent-collaboration.md#kontrola-jakości)); to pomiar siatki, nie wydruku.
@@ -18,7 +15,7 @@ Kończynę można spłaszczyć (uszy, płetwy, liście). Plik ma do 150 000 tró
 dokładne części robi OpenSCAD. Rzeźbę z nimi łączy Manifold, więc plik jest szczelny; gdy się nie
 uda, łączy je Blender. Istoty żywe i rośliny Twórca ma rzeźbić, a uchwyty i pudełka składać z brył.
 Kontrole formatów nie potwierdzają jakości biznesowej lub fizycznej przydatności.
-Poniższy opis receptury legacy nie ogranicza ścieżki deklaratywnej. [Aktualny plan](MASTERMIND.md).
+Przykładowa receptura poniżej pokazuje jeden z obsługiwanych projektów.
 
 ## Zakres
 

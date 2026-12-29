@@ -71,8 +71,7 @@ migracje do wymaganej wersji, uruchom usługi i zweryfikuj readiness oraz próbn
 Zmień świadomie `requirements/*.in`, zweryfikuj metadane PyPI i obrazy, użyj
 `pip-tools==7.7.0`: `python -m piptools compile --strip-extras --generate-hashes
 --output-file requirements.txt requirements.in` w folderze `requirements/`, analogicznie dev. Nie edytuj hashy ręcznie.
-Uruchom testy na rzeczywistym PostgreSQL. Zapisz logiczny commit i push
-dopiero po potwierdzeniu prywatności repo.
+Uruchom testy na izolowanej bazie PostgreSQL `jarvis_test`.
 
 ## Odświeżenie cen modeli
 

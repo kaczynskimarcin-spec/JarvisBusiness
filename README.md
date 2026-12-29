@@ -6,9 +6,9 @@ I wanted to see how far a team of AI agents could take a product idea before I h
 
 ![The Manager has handed the brief to Product Creator on the nine-agent map](docs/screenshots/agent-map.webp)
 
-## Example product
+## Prototype and quality checks
 
-JARVIS designed this sleeping French bulldog and checked that the STL mesh was watertight and formed a single piece. I rendered the 9 cm model in Blender.
+I rendered this 9 cm French bulldog in Blender from a JARVIS-generated STL. The mesh was watertight and formed a single piece, but the quality review caught two issues. The breed was hard to recognize and the instructions listed the wrong length. The model remains an unprinted prototype.
 
 ![Sleeping French bulldog seen from an angle, the front and the back](docs/screenshots/bulldog.jpg)
 

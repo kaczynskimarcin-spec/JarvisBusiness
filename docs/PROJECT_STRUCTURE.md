@@ -3,9 +3,9 @@
 ```text
 app/
   campaign_policy.py          Wspólny zakres portfela, provider, zgody i konto kampanii
-  controller_runtime.py       Izolacja kontrolerów i ich importów; bez nowego grafu
-  agent_api.py                 API rejestrów i zespołu; istniejąca autoryzacja
-  agent_schemas.py             Kontrakty silnika, konfiguracji i akceptacji
+  controller_runtime.py       Izolacja kontrolerów i ich importów
+  agent_api.py                API rejestrów i zespołu oraz autoryzacja
+  agent_schemas.py            Kontrakty silnika, konfiguracji i akceptacji
   role_inputs.py              Wejścia dziewięciu ról
   role_contracts.py           Wyniki ról
   process.py                  Stały proces kampanii: etapy, zlecenie, kontrola, poprawki, akceptacja
@@ -72,9 +72,9 @@ prompts/                      Wspólna polityka i instrukcje ról
 migrations/versions/0005_team_collaboration.py
                               Addytywny schemat współpracy po migracji 0004
 migrations/versions/0006_market_research.py
-                              Portfele i cache researchu; migracja zastosowana w DEV
+                              Portfele i pamięć podręczna badań rynku
 migrations/versions/0007_commerce_engine.py
-                              Oferty i intenty; zastosowana w DEV po backupie i kontroli kopii
+                              Oferty i wnioski o publikację
 migrations/versions/0008_learning_improvement_kind.py
                               Typy doświadczeń ulepszeń Learning
 migrations/versions/0009_commerce_feedback_kind.py
@@ -86,7 +86,7 @@ frontend/                     Istniejący React/TypeScript, interfejs Command OS
   src/WorkflowActions.tsx     Dostępne akcje pobierane z backendu
   src/BusinessViews.tsx       Kampanie, research i decyzje
   src/command-os.css          Wzorzec Command OS; style tylko zalogowanej aplikacji
-  src/login.css               Osobny ekran logowania, bez zmian
+  src/login.css               Style ekranu logowania
 docs/                         Specyfikacja, architektura i obsługa
 tests/, scripts/              Testy i obsługa środowiska
 requirements/, docker/        Zależności i start bazy
@@ -94,11 +94,12 @@ requirements/, docker/        Zależności i start bazy
 
 Granica wykonania pozostaje w `execution.py` i `queue.py`: propozycja modelu nie uruchamia
 narzędzia ani nie udziela uprawnień. `process.py` działa transakcyjnie na istniejącej
-kolejce. Pełny protokół, kompatybilność i stan wdrożenia opisuje
-[przebieg kampanii](agent-collaboration.md).
-Wizja, decyzje, stan wdrożenia i roadmapa: [MASTERMIND](MASTERMIND.md).
+kolejce. [Przebieg kampanii](agent-collaboration.md) opisuje kolejność zadań i warunki
+ich zakończenia. [Pracownia produktów](PRODUCT_STUDIO.md) opisuje generowanie plików
+i kontrolę jakości, a [Commerce Engine](COMMERCE_ENGINE.md) przygotowanie ofert
+i analizę wyników.
 
-### Research i Learning - istniejące moduły
+## Research i Learning
 
 - app/finance_contracts.py - wspólny EconomicsInput, datowane założenia i pochodzenie pól.
 - app/research_viability.py - ekonomika bazowa/stresowa przez istniejący kalkulator,

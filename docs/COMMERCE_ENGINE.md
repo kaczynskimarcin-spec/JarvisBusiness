@@ -1,21 +1,5 @@
 # Commerce Engine
 
-**Zmiana P0 w kodzie, jeszcze niewdrożona:** praca nad ofertą i wynikami dziedziczy
-kampanię z artefaktu. Zgoda ręcznego wydatku rezerwuje jej wspólne konto USD według
-przypiętego konserwatywnego kursu właściciela. Potwierdzenie rozlicza koszt raz;
-przekroczenie blokuje konto. Nierozliczona rezerwacja nie znika po wygaśnięciu zgody.
-Owner-only `POST /v1/commerce/publications/{id}/reconcile` przyjmuje `outcome`
-(`not_executed` albo `failed_action`), `actual_manual_spend` w walucie intentu i
-`provenance_note`. Dla niewykonanej akcji koszt musi być zero. Nie jest to potwierdzenie
-publikacji ani zgoda na automatyczne wydatki. Oferty samodzielne/historyczne bez kampanii
-zachowują poprzedni zakres, bez fikcyjnej rezerwacji wstecz. [MASTERMIND](MASTERMIND.md).
-
-Wdrożono w DEV/8100 **2026-12-24**, schemat `0007`, po backupie i odtworzeniu na
-izolowanej bazie `test-db`. Kontrola migracji, zgodności ORM, zachowania danych,
-build runtime, Ruff i odczytowe HTTP/auth przeszły. Pełnej regresji ani funkcjonalnego
-cyklu ofert/publikacji/sprzedaży nie uruchamiano. Mock, płatne wywołania wyłączone,
-UX/UI bez zmian. Dowody i ograniczenia: [MASTERMIND](MASTERMIND.md).
-
 ## Zakres
 
 Silnik przygotowuje rzeczywiste, wersjonowane oferty i paczki ZIP dla użytkowych modeli
@@ -129,14 +113,21 @@ Publikacja automatyczna jest niedostępna. Działa kontrolowany proces przygotow
   Wycofanie starej, wcześniej wycenionej oferty nie wymaga nowych dodatnich prognoz
   ani świeżych prowizji. Historia pozostaje zachowana.
 
-Prawdziwy transport publikacji lub wydatków musi w kolejnym etapie dołączyć istniejący
-Budget Manager, aktualny FX i limit pilotażu, outbox, fencing, autoryzację platformy
-i uzgadnianie niepewnego efektu. Nie deklarujemy tych mechanizmów jako wdrożonej integracji.
-Nie ponawiamy płatnej publikacji, ponieważ obecna wersja w ogóle jej nie wykonuje.
+### Rozliczenie wydatku
+
+Jeśli oferta jest powiązana z budżetem kampanii, zatwierdzenie wydatku rezerwuje kwotę
+w USD według kursu ustalonego dla tej kampanii. Wygaśnięcie zgody nie zwalnia rezerwacji.
+Po potwierdzeniu system rozlicza koszt raz. Przekroczenie rezerwacji lub limitu blokuje konto.
+Oferty bez powiązania z budżetem kampanii nie tworzą takiej rezerwacji.
+
+Właściciel może rozliczyć niewykonaną lub nieudaną czynność przez `reconcile`.
+Przekazuje wynik `outcome` (`not_executed` albo `failed_action`), koszt `actual_manual_spend`
+w walucie wniosku i opis źródła `provenance_note`. Dla `not_executed` koszt wynosi zero.
+Rozliczenie nie potwierdza publikacji.
 
 ## Sprzedaż, Performance i Learning
 
-Obsługiwany jest import kanonicznego raportu właściciela, a nie niepodłączony konektor.
+Właściciel importuje raport sprzedaży ręcznie.
 Raport wymaga powiązania z ręcznie zgłoszoną publikacją rzeczywistego produktu, ID raportu,
 okresu UTC, waluty, liczby zamówień, przychodu, opłat, zwrotów, innych kosztów i źródła.
 Widoki są opcjonalne: bez porównywalnego licznika konwersja pozostaje nieznana.
@@ -152,12 +143,11 @@ zapisuje wyłącznie odnośnik. Metryki wykorzystują istniejący `performance_m
 a brakujące widoki mają osobną obsługę. Wynik finansowy odnosi się tylko do zadeklarowanych
 kosztów. Limit odczytu 1000 raportów jest jawny; przekroczenie oznacza niepełną agregację.
 
-Performance oraz Learning mogą analizować te źródła przez istniejącą kolejkę. Learning
-otrzymuje także zbiorczy kontekst `learning_analysis.commerce`, rozdzielony od symulacji.
-Raport jest oświadczeniem właściciela, bez niezależnej weryfikacji platformy lub dowodu
-przyczynowej poprawy. Nie zastępuje pomiarów baseline/candidate wymaganych do aktywacji
-ulepszeń. Niezależny Reviewer, zgody na zmiany strategiczne, wersje i rollback pozostają
-w istniejących mechanizmach; Commerce nie zmienia promptów, uprawnień ani limitów.
+Endpoint `performance` zwraca listę zadań z identyfikatorem `feedback_id`.
+Najpierw Performance analizuje wyniki, potem Learning opracowuje wnioski, a Reviewer
+ocenia je niezależnie.
+Raport opiera się na danych przekazanych przez właściciela. Platforma ich nie potwierdza.
+Sam raport nie dowodzi skuteczności strategii ani nie zmienia instrukcji, uprawnień czy limitów.
 
 ## API
 
@@ -175,23 +165,6 @@ z upoważnieniem wymagają dodatkowego tokena właściciela.
 | `POST /v1/commerce/offers/{id}/publications` | Wniosek o zgodę na ręczne działanie; Idempotency-Key |
 | `GET /v1/commerce/publications/{id}/package` | Paczka po sprawdzeniu zgody |
 | `POST /v1/commerce/publications/{id}/receipt` | Oświadczenie o wykonanym ręcznym działaniu |
+| `POST /v1/commerce/publications/{id}/reconcile` | Rozliczenie niewykonanej lub nieudanej czynności |
 | `POST /v1/commerce/sales/import` | Raport sprzedaży właściciela |
-| `POST /v1/commerce/offers/{id}/performance` | Analiza danych przez Performance i Learning |
-
-## Dalszy rozwój
-
-Po ograniczonej kontroli wdrożenia pozostaje uzgodniona walidacja funkcjonalna,
-konkurencji transakcji, cen, uprawnień i kolejki. Następnie rzeczywiste autoryzacje platform,
-zatwierdzony zakres API, pełna rezerwacja kosztu/outbox i ograniczony konektor wyników.
-Weryfikacja konkretnych operacji Gumroad i zakresów kont pozostaje przed implementacją
-transportu; Payhip nie otrzyma nieudokumentowanej automatyzacji publikacji.
-UX/UI i pełna regresja pozostają na końcu.
-
-## Zmiana analizy wyników - kod przed walidacją i wdrożeniem
-
-Endpoint performance zachowuje listowy wynik jobów i dodaje feedback_id. Learning
-uruchamia się po Performance, a osobny Reviewer po Learning. Trace raportu obejmuje
-decyzje/wersje produktu/QA/koszty; commerce_source_id wskazuje zapisaną obserwację
-sprzedaży. Brak danych nie daje potwierdzonego
-zysku ani poprawy strategii. Zgody na wydatki i publikację pozostają obowiązkowe.
-Nie uruchomiono tej ścieżki, testów, buildów ani API.
+| `POST /v1/commerce/offers/{id}/performance` | Analiza przez Performance, Learning i Reviewera |
